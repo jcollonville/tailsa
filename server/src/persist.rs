@@ -564,7 +564,7 @@ pub(crate) async fn apply_observation(
             }
         }
         if let Some(closed_id) = gate.attach_closed {
-            if live && store_position && obs.has_sample() {
+            if live && store_position && should_store_position(obs, fresh_location, true) {
                 insert_position(
                     &mut tx,
                     runtime.vehicle_id,
@@ -647,7 +647,14 @@ pub(crate) async fn apply_observation(
     } else {
         None
     };
-    if live && store_position && obs.has_sample() {
+    if live
+        && store_position
+        && should_store_position(
+            obs,
+            fresh_location,
+            attach_drive.is_some() || attach_charge.is_some(),
+        )
+    {
         insert_position(
             &mut tx,
             runtime.vehicle_id,
@@ -1023,6 +1030,21 @@ fn finite_place(latitude: Option<f64>, longitude: Option<f64>) -> Option<(f64, f
     latitude
         .zip(longitude)
         .filter(|(latitude, longitude)| latitude.is_finite() && longitude.is_finite())
+}
+
+/// Whether this observation should become a `positions` row.
+///
+/// A parked car still streams SoC, odometer, gear and pack current without a
+/// new `Location`. Those values update `vehicle_state`, but they must not fill
+/// `positions` with rows that have no coordinates.
+fn should_store_position(obs: &Observation, fresh_location: bool, session_open: bool) -> bool {
+    if !obs.has_sample() {
+        return false;
+    }
+    if session_open {
+        return true;
+    }
+    fresh_location && finite_place(obs.latitude, obs.longitude).is_some()
 }
 
 async fn insert_position(
@@ -2657,6 +2679,72 @@ pub(crate) fn format_drive_start_repair(report: &DriveStartRepairReport) -> Stri
     text
 }
 
+/// Unattached `positions` rows with no coordinates.
+const EMPTY_IDLE_POSITIONS: &str = "latitude IS NULL AND longitude IS NULL
+              AND drive_id IS NULL AND charge_id IS NULL";
+
+/// Counts, and optionally deletes, idle positions that have no coordinates.
+///
+/// Rows attached to a drive or a charge are never deleted, even when they have
+/// no coordinates: those are mid-session samples (speed, power, SoC). A dry-run
+/// (`apply` false) runs in a read-only transaction and does not write.
+pub(crate) struct EmptyPositionPruneReport {
+    pub applied: bool,
+    pub candidates: i64,
+    pub deleted: i64,
+    pub kept_attached: i64,
+}
+
+pub(crate) async fn prune_empty_positions(
+    pool: &PgPool,
+    apply: bool,
+) -> Result<EmptyPositionPruneReport, AppError> {
+    let mut tx = pool.begin().await?;
+    if !apply {
+        sqlx::query("SET TRANSACTION READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+    }
+    let (candidates,): (i64,) = sqlx::query_as(&format!(
+        "SELECT COUNT(*) FROM positions WHERE {EMPTY_IDLE_POSITIONS}"
+    ))
+    .fetch_one(&mut *tx)
+    .await?;
+    let (kept_attached,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM positions
+         WHERE latitude IS NULL AND longitude IS NULL
+           AND (drive_id IS NOT NULL OR charge_id IS NOT NULL)",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let deleted = if apply {
+        let result = sqlx::query(&format!(
+            "DELETE FROM positions WHERE {EMPTY_IDLE_POSITIONS}"
+        ))
+        .execute(&mut *tx)
+        .await?;
+        i64::try_from(result.rows_affected()).unwrap_or(i64::MAX)
+    } else {
+        0
+    };
+    tx.commit().await?;
+    Ok(EmptyPositionPruneReport {
+        applied: apply,
+        candidates,
+        deleted,
+        kept_attached,
+    })
+}
+
+/// Plain-text report for `prune-empty-positions`. No coordinates, VIN, or secrets.
+pub(crate) fn format_empty_position_prune(report: &EmptyPositionPruneReport) -> String {
+    let mode = if report.applied { "apply" } else { "dry-run" };
+    format!(
+        "mode={mode}\ncandidates={}\ndeleted={}\nkept_attached={}\n",
+        report.candidates, report.deleted, report.kept_attached
+    )
+}
+
 /// Connects and runs [`repair_drive_ends`]. The URL is not logged.
 pub(crate) async fn repair_drive_ends_at(
     database_url: &str,
@@ -3305,7 +3393,10 @@ pub(crate) fn resting_observation(at: DateTime<Utc>, presence: Presence) -> Obse
 
 #[cfg(test)]
 mod tests {
-    use super::{DriveEndRepairReport, LiveEvent, format_drive_end_repair};
+    use super::{
+        DriveEndRepairReport, EmptyPositionPruneReport, LiveEvent, format_drive_end_repair,
+        format_empty_position_prune, should_store_position,
+    };
     use crate::state::{Observation, Presence};
     use crate::status::{at_secs, merge_poll};
     use tesla_auth::TokenStore;
@@ -3326,6 +3417,158 @@ mod tests {
         assert!(!text.contains("vin"));
         assert!(!text.contains("latitude"));
         assert!(!text.contains("postgres"));
+    }
+
+    fn parked_soc() -> Observation {
+        let mut obs = Observation::at(at_secs(0), Presence::Online);
+        obs.shift_state = Some("P".to_owned());
+        obs.battery_level = Some(72.0);
+        obs.odometer_km = Some(12_345.0);
+        obs
+    }
+
+    #[test]
+    fn idle_telemetry_without_a_location_is_not_stored() {
+        let obs = parked_soc();
+        assert!(
+            obs.has_sample(),
+            "SoC and odometer still update vehicle_state"
+        );
+        assert!(!should_store_position(&obs, false, false));
+    }
+
+    #[test]
+    fn a_fresh_parked_location_is_stored() {
+        let mut obs = parked_soc();
+        obs.latitude = Some(48.0);
+        obs.longitude = Some(2.0);
+        assert!(should_store_position(&obs, true, false));
+    }
+
+    #[test]
+    fn a_stale_folded_location_is_not_stored_while_idle() {
+        let mut obs = parked_soc();
+        obs.latitude = Some(48.0);
+        obs.longitude = Some(2.0);
+        assert!(!should_store_position(&obs, false, false));
+    }
+
+    #[test]
+    fn a_drive_or_charge_sample_without_a_location_is_stored() {
+        let obs = parked_soc();
+        assert!(should_store_position(&obs, false, true));
+    }
+
+    #[test]
+    fn empty_position_prune_report_lists_counts_only() {
+        let text = format_empty_position_prune(&EmptyPositionPruneReport {
+            applied: false,
+            candidates: 12,
+            deleted: 0,
+            kept_attached: 3,
+        });
+        assert_eq!(
+            text,
+            "mode=dry-run\ncandidates=12\ndeleted=0\nkept_attached=3\n"
+        );
+        assert!(!text.contains("vin"));
+        assert!(!text.contains("latitude"));
+        assert!(!text.contains("postgres"));
+    }
+
+    #[tokio::test]
+    async fn prune_empty_positions_is_a_dry_run_and_spares_session_rows() {
+        let Some(db) = crate::test_util::TestDb::migrated("prune-pos").await else {
+            return;
+        };
+        let vehicle_id = super::upsert_vehicle(
+            &db.pool,
+            super::VehicleIdentity {
+                vin: "TEST00000000VIN03",
+                tesla_id: None,
+                legacy_vehicle_id: None,
+                name: Some("Prune"),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        let drive_id: (i64,) = sqlx::query_as(
+            "INSERT INTO drives (vehicle_id, start_at, end_at, source)
+             VALUES ($1, '2026-01-01T10:00:00Z', '2026-01-01T10:20:00Z', 'telemetry')
+             RETURNING id",
+        )
+        .bind(vehicle_id)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        let charge_id: (i64,) = sqlx::query_as(
+            "INSERT INTO charges (vehicle_id, start_at, end_at, source)
+             VALUES ($1, '2026-01-01T11:00:00Z', '2026-01-01T12:00:00Z', 'telemetry')
+             RETURNING id",
+        )
+        .bind(vehicle_id)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        for (at, lat, lon, drive, charge) in [
+            ("2026-01-01T08:00:00Z", None, None, None, None),
+            ("2026-01-01T08:05:00Z", None, None, None, None),
+            ("2026-01-01T08:10:00Z", Some(10.0), Some(20.0), None, None),
+            ("2026-01-01T10:05:00Z", None, None, Some(drive_id.0), None),
+            ("2026-01-01T11:10:00Z", None, None, None, Some(charge_id.0)),
+        ] {
+            sqlx::query(
+                "INSERT INTO positions (
+                    vehicle_id, recorded_at, latitude, longitude, drive_id, charge_id, source
+                 ) VALUES ($1, $2::timestamptz, $3, $4, $5, $6, 'telemetry')",
+            )
+            .bind(vehicle_id)
+            .bind(at)
+            .bind(lat)
+            .bind(lon)
+            .bind(drive)
+            .bind(charge)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        }
+        let dry = super::prune_empty_positions(&db.pool, false).await.unwrap();
+        assert!(!dry.applied);
+        assert_eq!(dry.candidates, 2);
+        assert_eq!(dry.deleted, 0);
+        assert_eq!(dry.kept_attached, 2);
+        let still: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM positions")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(still.0, 5, "dry-run must not delete");
+
+        let applied = super::prune_empty_positions(&db.pool, true).await.unwrap();
+        assert!(applied.applied);
+        assert_eq!(applied.candidates, 2);
+        assert_eq!(applied.deleted, 2);
+        assert_eq!(applied.kept_attached, 2);
+        let left: Vec<(Option<f64>, Option<i64>, Option<i64>)> = sqlx::query_as(
+            "SELECT latitude, drive_id, charge_id FROM positions ORDER BY recorded_at",
+        )
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            left,
+            vec![
+                (Some(10.0), None, None),
+                (None, Some(drive_id.0), None),
+                (None, None, Some(charge_id.0)),
+            ]
+        );
+
+        let again = super::prune_empty_positions(&db.pool, true).await.unwrap();
+        assert_eq!(
+            (again.candidates, again.deleted, again.kept_attached),
+            (0, 0, 2)
+        );
     }
 
     fn frame(

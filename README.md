@@ -410,6 +410,13 @@ cargo run -p tesla-logger -- repair-drive-starts
 cargo run -p tesla-logger -- repair-drive-starts --apply
 ```
 
+Delete unattached `positions` rows that have no coordinates (idle telemetry resends of SoC, odometer or gear). Rows attached to a drive or a charge are never deleted, even when their coordinates are null: those are mid-session samples. The command is not run by `serve`. Without `--apply` it runs in a read-only transaction and only prints counts (no coordinates, VIN, or secrets). A second `--apply` deletes nothing.
+
+```bash
+cargo run -p tesla-logger -- prune-empty-positions
+cargo run -p tesla-logger -- prune-empty-positions --apply
+```
+
 ### Check the setup
 
 These checks assume the listener is on port 4000, as in the example file and Compose.

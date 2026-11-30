@@ -2906,6 +2906,133 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_drive_that_wakes_without_a_location_starts_at_home() {
+        // After sleep the Telemetry stream reconnects with an empty fold: the
+        // first payloads carry gear and speed but no Location. The drive must
+        // still start at the parked place and its geofence, while driving and
+        // once closed.
+        use crate::ingest::apply_telemetry_for_vin;
+        use crate::persist::VehicleIdentity;
+
+        let Some(db) = crate::test_util::TestDb::migrated("telwake").await else {
+            return;
+        };
+        let vin = "5YJ3E1EA7KF000131";
+        let identity = || VehicleIdentity {
+            vin,
+            tesla_id: Some(1),
+            legacy_vehicle_id: None,
+            name: Some(vin),
+        };
+        let (home,): (i64,) = sqlx::query_as(
+            "INSERT INTO geofences (name, latitude, longitude, radius_m)
+             VALUES ('Home', 10.0, 20.0, 100) RETURNING id",
+        )
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        // Cached address of the parked place: no geocoder call is needed.
+        let (home_address,): (i64,) = sqlx::query_as(
+            "INSERT INTO addresses (latitude, longitude, display_name, cache_key)
+             VALUES (10.0, 20.0, 'Fixture Home', '10.0000,20.0000') RETURNING id",
+        )
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        let archive = super::Archive::new(
+            db.pool.clone(),
+            crate::geocode::Geocoder::disabled(),
+            tokio::sync::broadcast::channel(64).0,
+            crate::drive_gps::GpsBoard::default(),
+        );
+        let start = chrono::Utc::now();
+        let secs = |n: i64| start + chrono::Duration::seconds(n);
+        let reading = |at: i64, shift: &str, speed: f64, fix: Option<(f64, f64)>| {
+            let mut obs = crate::state::Observation::at(secs(at), Presence::Online);
+            obs.shift_state = Some(shift.to_owned());
+            obs.speed_kmh = Some(speed);
+            obs.odometer_km = Some(1_000.0 + f64::from(u16::try_from(at).unwrap()) * 0.008);
+            obs.latitude = fix.map(|(latitude, _)| latitude);
+            obs.longitude = fix.map(|(_, longitude)| longitude);
+            obs
+        };
+        // Parked at home, then asleep: the stream disconnects.
+        apply_telemetry_for_vin(
+            &archive,
+            vin,
+            identity(),
+            reading(0, "P", 0.0, Some((10.0, 20.0))),
+            true,
+        )
+        .await
+        .unwrap();
+        // Wake: gear and speed first, no Location yet.
+        apply_telemetry_for_vin(
+            &archive,
+            vin,
+            identity(),
+            reading(600, "D", 12.0, None),
+            false,
+        )
+        .await
+        .unwrap();
+        let start_of = |pool: sqlx::PgPool| async move {
+            sqlx::query_as::<_, (Option<i64>, Option<f64>, Option<f64>, Option<i64>, bool)>(
+                "SELECT d.start_address_id, d.start_latitude, d.start_longitude,
+                        d.start_geofence_id, d.end_at IS NOT NULL
+                 FROM drives d JOIN vehicles v ON v.id = d.vehicle_id
+                 WHERE v.vin = $1",
+            )
+            .bind(vin)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        };
+        let (address, latitude, longitude, geofence, closed) = start_of(db.pool.clone()).await;
+        assert!(!closed);
+        assert_eq!(
+            (latitude, longitude, geofence),
+            (Some(10.0), Some(20.0), Some(home))
+        );
+        assert_eq!(address, Some(home_address));
+        // The first fix arrives some 330 m down the road, outside the geofence.
+        for (step, at) in (610..=700).step_by(10).enumerate() {
+            let fix = (
+                10.003 + f64::from(u8::try_from(step).unwrap()) * 0.0005,
+                20.0,
+            );
+            apply_telemetry_for_vin(
+                &archive,
+                vin,
+                identity(),
+                reading(at, "D", 30.0, Some(fix)),
+                true,
+            )
+            .await
+            .unwrap();
+        }
+        for at in [720, 790] {
+            apply_telemetry_for_vin(
+                &archive,
+                vin,
+                identity(),
+                reading(at, "P", 0.0, Some((10.008, 20.0))),
+                true,
+            )
+            .await
+            .unwrap();
+        }
+        super::expire_drives(&archive, secs(2_000)).await.unwrap();
+        let (address, latitude, longitude, geofence, closed) = start_of(db.pool.clone()).await;
+        assert!(closed, "the drive closes");
+        assert_eq!(
+            (latitude, longitude, geofence),
+            (Some(10.0), Some(20.0), Some(home))
+        );
+        assert_eq!(address, Some(home_address));
+    }
+
+    #[tokio::test]
     async fn a_drive_left_open_by_sentry_pings_closes_after_a_restart() {
         // Drive 5145 as stored by 8d9d175: P at 5 km/h then 1 mph, followed by
         // gearless, speedless Sentry pings still attached. The new binary must

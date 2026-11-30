@@ -1784,6 +1784,47 @@ fn elevation_change(samples: &[Sample]) -> (Option<f64>, Option<f64>) {
     }
 }
 
+/// Farthest, in metres, the parked fix may lie from a drive's first fix and
+/// still be taken as its start.
+///
+/// After sleep the car reconnects and reports gear and speed before any
+/// `Location`, so the first fix can be a few hundred metres down the road,
+/// outside the home geofence. A parked fix farther than this is stale: the car
+/// moved while nothing was logged.
+pub(crate) const PARKED_START_MAX_M: f64 = 1_000.0;
+
+/// Where a drive started.
+///
+/// A drive whose first sample has a fix starts there. One that opened without
+/// a fix starts at `parked`, the last fix stored before it, unless that fix is
+/// more than [`PARKED_START_MAX_M`] from the drive's first fix.
+pub(crate) fn drive_start_place(
+    samples: &[Sample],
+    parked: Option<(f64, f64)>,
+) -> Option<(f64, f64)> {
+    let fix = |sample: &Sample| finite_fix(sample.latitude, sample.longitude);
+    if let Some(first) = samples.first().and_then(fix) {
+        return Some(first);
+    }
+    let parked =
+        parked.and_then(|(latitude, longitude)| finite_fix(Some(latitude), Some(longitude)));
+    match (parked, samples.iter().find_map(fix)) {
+        (Some(parked), Some(first))
+            if haversine_m(parked.0, parked.1, first.0, first.1) > PARKED_START_MAX_M =>
+        {
+            Some(first)
+        }
+        (Some(parked), _) => Some(parked),
+        (None, first) => first,
+    }
+}
+
+fn finite_fix(latitude: Option<f64>, longitude: Option<f64>) -> Option<(f64, f64)> {
+    latitude
+        .zip(longitude)
+        .filter(|(latitude, longitude)| latitude.is_finite() && longitude.is_finite())
+}
+
 fn first_coord(samples: &[Sample]) -> (Option<f64>, Option<f64>) {
     samples
         .iter()
@@ -1863,9 +1904,9 @@ mod tests {
 
     use super::{
         Activity, ClosedDrive, DriveClock, Observation, Presence, Sample, StopKind, Tracker,
-        Transition, drive_end_cutoff, gate_live_sample, keep_closed_drive, merge_clock,
-        plan_drive_close, reduce, sanitize_charger_type, should_reopen_drive, summarize_charge,
-        summarize_drive, window_shows_movement,
+        Transition, drive_end_cutoff, drive_start_place, gate_live_sample, keep_closed_drive,
+        merge_clock, plan_drive_close, reduce, sanitize_charger_type, should_reopen_drive,
+        summarize_charge, summarize_drive, window_shows_movement,
     };
 
     fn odometer_sample(minute: i64, odometer_km: Option<f64>, latitude: f64) -> Sample {
@@ -1883,6 +1924,69 @@ mod tests {
 
     fn online(minute: i64) -> Observation {
         Observation::at(at(minute), Presence::Online)
+    }
+
+    /// A drive sample at `minute`, with a fix when `fix` is set.
+    fn wake_sample(minute: i64, fix: Option<(f64, f64)>) -> Sample {
+        let mut obs = online(minute);
+        obs.shift_state = Some("D".to_owned());
+        obs.speed_kmh = Some(20.0);
+        obs.latitude = fix.map(|(latitude, _)| latitude);
+        obs.longitude = fix.map(|(_, longitude)| longitude);
+        obs.sample()
+    }
+
+    #[test]
+    fn a_drive_that_wakes_without_a_fix_starts_at_the_parked_place() {
+        // About 330 m between the parked fix and the first fix of the drive.
+        let parked = (10.0, 20.0);
+        let samples = [
+            wake_sample(0, None),
+            wake_sample(1, Some((10.003, 20.0))),
+            wake_sample(2, Some((10.006, 20.0))),
+        ];
+        assert_eq!(drive_start_place(&samples, Some(parked)), Some(parked));
+    }
+
+    #[test]
+    fn a_far_parked_fix_does_not_become_the_start() {
+        // The car moved while nothing was logged: about 5.5 km away.
+        let samples = [wake_sample(0, None), wake_sample(1, Some((10.05, 20.0)))];
+        assert_eq!(
+            drive_start_place(&samples, Some((10.0, 20.0))),
+            Some((10.05, 20.0))
+        );
+    }
+
+    #[test]
+    fn a_drive_opened_with_a_fix_keeps_it_as_its_start() {
+        let samples = [
+            wake_sample(0, Some((10.003, 20.0))),
+            wake_sample(1, Some((10.006, 20.0))),
+        ];
+        assert_eq!(
+            drive_start_place(&samples, Some((10.0, 20.0))),
+            Some((10.003, 20.0))
+        );
+    }
+
+    #[test]
+    fn a_drive_without_any_fix_starts_at_the_parked_place() {
+        let samples = [wake_sample(0, None), wake_sample(1, None)];
+        assert_eq!(
+            drive_start_place(&samples, Some((10.0, 20.0))),
+            Some((10.0, 20.0))
+        );
+        assert_eq!(drive_start_place(&samples, None), None);
+    }
+
+    #[test]
+    fn a_non_finite_parked_fix_is_ignored() {
+        let samples = [wake_sample(0, None), wake_sample(1, Some((10.003, 20.0)))];
+        assert_eq!(
+            drive_start_place(&samples, Some((f64::NAN, 20.0))),
+            Some((10.003, 20.0))
+        );
     }
 
     fn plugged(

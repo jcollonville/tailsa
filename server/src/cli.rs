@@ -63,6 +63,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             flip_telemetry_power,
             apply,
         } => recompute_drive(drive_id, flip_telemetry_power, apply).await?,
+        Command::RepairDriveStarts { apply } => repair_drive_starts(apply).await?,
         Command::RegisterPartner => {
             let config = Config::load()?;
             crate::partner::register(&config).await?;
@@ -167,6 +168,19 @@ enum Command {
         #[arg(long)]
         apply: bool,
     },
+    /// Re-derive the start place of closed drives that have no start geofence
+    /// and no start address.
+    ///
+    /// A drive that opened on wake before its first `Location` starts at the
+    /// parked fix when it lies within 1 km of the drive's first fix. Prints a
+    /// dry-run unless `--apply` is set; the dry-run runs in a read-only
+    /// transaction. Never run by `serve`.
+    RepairDriveStarts {
+        /// Write the starts and request their addresses. Without this flag the
+        /// command only prints the plan.
+        #[arg(long)]
+        apply: bool,
+    },
     /// Register `TESLA_DOMAIN` with Tesla (`POST /api/1/partner_accounts`).
     ///
     /// The public key must already be reachable at
@@ -247,6 +261,28 @@ async fn recompute_drive(drive_id: i64, flip: bool, apply: bool) -> Result<(), A
     Ok(())
 }
 
+async fn repair_drive_starts(apply: bool) -> Result<(), AppError> {
+    let url = Config::database_url()?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&url)
+        .await?;
+    let (report, jobs) = crate::persist::repair_drive_starts(&pool, apply).await?;
+    print!("{}", crate::persist::format_drive_start_repair(&report));
+    if !jobs.is_empty() {
+        // Addresses are best effort: the starts are already committed.
+        match geocoder(&pool).await {
+            Ok(geocoder) => {
+                crate::persist::settle_addresses(&pool, &geocoder, jobs).await;
+                println!("addresses=requested");
+            }
+            Err(_) => println!("addresses=skipped"),
+        }
+    }
+    pool.close().await;
+    Ok(())
+}
+
 async fn geocoder(pool: &sqlx::PgPool) -> Result<crate::geocode::Geocoder, AppError> {
     let boot = std::sync::Arc::new(Config::load()?);
     let runtime =
@@ -321,10 +357,28 @@ mod tests {
                 | Command::RebuildDrive { .. }
                 | Command::RebuildCharge { .. }
                 | Command::RecomputeDrive { .. }
+                | Command::RepairDriveStarts { .. }
                 | Command::RegisterPartner => {
                     panic!("{name} parsed as a different command");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn repair_drive_starts_defaults_to_a_dry_run() {
+        for (args, expected) in [
+            (&["tesla-logger", "repair-drive-starts"][..], false),
+            (
+                &["tesla-logger", "repair-drive-starts", "--apply"][..],
+                true,
+            ),
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            let Some(Command::RepairDriveStarts { apply }) = cli.command else {
+                panic!("{args:?} parsed as a different command");
+            };
+            assert_eq!(apply, expected);
         }
     }
 
@@ -339,6 +393,7 @@ mod tests {
             | Command::RebuildDrive { .. }
             | Command::RebuildCharge { .. }
             | Command::RecomputeDrive { .. }
+            | Command::RepairDriveStarts { .. }
             | Command::RegisterPartner => {
                 panic!("dry-run parsed as a different command");
             }
@@ -352,6 +407,7 @@ mod tests {
             | Command::RebuildDrive { .. }
             | Command::RebuildCharge { .. }
             | Command::RecomputeDrive { .. }
+            | Command::RepairDriveStarts { .. }
             | Command::RegisterPartner => {
                 panic!("apply parsed as a different command");
             }

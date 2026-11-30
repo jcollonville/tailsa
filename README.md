@@ -403,6 +403,13 @@ cargo run -p tesla-logger -- rebuild-charge --vehicle-id 1 --from 2026-01-01T01:
 cargo run -p tesla-logger -- rebuild-charge --vehicle-id 1 --from 2026-01-01T01:25:00Z --to 2026-01-01T03:55:00Z --apply
 ```
 
+Re-derive the start of closed drives that have neither a start geofence nor a start address (shown as "Lieu inconnu"). After sleep, Fleet Telemetry reconnects with gear and speed before any `Location`, so such a drive opened without a fix. Its start becomes the last stored fix before the drive (where the car was parked) when that fix is within 1 km of the drive's first fix; otherwise the first fix. The geofence is set from that place. Live drives use the same rule since this fix. Without `--apply` it runs in a read-only transaction and only prints drive ids, start times, the distance moved and the geofence name (no coordinates, VIN, or secrets). With `--apply` everything is one transaction; start addresses are then looked up with the configured Nominatim settings, best effort. A second `--apply` skips the starts that now have a geofence.
+
+```bash
+cargo run -p tesla-logger -- repair-drive-starts
+cargo run -p tesla-logger -- repair-drive-starts --apply
+```
+
 ### Check the setup
 
 These checks assume the listener is on port 4000, as in the example file and Compose.

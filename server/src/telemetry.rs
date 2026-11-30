@@ -1150,6 +1150,7 @@ mod replay_tests {
         Speed(f64),
         Location(f64, f64),
         OdometerMiles(f64),
+        Soc(f64),
     }
 
     fn archive(pool: sqlx::PgPool) -> Archive {
@@ -1226,6 +1227,7 @@ mod replay_tests {
                         }),
                     ),
                     Signal::OdometerMiles(miles) => (Field::Odometer, Raw::DoubleValue(*miles)),
+                    Signal::Soc(level) => (Field::Soc, Raw::DoubleValue(*level)),
                 };
                 Datum {
                     key: key as i32,
@@ -1531,5 +1533,115 @@ mod replay_tests {
                 .await
                 .unwrap();
         assert!(kept.0 > 0, "late samples are stored, not dropped");
+    }
+
+    async fn position_counts(pool: &sqlx::PgPool) -> (i64, i64, i64) {
+        sqlx::query_as(
+            "SELECT
+                COUNT(*) FILTER (
+                    WHERE latitude IS NULL AND longitude IS NULL
+                      AND drive_id IS NULL AND charge_id IS NULL
+                ),
+                COUNT(*) FILTER (WHERE latitude IS NOT NULL AND longitude IS NOT NULL),
+                COUNT(*)
+             FROM positions",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    /// After sleep the car resends SoC, odometer and gear, but not Location
+    /// (5 m deadband, no resend). Those values belong in `vehicle_state`.
+    #[tokio::test]
+    async fn parked_telemetry_without_location_does_not_store_positions() {
+        let Some(db) = TestDb::migrated("tidle").await else {
+            return;
+        };
+        let mut replay = Replay::new(db.pool.clone());
+        let start = Utc::now();
+        let at = |secs: i64| start + Duration::seconds(secs);
+        replay.send(connected(at(0))).await;
+        for secs in [0_i64, 60, 120, 180, 240, 300] {
+            replay
+                .send(vehicle_data(
+                    at(secs),
+                    &[
+                        Signal::Gear(ShiftState::P),
+                        Signal::Soc(72.0),
+                        Signal::OdometerMiles(600.0),
+                    ],
+                ))
+                .await;
+        }
+        assert_eq!(
+            position_counts(&db.pool).await,
+            (0, 0, 0),
+            "idle resends must not fill positions"
+        );
+        let state: (Option<f64>, Option<f64>) = sqlx::query_as(
+            "SELECT s.battery_level, s.odometer_km
+             FROM vehicle_state s
+             JOIN vehicles v ON v.id = s.vehicle_id
+             WHERE v.vin = $1",
+        )
+        .bind(VIN)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(state.0, Some(72.0));
+        assert!(
+            state
+                .1
+                .is_some_and(|km| (km - 600.0 * crate::units::MILES_TO_KM).abs() < 0.1)
+        );
+
+        replay
+            .send(vehicle_data(
+                at(360),
+                &[
+                    Signal::Gear(ShiftState::P),
+                    Signal::Location(10.0, 20.0),
+                    Signal::Soc(72.0),
+                ],
+            ))
+            .await;
+        let (idle_null, located, total) = position_counts(&db.pool).await;
+        assert_eq!(idle_null, 0);
+        assert_eq!(located, 1);
+        assert_eq!(total, 1);
+        assert_eq!(drive_counts(&db.pool).await, (0, 0), "still parked");
+    }
+
+    #[tokio::test]
+    async fn telemetry_resends_after_park_do_not_leave_idle_null_positions() {
+        let Some(db) = TestDb::migrated("tidle2").await else {
+            return;
+        };
+        let mut replay = Replay::new(db.pool.clone());
+        let park = replay.telemetry_drive(Utc::now(), true).await;
+        crate::ingest::expire_drives(&replay.archive, park + Duration::seconds(75))
+            .await
+            .unwrap();
+        assert_eq!(drive_counts(&db.pool).await, (0, 1));
+        let before = position_counts(&db.pool).await;
+        for secs in [90_i64, 150, 210, 300] {
+            replay
+                .send(vehicle_data(
+                    park + Duration::seconds(secs),
+                    &[
+                        Signal::Gear(ShiftState::P),
+                        Signal::Soc(70.0),
+                        Signal::OdometerMiles(607.2),
+                    ],
+                ))
+                .await;
+        }
+        let after = position_counts(&db.pool).await;
+        assert_eq!(
+            after.0, before.0,
+            "parked resends must not add unattached null positions"
+        );
+        assert_eq!(after.1, before.1, "no new located points either");
     }
 }

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! Process entry points for `serve`, `import-teslamate`, `repair-drive-ends`,
-//! `rebuild-drive`, `rebuild-charge`, `recompute-drive`, `register-partner`, and
-//! `healthcheck`.
+//! `rebuild-drive`, `rebuild-charge`, `recompute-drive`, `repair-drive-starts`,
+//! `prune-empty-positions`, `register-partner`, and `healthcheck`.
 
 use std::time::Duration;
 
@@ -64,6 +64,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             apply,
         } => recompute_drive(drive_id, flip_telemetry_power, apply).await?,
         Command::RepairDriveStarts { apply } => repair_drive_starts(apply).await?,
+        Command::PruneEmptyPositions { apply } => prune_empty_positions(apply).await?,
         Command::RegisterPartner => {
             let config = Config::load()?;
             crate::partner::register(&config).await?;
@@ -181,6 +182,17 @@ enum Command {
         #[arg(long)]
         apply: bool,
     },
+    /// Delete unattached `positions` rows that have no coordinates.
+    ///
+    /// Prints a dry-run unless `--apply` is set; the dry-run runs in a read-only
+    /// transaction. Rows attached to a drive or a charge are never deleted.
+    /// Never run by `serve`.
+    #[command(name = "prune-empty-positions")]
+    PruneEmptyPositions {
+        /// Delete the rows. Without this flag the command only prints the counts.
+        #[arg(long)]
+        apply: bool,
+    },
     /// Register `TESLA_DOMAIN` with Tesla (`POST /api/1/partner_accounts`).
     ///
     /// The public key must already be reachable at
@@ -283,6 +295,18 @@ async fn repair_drive_starts(apply: bool) -> Result<(), AppError> {
     Ok(())
 }
 
+async fn prune_empty_positions(apply: bool) -> Result<(), AppError> {
+    let url = Config::database_url()?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&url)
+        .await?;
+    let report = crate::persist::prune_empty_positions(&pool, apply).await?;
+    print!("{}", crate::persist::format_empty_position_prune(&report));
+    pool.close().await;
+    Ok(())
+}
+
 async fn geocoder(pool: &sqlx::PgPool) -> Result<crate::geocode::Geocoder, AppError> {
     let boot = std::sync::Arc::new(Config::load()?);
     let runtime =
@@ -358,6 +382,7 @@ mod tests {
                 | Command::RebuildCharge { .. }
                 | Command::RecomputeDrive { .. }
                 | Command::RepairDriveStarts { .. }
+                | Command::PruneEmptyPositions { .. }
                 | Command::RegisterPartner => {
                     panic!("{name} parsed as a different command");
                 }
@@ -394,6 +419,7 @@ mod tests {
             | Command::RebuildCharge { .. }
             | Command::RecomputeDrive { .. }
             | Command::RepairDriveStarts { .. }
+            | Command::PruneEmptyPositions { .. }
             | Command::RegisterPartner => {
                 panic!("dry-run parsed as a different command");
             }
@@ -408,6 +434,7 @@ mod tests {
             | Command::RebuildCharge { .. }
             | Command::RecomputeDrive { .. }
             | Command::RepairDriveStarts { .. }
+            | Command::PruneEmptyPositions { .. }
             | Command::RegisterPartner => {
                 panic!("apply parsed as a different command");
             }
@@ -485,6 +512,21 @@ mod tests {
                 assert!(!apply);
             }
             _ => panic!("parsed as a different command"),
+        }
+    }
+
+    #[test]
+    fn prune_empty_positions_defaults_to_a_dry_run() {
+        let dry = Cli::try_parse_from(["tesla-logger", "prune-empty-positions"]).unwrap();
+        match dry.command {
+            Some(Command::PruneEmptyPositions { apply }) => assert!(!apply),
+            _ => panic!("dry-run parsed as a different command"),
+        }
+        let write =
+            Cli::try_parse_from(["tesla-logger", "prune-empty-positions", "--apply"]).unwrap();
+        match write.command {
+            Some(Command::PruneEmptyPositions { apply }) => assert!(apply),
+            _ => panic!("apply parsed as a different command"),
         }
     }
 

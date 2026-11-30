@@ -14,8 +14,8 @@ use crate::state::{
     Activity, CONTINUITY_JOIN_SECS, ClosePlan, ClosedDrive, DriveClock, DriveGrace, DriveMotion,
     DriveSummary, GapFacts, MOVEMENT_GUARD_KMH, Observation, PARK_REOPEN_SECS, PositionCue,
     Presence, Sample, StopKind, Tracker, Transition, clock_from_tail, drive_end_cutoff,
-    gap_close_suppressed, gate_live_sample, keep_closed_drive, merge_clock, net_power_kwh,
-    observation_motion, plan_drive_close, plan_drive_end_repair, plan_drive_expire,
+    drive_start_place, gap_close_suppressed, gate_live_sample, keep_closed_drive, merge_clock,
+    net_power_kwh, observation_motion, plan_drive_close, plan_drive_end_repair, plan_drive_expire,
     should_reopen_drive, soc_level, summarize_charge, summarize_drive, window_shows_movement,
 };
 
@@ -549,7 +549,8 @@ pub(crate) async fn apply_observation(
         .zip(obs.longitude)
         .and_then(|(latitude, longitude)| matching_geofence(latitude, longitude, fences));
 
-    let mut created_drive = false;
+    // Start place of a drive opened by this reading, for its address.
+    let mut opened_at: Option<(f64, f64)> = None;
     let gate = (record_source == "telemetry")
         .then(|| gate_live_sample(obs.at, Utc::now(), runtime.last_closed_drive));
     if let Some(gate) = gate {
@@ -602,10 +603,19 @@ pub(crate) async fn apply_observation(
                 runtime.last_closed_drive = None;
             }
         } else {
+            let place = last_known_position(&mut tx, runtime.vehicle_id, obs).await?;
+            let start = DriveStart {
+                place,
+                geofence_id: place.and_then(|(latitude, longitude)| {
+                    matching_geofence(latitude, longitude, fences)
+                }),
+            };
             let (drive_id, created) =
-                insert_drive(&mut tx, runtime.vehicle_id, obs, fence_id, record_source).await?;
+                insert_drive(&mut tx, runtime.vehicle_id, obs, start, record_source).await?;
             runtime.open_drive_id = Some(drive_id);
-            created_drive = created;
+            if created {
+                opened_at = place;
+            }
             if created {
                 runtime.drive_clock = Some(DriveClock::moving_at(obs.at));
             }
@@ -673,8 +683,14 @@ pub(crate) async fn apply_observation(
         }
     }
 
-    if created_drive && let Some(drive_id) = runtime.open_drive_id {
-        push_address(&mut address_jobs, Some(drive_id), None, "start", obs);
+    if let Some(((latitude, longitude), drive_id)) = opened_at.zip(runtime.open_drive_id) {
+        address_jobs.push(AddressJob {
+            drive_id: Some(drive_id),
+            charge_id: None,
+            which: "start",
+            latitude,
+            longitude,
+        });
     }
     if !ending_drive && (previous.drive_open || starting_drive) {
         let clock = match runtime.drive_clock {
@@ -707,7 +723,7 @@ pub(crate) async fn apply_observation(
         .await?
         {
             push_closed_end(&mut address_jobs, drive_id, &closed, obs);
-            remember_closed(&mut runtime.last_closed_drive, closed);
+            remember_closed(&mut runtime.last_closed_drive, closed.drive);
         }
         runtime.open_drive_id = None;
         runtime.drive_clock = None;
@@ -800,11 +816,18 @@ fn push_address(
     });
 }
 
+/// Start place of a new drive: the reading's fix, else the last known one.
+#[derive(Clone, Copy)]
+struct DriveStart {
+    place: Option<(f64, f64)>,
+    geofence_id: Option<i64>,
+}
+
 async fn insert_drive(
     tx: &mut Transaction<'_, Postgres>,
     vehicle_id: i64,
     obs: &Observation,
-    geofence_id: Option<i64>,
+    start: DriveStart,
     source: &str,
 ) -> Result<(i64, bool), AppError> {
     let row: (i64, bool) = sqlx::query_as(
@@ -832,13 +855,13 @@ async fn insert_drive(
     )
     .bind(vehicle_id)
     .bind(obs.at)
-    .bind(obs.latitude)
-    .bind(obs.longitude)
+    .bind(start.place.map(|(latitude, _)| latitude))
+    .bind(start.place.map(|(_, longitude)| longitude))
     .bind(obs.odometer_km)
     .bind(soc_level(obs.battery_level, obs.usable_battery_level))
     .bind(obs.rated_range_km)
     .bind(obs.ideal_range_km)
-    .bind(geofence_id)
+    .bind(start.geofence_id)
     .bind(source)
     .fetch_one(&mut **tx)
     .await?;
@@ -1362,7 +1385,7 @@ pub(crate) async fn close_drive_if_due(
     let mut jobs = Vec::new();
     if let Some(closed) = closed {
         push_closed_end(&mut jobs, drive_id, &closed, &end_obs);
-        remember_closed(&mut runtime.last_closed_drive, closed);
+        remember_closed(&mut runtime.last_closed_drive, closed.drive);
     }
     runtime.open_drive_id = None;
     runtime.tracker.drive_open = false;
@@ -1536,7 +1559,7 @@ async fn close_drive(
     obs: &Observation,
     efficiency: Option<f64>,
     fences: &[Fence],
-) -> Result<Option<ClosedDrive>, AppError> {
+) -> Result<Option<Closing>, AppError> {
     detach_drive_park_tail_tx(tx, drive_id).await?;
     let rows = sqlx::query_as::<_, PositionSample>(
         "SELECT recorded_at, latitude, longitude, speed_kmh, power_kw, odometer_km, elevation_m,
@@ -1549,7 +1572,7 @@ async fn close_drive(
     .fetch_all(&mut **tx)
     .await?;
     let samples: Vec<Sample> = rows.into_iter().map(PositionSample::into_sample).collect();
-    let Some(summary) = summarize_drive(&samples, efficiency) else {
+    let Some(mut summary) = summarize_drive(&samples, efficiency) else {
         discard_drive(tx, vehicle_id, drive_id).await?;
         return Ok(None);
     };
@@ -1571,8 +1594,92 @@ async fn close_drive(
         .end_latitude
         .zip(summary.end_longitude)
         .and_then(|(latitude, longitude)| matching_geofence(latitude, longitude, fences));
+    let start = start_place(tx, drive_id, &samples, &mut summary).await?;
+    let geocode_start = set_drive_start(tx, drive_id, start, fences).await?;
     update_drive(tx, drive_id, &summary, end_battery, geofence_id).await?;
-    Ok(Some(finished_drive(drive_id, &summary)))
+    Ok(Some(Closing {
+        drive: finished_drive(drive_id, &summary),
+        geocode_start,
+    }))
+}
+
+/// A drive [`close_drive`] just closed.
+struct Closing {
+    drive: ClosedDrive,
+    /// Start place still without an address.
+    geocode_start: Option<(f64, f64)>,
+}
+
+/// Sets the summary's start to [`drive_start_place`] and returns it.
+async fn start_place(
+    tx: &mut Transaction<'_, Postgres>,
+    drive_id: i64,
+    samples: &[Sample],
+    summary: &mut DriveSummary,
+) -> Result<Option<(f64, f64)>, AppError> {
+    let parked = parked_fix(tx, drive_id, summary.start).await?;
+    let start = drive_start_place(samples, parked);
+    (summary.start_latitude, summary.start_longitude) = start.unzip();
+    Ok(start)
+}
+
+/// The vehicle's last stored fix before `before`: where it was parked.
+async fn parked_fix(
+    tx: &mut Transaction<'_, Postgres>,
+    drive_id: i64,
+    before: DateTime<Utc>,
+) -> Result<Option<(f64, f64)>, AppError> {
+    let row: Option<(f64, f64)> = sqlx::query_as(
+        "SELECT p.latitude, p.longitude
+         FROM drives d
+         JOIN positions p ON p.vehicle_id = d.vehicle_id
+         WHERE d.id = $1 AND p.recorded_at < $2
+           AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
+         ORDER BY p.recorded_at DESC, p.id DESC
+         LIMIT 1",
+    )
+    .bind(drive_id)
+    .bind(before)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row)
+}
+
+/// Writes the start place and its geofence. The address is kept while the
+/// place is unchanged. Returns the place when it still needs an address.
+async fn set_drive_start(
+    tx: &mut Transaction<'_, Postgres>,
+    drive_id: i64,
+    start: Option<(f64, f64)>,
+    fences: &[Fence],
+) -> Result<Option<(f64, f64)>, AppError> {
+    let Some((latitude, longitude)) = start else {
+        return Ok(None);
+    };
+    let fence = matching_geofence(latitude, longitude, fences);
+    // SET expressions read the row as it was before this update.
+    let (needs_address,): (bool,) = sqlx::query_as(
+        "UPDATE drives SET
+            start_geofence_id = CASE
+                WHEN start_latitude = $2 AND start_longitude = $3
+                THEN COALESCE($4, start_geofence_id)
+                ELSE $4
+            END,
+            start_address_id = CASE
+                WHEN start_latitude = $2 AND start_longitude = $3 THEN start_address_id
+            END,
+            start_latitude = $2,
+            start_longitude = $3
+         WHERE id = $1
+         RETURNING start_address_id IS NULL",
+    )
+    .bind(drive_id)
+    .bind(latitude)
+    .bind(longitude)
+    .bind(fence)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(needs_address.then_some((latitude, longitude)))
 }
 
 /// Movement in the drive window, attached or detached positions alike.
@@ -1619,9 +1726,19 @@ fn finished_drive(drive_id: i64, summary: &DriveSummary) -> ClosedDrive {
 fn push_closed_end(
     jobs: &mut Vec<AddressJob>,
     drive_id: i64,
-    closed: &ClosedDrive,
+    closing: &Closing,
     fallback: &Observation,
 ) {
+    if let Some((latitude, longitude)) = closing.geocode_start {
+        jobs.push(AddressJob {
+            drive_id: Some(drive_id),
+            charge_id: None,
+            which: "start",
+            latitude,
+            longitude,
+        });
+    }
+    let closed = &closing.drive;
     let mut end = fallback.clone();
     if closed.end_latitude.is_some() && closed.end_longitude.is_some() {
         end.latitude = closed.end_latitude;
@@ -1651,11 +1768,12 @@ async fn refresh_closed_drive(
     .fetch_all(&mut **tx)
     .await?;
     let samples: Vec<Sample> = rows.into_iter().map(PositionSample::into_sample).collect();
-    let Some(summary) =
+    let Some(mut summary) =
         summarize_drive(&samples, efficiency).filter(|_| keep_closed_drive(&samples))
     else {
         return Ok(None);
     };
+    start_place(tx, drive_id, &samples, &mut summary).await?;
     update_drive(tx, drive_id, &summary, summary.end_battery_level, None).await?;
     Ok(Some(finished_drive(drive_id, &summary)))
 }
@@ -2334,6 +2452,7 @@ pub(crate) async fn recompute_drive(
     };
     summary.start = drive.start_at;
     summary.end = end_at;
+    start_place(&mut tx, drive_id, &samples, &mut summary).await?;
     if apply {
         if power_flipped {
             sqlx::query(
@@ -2385,6 +2504,157 @@ pub(crate) fn format_drive_recompute(report: &DriveRecomputeReport) -> String {
         number(report.max_power_kw, 1),
         number(report.min_power_kw, 1),
     )
+}
+
+/// What [`repair_drive_starts`] found, or wrote. No coordinates, VIN, or secrets.
+#[derive(Debug, Default)]
+pub(crate) struct DriveStartRepairReport {
+    /// The changes were written.
+    pub applied: bool,
+    /// Closed drives without a start geofence or address.
+    pub scanned: usize,
+    /// Drives whose start place changes or gains a geofence.
+    pub drives: Vec<DriveStartRepair>,
+}
+
+/// One drive start moved by [`repair_drive_starts`].
+#[derive(Debug)]
+pub(crate) struct DriveStartRepair {
+    pub drive_id: i64,
+    pub start_at: DateTime<Utc>,
+    /// Distance from the stored start to the new one, when both are known.
+    pub moved_m: Option<f64>,
+    /// Geofence of the new start, if any.
+    pub geofence: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct UnplacedDrive {
+    id: i64,
+    start_at: DateTime<Utc>,
+    start_latitude: Option<f64>,
+    start_longitude: Option<f64>,
+}
+
+/// Re-derives the start of closed drives left without a start geofence and
+/// address, with [`drive_start_place`]: a drive that opened before its first
+/// `Location` starts at the parked fix.
+///
+/// Dry-run (`apply` false) runs in a read-only transaction and returns no
+/// address job. With `apply`, the start place and geofence are written and the
+/// returned jobs fill the addresses. A second run finds nothing to do for a
+/// start inside a geofence.
+pub(crate) async fn repair_drive_starts(
+    pool: &PgPool,
+    apply: bool,
+) -> Result<(DriveStartRepairReport, Vec<AddressJob>), AppError> {
+    let fences = fetch_fences(pool).await?;
+    let mut tx = pool.begin().await?;
+    if !apply {
+        sqlx::query("SET TRANSACTION READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+    }
+    // A read-only transaction cannot take a row lock.
+    let query = if apply {
+        "SELECT id, start_at, start_latitude, start_longitude FROM drives
+         WHERE end_at IS NOT NULL AND deleted_at IS NULL
+           AND start_geofence_id IS NULL AND start_address_id IS NULL
+         ORDER BY start_at, id FOR UPDATE"
+    } else {
+        "SELECT id, start_at, start_latitude, start_longitude FROM drives
+         WHERE end_at IS NOT NULL AND deleted_at IS NULL
+           AND start_geofence_id IS NULL AND start_address_id IS NULL
+         ORDER BY start_at, id"
+    };
+    let drives: Vec<UnplacedDrive> = sqlx::query_as(query).fetch_all(&mut *tx).await?;
+    let mut report = DriveStartRepairReport {
+        applied: apply,
+        scanned: drives.len(),
+        drives: Vec::new(),
+    };
+    let mut jobs = Vec::new();
+    for drive in drives {
+        let samples = drive_samples(&mut tx, drive.id).await?;
+        let parked = parked_fix(&mut tx, drive.id, drive.start_at).await?;
+        let Some((latitude, longitude)) = drive_start_place(&samples, parked) else {
+            continue;
+        };
+        let stored = drive.start_latitude.zip(drive.start_longitude);
+        let fence = matching_geofence(latitude, longitude, &fences);
+        if stored == Some((latitude, longitude)) && fence.is_none() {
+            continue;
+        }
+        let geofence = match fence {
+            Some(id) => {
+                sqlx::query_scalar("SELECT name FROM geofences WHERE id = $1")
+                    .bind(id)
+                    .fetch_optional(&mut *tx)
+                    .await?
+            }
+            None => None,
+        };
+        if apply
+            && let Some(place) =
+                set_drive_start(&mut tx, drive.id, Some((latitude, longitude)), &fences).await?
+        {
+            jobs.push(AddressJob {
+                drive_id: Some(drive.id),
+                charge_id: None,
+                which: "start",
+                latitude: place.0,
+                longitude: place.1,
+            });
+        }
+        report.drives.push(DriveStartRepair {
+            drive_id: drive.id,
+            start_at: drive.start_at,
+            moved_m: stored
+                .map(|(from_lat, from_lon)| haversine_m(from_lat, from_lon, latitude, longitude)),
+            geofence,
+        });
+    }
+    tx.commit().await?;
+    Ok((report, jobs))
+}
+
+async fn drive_samples(
+    tx: &mut Transaction<'_, Postgres>,
+    drive_id: i64,
+) -> Result<Vec<Sample>, AppError> {
+    let rows = sqlx::query_as::<_, PositionSample>(
+        "SELECT recorded_at, latitude, longitude, speed_kmh, power_kw, odometer_km, elevation_m,
+                battery_level, rated_range_km, ideal_range_km, inside_temp_c, outside_temp_c
+         FROM positions
+         WHERE drive_id = $1
+         ORDER BY recorded_at, id",
+    )
+    .bind(drive_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows.into_iter().map(PositionSample::into_sample).collect())
+}
+
+/// Plain-text report for `repair-drive-starts`, without coordinates.
+pub(crate) fn format_drive_start_repair(report: &DriveStartRepairReport) -> String {
+    let mode = if report.applied { "apply" } else { "dry-run" };
+    let mut text = format!(
+        "mode={mode}\nscanned={}\nrepaired={}\n",
+        report.scanned,
+        report.drives.len()
+    );
+    text.extend(report.drives.iter().map(|drive| {
+        let moved = drive
+            .moved_m
+            .map_or_else(|| "unknown".to_owned(), |metres| format!("{metres:.0}"));
+        let geofence = drive.geofence.as_deref().unwrap_or("none");
+        format!(
+            "drive={} start_at={} moved_m={moved} geofence={geofence}\n",
+            drive.drive_id,
+            drive.start_at.to_rfc3339(),
+        )
+    }));
+    text
 }
 
 /// Connects and runs [`repair_drive_ends`]. The URL is not logged.

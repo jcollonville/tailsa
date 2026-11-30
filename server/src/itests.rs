@@ -4123,3 +4123,112 @@ async fn recompute_drive_fixes_the_inverted_pack_power_once() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn repair_drive_starts_moves_a_wake_start_back_home() {
+    let Some(db) = TestDb::migrated("repairdrivestarts").await else {
+        return;
+    };
+    let (vehicle_id,): (i64,) = sqlx::query_as(
+        "INSERT INTO vehicles (vin, name) VALUES ('5YJ3E1EA7KF000141', 'Test') RETURNING id",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let (home,): (i64,) = sqlx::query_as(
+        "INSERT INTO geofences (name, latitude, longitude, radius_m)
+         VALUES ('Home', 10.0, 20.0, 100) RETURNING id",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let (home_address,): (i64,) = sqlx::query_as(
+        "INSERT INTO addresses (latitude, longitude, display_name, cache_key)
+         VALUES (10.0, 20.0, 'Fixture Home', '10.0000,20.0000') RETURNING id",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let start = Utc.with_ymd_and_hms(2026, 11, 28, 7, 30, 0).unwrap();
+    let minutes = |n: i64| start + chrono::Duration::minutes(n);
+    // Parked overnight at home.
+    sqlx::query(
+        "INSERT INTO positions (vehicle_id, recorded_at, latitude, longitude, speed_kmh,
+                                shift_state, source)
+         VALUES ($1, $2, 10.0, 20.0, 0.0, 'P', 'telemetry')",
+    )
+    .bind(vehicle_id)
+    .bind(minutes(-600))
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    // As stored before the fix: opened without a fix, start = first fix.
+    let (drive_id,): (i64,) = sqlx::query_as(
+        "INSERT INTO drives (vehicle_id, start_at, end_at, start_latitude, start_longitude,
+                             source)
+         VALUES ($1, $2, $3, 10.003, 20.0, 'telemetry') RETURNING id",
+    )
+    .bind(vehicle_id)
+    .bind(start)
+    .bind(minutes(9))
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    for minute in 0..=9_i32 {
+        let latitude = (minute > 0).then(|| 10.003 + f64::from(minute) * 0.0005);
+        sqlx::query(
+            "INSERT INTO positions (vehicle_id, recorded_at, latitude, longitude, speed_kmh,
+                                    odometer_km, drive_id, source, shift_state)
+             VALUES ($1, $2, $3, CASE WHEN $3 IS NULL THEN NULL ELSE 20.0 END, 30.0, $4,
+                     $5, 'telemetry', 'D')",
+        )
+        .bind(vehicle_id)
+        .bind(minutes(i64::from(minute)))
+        .bind(latitude)
+        .bind(1_000.0 + f64::from(minute) * 0.5)
+        .bind(drive_id)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    }
+    let stored = || async {
+        let row: (Option<f64>, Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT start_latitude, start_geofence_id, start_address_id
+             FROM drives WHERE id = $1",
+        )
+        .bind(drive_id)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        row
+    };
+
+    let (dry, jobs) = crate::persist::repair_drive_starts(&db.pool, false)
+        .await
+        .unwrap();
+    assert!(!dry.applied);
+    assert!(jobs.is_empty());
+    assert_eq!(dry.drives.len(), 1);
+    assert_eq!(dry.drives[0].drive_id, drive_id);
+    assert_eq!(dry.drives[0].geofence.as_deref(), Some("Home"));
+    let moved = dry.drives[0].moved_m.unwrap();
+    assert!((300.0..360.0).contains(&moved), "{moved}");
+    let text = crate::persist::format_drive_start_repair(&dry);
+    assert!(text.contains("mode=dry-run"), "{text}");
+    assert!(!text.contains("10.0"), "no coordinates: {text}");
+    assert_eq!(stored().await, (Some(10.003), None, None));
+
+    let (applied, jobs) = crate::persist::repair_drive_starts(&db.pool, true)
+        .await
+        .unwrap();
+    assert!(applied.applied);
+    assert_eq!(applied.drives.len(), 1);
+    crate::persist::settle_addresses(&db.pool, &crate::geocode::Geocoder::disabled(), jobs).await;
+    assert_eq!(stored().await, (Some(10.0), Some(home), Some(home_address)));
+
+    let (again, jobs) = crate::persist::repair_drive_starts(&db.pool, true)
+        .await
+        .unwrap();
+    assert!(again.drives.is_empty());
+    assert!(jobs.is_empty());
+}

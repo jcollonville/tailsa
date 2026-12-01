@@ -91,6 +91,62 @@
         }
       }
     },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "tags": [
+          "meta"
+        ],
+        "summary": "Trade the remembered-device cookie for a new session.",
+        "description": "The `__Secure-tl_refresh` cookie (HttpOnly, `Path=/api/v1/auth/refresh`) is\nrotated on every use; reusing a replaced one revokes the device. Requires a\nsame-origin `Origin` and `X-Tailsa-Refresh: 1`.",
+        "operationId": "refresh",
+        "parameters": [
+          {
+            "name": "X-Tailsa-Refresh",
+            "in": "header",
+            "description": "Must be `1`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "New session cookie (and rotated refresh cookie)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid remembered device; the cookie is cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a same-origin request from the app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
     "/api/v1/charges": {
       "get": {
         "tags": [
@@ -4524,6 +4580,18 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "RefreshJson": {
+        "type": "object",
+        "required": [
+          "csrf"
+        ],
+        "properties": {
+          "csrf": {
+            "type": "string",
+            "description": "Anti-CSRF token to send as `X-CSRF-Token` on state-changing requests."
           }
         }
       },

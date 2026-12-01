@@ -54,6 +54,10 @@ impl Principal {
 
 pub(crate) struct IssuedSession {
     pub id: String,
+    pub user_id: i64,
+    /// The sign-in checked the password and a second factor on a finished
+    /// setup, so the device may be remembered (`crate::devices`).
+    pub two_factor: bool,
 }
 
 pub(crate) enum LoginResult {
@@ -129,13 +133,14 @@ pub(crate) async fn login(
         .await;
         return Ok(LoginResult::Locked);
     }
-    let row = sqlx::query_as::<_, (i64, String, Option<Vec<u8>>, bool)>(
-        "SELECT id, password_hash, totp_secret, totp_enabled FROM users WHERE username = $1",
+    let row = sqlx::query_as::<_, (i64, String, Option<Vec<u8>>, bool, bool)>(
+        "SELECT id, password_hash, totp_secret, totp_enabled, must_change_password
+         FROM users WHERE username = $1",
     )
     .bind(account)
     .fetch_optional(&app.inner.db)
     .await?;
-    let Some((id, password_hash, totp_secret, totp_enabled)) = row else {
+    let Some((id, password_hash, totp_secret, totp_enabled, must_change_password)) = row else {
         // Spend the same argon2 cost as a real user so timing does not leak
         // whether the username exists.
         let _ = verify_password(dummy_password_hash(), password);
@@ -164,7 +169,8 @@ pub(crate) async fn login(
     }
     throttle_clear(&app.inner.db, &ip_key).await?;
     throttle_clear(&app.inner.db, &user_key).await?;
-    let issued = insert_session(&app.inner.db, user.id, ip).await?;
+    let mut issued = insert_session(&app.inner.db, user.id, ip).await?;
+    issued.two_factor = user.totp_enabled && !must_change_password;
     audit(&app.inner.db, Some(user.id), "login", "ok", "{}").await;
     Ok(LoginResult::Session(issued))
 }
@@ -296,6 +302,7 @@ pub(crate) async fn change_password(
         .execute(pool)
         .await?;
     audit(pool, Some(user_id), "password.change", "ok", "{}").await;
+    crate::devices::revoke_user(pool, user_id, "password.change").await?;
     Ok(())
 }
 
@@ -427,6 +434,7 @@ pub(crate) async fn confirm_totp(
     .await?;
     tx.commit().await?;
     audit(&app.inner.db, Some(user_id), "2fa.confirm", "ok", "{}").await;
+    crate::devices::revoke_user(&app.inner.db, user_id, "2fa.confirm").await?;
     Ok(TotpConfirm::Accepted(codes))
 }
 
@@ -800,7 +808,11 @@ fn base32(bytes: &[u8]) -> String {
     out
 }
 
-async fn insert_session(pool: &PgPool, user_id: i64, ip: &str) -> Result<IssuedSession, AppError> {
+pub(crate) async fn insert_session<'e>(
+    db: impl sqlx::PgExecutor<'e>,
+    user_id: i64,
+    ip: &str,
+) -> Result<IssuedSession, AppError> {
     let id = crypto::random_token().map_err(|_| AppError::message("entropy failed"))?;
     let expires = Utc::now() + ChronoDuration::seconds(ABSOLUTE_SECS);
     sqlx::query("INSERT INTO sessions (id_hash, user_id, expires_at, ip) VALUES ($1, $2, $3, $4)")
@@ -808,9 +820,13 @@ async fn insert_session(pool: &PgPool, user_id: i64, ip: &str) -> Result<IssuedS
         .bind(user_id)
         .bind(expires)
         .bind(ip)
-        .execute(pool)
+        .execute(db)
         .await?;
-    Ok(IssuedSession { id })
+    Ok(IssuedSession {
+        id,
+        user_id,
+        two_factor: false,
+    })
 }
 
 #[derive(sqlx::FromRow)]
@@ -1019,5 +1035,48 @@ mod tests {
             .unwrap();
         assert!(loaded.needs_setup());
         assert!(loaded.is_admin());
+    }
+
+    #[tokio::test]
+    async fn confirming_a_new_totp_secret_forgets_every_device() {
+        let Some(db) = crate::test_util::TestDb::migrated("identity-totp-devices").await else {
+            return;
+        };
+        let state = crate::app::test_state(db.pool.clone()).await;
+        let super::LoginResult::Session(issued) =
+            super::login(&state, "admin", "test-password", "", "127.0.0.1")
+                .await
+                .unwrap()
+        else {
+            panic!("expected a session");
+        };
+        let (user_id,): (i64,) = sqlx::query_as("SELECT id FROM users WHERE username = 'admin'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+        let device = crate::devices::issue(&db.pool, user_id, "other-session", "ua", "ip")
+            .await
+            .unwrap();
+        super::ensure_pending_totp(&state, &issued.id, user_id, true)
+            .await
+            .unwrap();
+        let secret = super::pending_secret(
+            &db.pool,
+            &state.inner.config,
+            &crate::crypto::sha256_hex(&issued.id),
+            user_id,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let code = format!("{:06}", super::hotp(&secret, super::unix_now() / 30));
+        let confirmed = super::confirm_totp(&state, &issued.id, user_id, &code)
+            .await
+            .unwrap();
+        assert!(matches!(confirmed, super::TotpConfirm::Accepted(_)));
+        let outcome = crate::devices::refresh(&db.pool, device.raw_for_tests(), "ip")
+            .await
+            .unwrap();
+        assert!(matches!(outcome, crate::devices::Refresh::Rejected));
     }
 }

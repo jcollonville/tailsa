@@ -15,10 +15,10 @@ use tesla_auth::{CallbackParams, ExposeSecret, TokenStore};
 use zeroize::Zeroize;
 
 use super::markup::{
-    AccessLine, AuditLine, Chrome, ConnectionView, FleetCard, GlobalTab, NavVehicle, Overview,
-    SessionLine, SettingRow, SetupStep, TokenLine, VehicleTab, connection_page, debug_page,
-    fleet_page, login_page, missing_page, overview_page, security_page, settings_page, setup_page,
-    system_page,
+    AccessLine, AuditLine, Chrome, ConnectionView, DeviceLine, FleetCard, GlobalTab, NavVehicle,
+    Overview, SecurityLists, SessionLine, SettingRow, SetupStep, TokenLine, VehicleTab,
+    connection_page, debug_page, fleet_page, login_page, missing_page, overview_page,
+    security_page, settings_page, setup_page, system_page,
 };
 use super::{cookie, ui_session};
 use crate::accounts::{self, TokenPublic};
@@ -71,6 +71,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/users", post(create_user))
         .route("/vehicle-access", post(set_access))
         .route("/sessions/{id}/revoke", post(revoke_session))
+        .route("/devices/{family}/revoke", post(revoke_device))
         .route("/logs", get(logs_redirect))
         .route("/logs/events", get(logs_events))
         .route("/auth/login", get(oauth_start))
@@ -101,6 +102,9 @@ struct LoginForm {
     username: String,
     #[serde(default)]
     totp: String,
+    /// "Se souvenir de cet appareil": `on` when ticked.
+    #[serde(default)]
+    remember: String,
     /// Where to go after signing in (Tailsa paths only, see `next::safe_next`).
     #[serde(default)]
     next: String,
@@ -1006,6 +1010,32 @@ async fn revoke_session(
     Redirect::to("/security").into_response()
 }
 
+/// Forgets one of the signed-in user's remembered devices.
+async fn revoke_device(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(family): Path<String>,
+    Form(form): Form<CsrfForm>,
+) -> Response {
+    let Some(principal) = ui_session(&app, &headers).await else {
+        return Redirect::to("/").into_response();
+    };
+    if !csrf_ok(&headers, &form.csrf) {
+        return (StatusCode::BAD_REQUEST, "csrf mismatch").into_response();
+    }
+    if !crate::devices::is_family_id(&family) {
+        return (StatusCode::NOT_FOUND, "unknown device").into_response();
+    }
+    match crate::devices::revoke_family(&app.inner.db, principal.user_id, &family).await {
+        Ok(true) => Redirect::to("/security").into_response(),
+        Ok(false) => (StatusCode::NOT_FOUND, "unknown device").into_response(),
+        Err(err) => {
+            tracing::warn!(error = %crate::error::redact_secrets(&err.to_string()), "device revoke failed");
+            (StatusCode::INTERNAL_SERVER_ERROR, "device revoke failed").into_response()
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct UserForm {
     csrf: String,
@@ -1627,6 +1657,7 @@ async fn security(State(app): State<AppState>, headers: HeaderMap) -> Response {
         .collect::<Vec<_>>();
     let access = access_lines(&app).await;
     let sessions = session_lines(&app).await;
+    let devices = device_lines(&app, &headers).await;
     let audit = audit_lines(&app).await;
     html_page(
         security_page(
@@ -1634,9 +1665,12 @@ async fn security(State(app): State<AppState>, headers: HeaderMap) -> Response {
             &lines,
             revealed.as_deref(),
             &page.username,
-            &access,
-            &sessions,
-            &audit,
+            &SecurityLists {
+                access: &access,
+                sessions: &sessions,
+                devices: &devices,
+                audit: &audit,
+            },
         ),
         page.cookie,
     )
@@ -1719,8 +1753,8 @@ async fn login(
                 return (StatusCode::INTERNAL_SERVER_ERROR, "login failed").into_response();
             }
         };
-    let id = match outcome {
-        crate::identity::LoginResult::Session(issued) => issued.id,
+    let issued = match outcome {
+        crate::identity::LoginResult::Session(issued) => issued,
         crate::identity::LoginResult::Locked => {
             return login_page_response(
                 &app,
@@ -1742,13 +1776,47 @@ async fn login(
     let mut response = Redirect::to(target).into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
-        HeaderValue::from_str(&crate::identity::session_cookie(&id)).unwrap_or(
+        HeaderValue::from_str(&crate::identity::session_cookie(&issued.id)).unwrap_or(
             HeaderValue::from_static(
                 "__Host-tl_session=; HttpOnly; Secure; Path=/; Max-Age=0; SameSite=Strict",
             ),
         ),
     );
+    if form.remember == "on" && issued.two_factor {
+        remember_device(&app, &headers, &issued, &ip, &mut response).await;
+    }
     response
+}
+
+/// Starts a remembered-device family for a full sign-in. A failure only
+/// means the device is not remembered; the session stays valid.
+async fn remember_device(
+    app: &AppState,
+    headers: &HeaderMap,
+    issued: &crate::identity::IssuedSession,
+    ip: &str,
+    response: &mut Response,
+) {
+    let agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    let token = crate::devices::issue(
+        &app.inner.db,
+        issued.user_id,
+        &sha256_hex(&issued.id),
+        agent,
+        ip,
+    )
+    .await;
+    if let Ok(Ok(cookie)) = token.map(|token| HeaderValue::from_str(&token.cookie())) {
+        response.headers_mut().append(header::SET_COOKIE, cookie);
+    } else {
+        tracing::warn!("remembered device could not be issued");
+    }
+    if let Err(err) = crate::devices::purge(&app.inner.db).await {
+        tracing::warn!(error = %crate::error::redact_secrets(&err.to_string()), "device purge failed");
+    }
 }
 
 async fn logout(
@@ -1760,18 +1828,18 @@ async fn logout(
         return (StatusCode::BAD_REQUEST, "csrf mismatch").into_response();
     }
     if let Some(principal) = ui_session(&app, &headers).await {
-        let _ = crate::identity::revoke_session(
-            &app.inner.db,
-            principal.user_id,
-            &crate::crypto::sha256_hex(&principal.raw_id),
-        )
-        .await;
+        let hash = crate::crypto::sha256_hex(&principal.raw_id);
+        let _ = crate::identity::revoke_session(&app.inner.db, principal.user_id, &hash).await;
+        let _ = crate::devices::revoke_for_session(&app.inner.db, &hash).await;
     }
     let mut response = Redirect::to("/").into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
         HeaderValue::from_static(crate::identity::clear_session_cookie()),
     );
+    if let Ok(clear) = HeaderValue::from_str(&crate::devices::clear_cookie()) {
+        response.headers_mut().append(header::SET_COOKIE, clear);
+    }
     response
 }
 
@@ -2559,6 +2627,27 @@ async fn session_lines(app: &AppState) -> Vec<SessionLine> {
         seen: seen.format("%Y-%m-%d %H:%M UTC").to_string(),
     })
     .collect()
+}
+
+async fn device_lines(app: &AppState, headers: &HeaderMap) -> Vec<DeviceLine> {
+    let Some(principal) = ui_session(app, headers).await else {
+        return Vec::new();
+    };
+    crate::devices::list(&app.inner.db, principal.user_id)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|device| DeviceLine {
+            family_id: device.family_id,
+            label: if device.label.is_empty() {
+                "Appareil inconnu".to_owned()
+            } else {
+                device.label
+            },
+            last_used: device.last_used.format("%Y-%m-%d %H:%M UTC").to_string(),
+            expires: device.expires.format("%Y-%m-%d").to_string(),
+        })
+        .collect()
 }
 
 async fn audit_lines(app: &AppState) -> Vec<AuditLine> {

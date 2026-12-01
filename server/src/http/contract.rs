@@ -355,6 +355,7 @@ pub(crate) mod doc {
         paths(
             info,
             me,
+            super::super::auth::refresh,
             summary,
             super::super::api::list_vehicles,
             super::super::api::vehicle,

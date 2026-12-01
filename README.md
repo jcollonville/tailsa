@@ -513,6 +513,7 @@ A successful run prints one line per vehicle (`name`, VIN, state) or `no vehicle
 * ID tokens are stored and redacted. This crate does not validate their signatures.
 * `tesla-vehicle-command` keeps the P-256 scalar and the session key in `secrecy` containers and zeroizes them on drop. MAC checks are constant-time. SHA-1 is used only for the protocol's `K = SHA-1(x)[:16]` derivation. Private keys are not logged.
 * Fleet API `wake_up` remains explicit. `Vehicle::wake` calls it once and does not hide the billing.
+* UI sessions expire after 30 minutes idle and 12 hours in total. "Se souvenir de cet appareil" on the sign-in form (offered only after the password and a second factor, on a finished setup) adds a device refresh token: 256 random bits in `__Secure-tl_refresh` (`HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth/refresh`), stored as SHA-256 in `device_tokens`. `POST /api/v1/auth/refresh` (same-origin `Origin` and `X-Tailsa-Refresh: 1` required) rotates it and opens a new session. It lasts 30 days unused and 90 days at most. A replaced token presented again more than 10 seconds later revokes the device and its sessions (`device.reuse` in the audit log). Signing out, changing the password or the TOTP secret, or "Oublier" in `/security` revokes devices. Sudo still asks for the password.
 
 ## Development
 

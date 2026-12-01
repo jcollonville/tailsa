@@ -4,6 +4,7 @@
 mod admin;
 pub(crate) mod api;
 mod assets;
+mod auth;
 mod car;
 pub(crate) mod contract;
 #[cfg(test)]
@@ -36,7 +37,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Serialize;
 
@@ -88,6 +89,7 @@ pub(crate) fn router(state: AppState) -> Router {
         .route("/api/openapi.yaml", get(openapi))
         .route("/api/openapi.json", get(openapi_json))
         .route("/api/v1/me", get(contract::me))
+        .route(crate::devices::REFRESH_PATH, post(auth::refresh))
         .merge(assets::routes())
         .merge(web::routes())
         .merge(ui::routes())

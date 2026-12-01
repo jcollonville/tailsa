@@ -2,4 +2,4 @@
 # One line: ghcr.io/jcollonville/tailsa-web@sha256:<digest> (published by
 # jcollonville/tailsa-app on main). Empty: the image is built without Tailsa
 # and /app explains it. Read by .github/workflows/image.yml and the Dockerfile.
-ghcr.io/jcollonville/tailsa-web@sha256:ad90be4496aaa38e2629c320e1dbeeb2a76a842aa4c70d977ff61e6522bb1a7b
+ghcr.io/jcollonville/tailsa-web@sha256:e188e7c6b4d491fa67db138b0fbc00dcae16a5244c2ddd04316fb82d19f2b43b

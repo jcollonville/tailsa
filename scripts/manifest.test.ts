@@ -141,8 +141,10 @@ describe("PWA manifest", () => {
     expect(opaque).toBeGreaterThan(100);
   });
 
-  it("starts on a dark neutral background (no white flash) under a bar the colour of the Tailsa header", () => {
-    expect(manifest.background_color).toBe(themes.dark.bg);
+  it("starts on the light page background, under a bar the colour of the Tailsa header", () => {
+    // One colour only: the light one, as the default `:root` theme and `theme_color`.
+    // The Android app picks light or dark itself (res/values-night).
+    expect(manifest.background_color).toBe(themes.light.bg);
     expect(manifest.theme_color).toBe(themes.light.surface);
     const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
     expect(html).toContain(`<meta name="theme-color" media="(prefers-color-scheme: light)" content="${themes.light.surface}" />`);
@@ -173,6 +175,42 @@ describe("Android app (Trusted Web Activity)", () => {
     expect(twa.iconUrl).toBe(url(undefined));
     expect(twa.maskableIconUrl).toBe(url("maskable"));
     expect(twa.monochromeIconUrl).toBe(url("monochrome"));
+  });
+
+  it("keeps the copy of the web manifest and build.gradle in step with twa-manifest.json", () => {
+    const raw = JSON.parse(readFileSync(new URL("app/src/main/res/raw/web_app_manifest.json", android), "utf8")) as Manifest;
+    expect(raw.background_color).toBe(manifest.background_color);
+    expect(raw.theme_color).toBe(manifest.theme_color);
+    const gradle = readFileSync(new URL("app/build.gradle", android), "utf8");
+    expect(gradle).toContain(`backgroundColor: '${twa.backgroundColor}'`);
+  });
+
+  it("launches on the light background in light mode and the dark one in dark mode", () => {
+    const res = new URL("app/src/main/res/", android);
+    const color = (dir: string, name: string) =>
+      new RegExp(`<color name="${name}">(#[0-9A-Fa-f]{6})</color>`).exec(
+        existsSync(new URL(`${dir}/colors.xml`, res)) ? readFileSync(new URL(`${dir}/colors.xml`, res), "utf8") : "",
+      )?.[1];
+    // Light: resValue from twa-manifest.json; defining it in values/ too would not compile.
+    expect(twa.backgroundColor.toLowerCase()).toBe(themes.light.bg);
+    expect(color("values", "backgroundColor")).toBeUndefined();
+    expect(color("values-night", "backgroundColor")?.toLowerCase()).toBe(themes.dark.bg);
+
+    const app = readFileSync(new URL("app/src/main/AndroidManifest.xml", android), "utf8");
+    expect(app).toContain('android:theme="@style/LauncherTheme"');
+    expect(app).toContain('android:resource="@color/backgroundColor"');
+    const styles = readFileSync(new URL("values/styles.xml", res), "utf8");
+    expect(styles).toContain('<style name="LauncherTheme" parent="@android:style/Theme.Translucent.NoTitleBar"');
+    const styles31 = readFileSync(new URL("values-v31/styles.xml", res), "utf8");
+    expect(styles31).toContain('<style name="LauncherTheme" parent="@android:style/Theme.Translucent.NoTitleBar"');
+    expect(styles31).toContain('<item name="android:windowSplashScreenBackground">@color/backgroundColor</item>');
+  });
+
+  it("documents the hand edits a Bubblewrap regeneration must keep", () => {
+    const doc = readFileSync(new URL("../docs/android.md", import.meta.url), "utf8");
+    for (const path of ["res/values-night/colors.xml", "res/values/styles.xml", "res/values-v31/styles.xml", "@style/LauncherTheme"]) {
+      expect(doc).toContain(path);
+    }
   });
 
   it("names the release certificate the workflow must find in the signed APK", () => {

@@ -26,6 +26,40 @@ Workflow **android** (`.github/workflows/android.yml`), sur GitHub Actions :
 
 En local (facultatif, JDK 17 et SDK Android) : `cd android && ./gradlew assembleDebug`.
 
+## Écran de lancement clair ou sombre
+
+Le fond de l'écran de lancement suit le thème du téléphone :
+
+- thème clair : `#F4F4F4`, le fond clair de l'appli (`themes.light.bg`), pris de
+  `backgroundColor` dans `android/twa-manifest.json` (via `resValue` dans `app/build.gradle`) ;
+- thème sombre : `#111318`, le fond sombre (`themes.dark.bg`), dans
+  `app/src/main/res/values-night/colors.xml`.
+
+Android choisit la ressource au lancement. Avant Android 10 (pas de thème sombre
+système), c'est toujours le clair. Le manifeste web n'a qu'une `background_color` :
+la claire, comme `theme_color` et le thème par défaut de l'appli, pour qu'une
+régénération Bubblewrap remette la bonne couleur dans `twa-manifest.json`.
+
+## Régénérer avec Bubblewrap
+
+`android/` vient de Bubblewrap, mais quelques fichiers sont modifiés à la main. Après
+une régénération (`bubblewrap update` ou nouveau projet), vérifier que ces points sont
+toujours là ; `scripts/manifest.test.ts` en contrôle la plupart.
+
+| Fichier (`android/…`) | Modification à garder |
+| --- | --- |
+| `app/src/main/res/values-night/colors.xml` | `backgroundColor` sombre `#111318` (fichier ajouté) |
+| `app/src/main/res/values/styles.xml` | style `LauncherTheme`, parent `Theme.Translucent.NoTitleBar` (fichier ajouté) |
+| `app/src/main/res/values-v31/styles.xml` | `LauncherTheme` avec `android:windowSplashScreenBackground` = `@color/backgroundColor`, pour l'écran de lancement du système à partir d'Android 12 (fichier ajouté) |
+| `app/src/main/AndroidManifest.xml` | `android:theme="@style/LauncherTheme"` sur `<application>` (Bubblewrap remet `@android:style/Theme.Translucent.NoTitleBar`) |
+| `app/build.gradle` | `versionCode` / `versionName` lus de `-PversionCode` / `-PversionName` (CI) |
+| `build.gradle` | `mavenCentral()` au lieu de `jcenter()` |
+
+Ne pas définir `backgroundColor` dans `res/values/` : il est déjà généré par `resValue`
+et Gradle refuserait le doublon. La couleur claire se change dans `twa-manifest.json`
+**et** `app/build.gradle` (les deux viennent du même réglage Bubblewrap), et dans
+`public/manifest.webmanifest`.
+
 ## Installer
 
 1. Télécharger l'artefact du run (Actions → run → *Artifacts*), le dézipper.

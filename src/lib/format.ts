@@ -1,0 +1,223 @@
+// Ported from tesla-rs ui/src/format.js (MIT OR Apache-2.0), French only:
+// the same strings as the server console.
+
+export const NNBSP = "\u202f";
+
+const DAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+const MONTHS = [
+  "janvier", "février", "mars", "avril", "mai", "juin",
+  "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+];
+export const SHORT_MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+
+export function number(value: number, decimals: number): string {
+  if (!Number.isFinite(value)) return "—";
+  const text = Math.abs(value).toFixed(decimals);
+  const [whole = "", fraction] = text.split(".");
+  let grouped = "";
+  for (let index = 0; index < whole.length; index += 1) {
+    if (index > 0 && (whole.length - index) % 3 === 0) grouped += NNBSP;
+    grouped += whole.charAt(index);
+  }
+  const negative = value < 0 && /[1-9]/.test(text);
+  const sign = negative ? "−" : "";
+  if (fraction === undefined) return sign + grouped;
+  return `${sign}${grouped},${fraction}`;
+}
+
+type Num = number | null | undefined;
+
+export function unit(value: Num, decimals: number, suffix: string): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  return `${number(value, decimals)}${NNBSP}${suffix}`;
+}
+
+export function duration(seconds: Num): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return "—";
+  const total = Math.max(0, Math.trunc(seconds));
+  if (total < 60) return `${total}${NNBSP}s`;
+  const minutes = Math.trunc((total + 30) / 60);
+  if (minutes < 60) return `${minutes}${NNBSP}min`;
+  const hours = Math.trunc(minutes / 60);
+  const rest = minutes % 60;
+  if (hours >= 24) return `${Math.trunc(hours / 24)}${NNBSP}j ${hours % 24}${NNBSP}h`;
+  return `${hours}${NNBSP}h${NNBSP}${String(rest).padStart(2, "0")}`;
+}
+
+export function efficiency(energyKwh: Num, distanceKm: Num): number | null {
+  if (energyKwh && distanceKm && energyKwh > 0 && distanceKm > 0.05) return (energyKwh * 1000) / distanceKm;
+  return null;
+}
+
+export function clock(iso: string, timeZone = "Europe/Paris"): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(date);
+  let hour = parts.find((part) => part.type === "hour")?.value ?? "00";
+  const minute = parts.find((part) => part.type === "minute")?.value ?? "00";
+  if (hour === "24") hour = "00";
+  return `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
+}
+
+export interface LocalDate {
+  y: number;
+  m: number;
+  d: number;
+}
+
+export function localDate(iso: string, timeZone = "Europe/Paris"): LocalDate | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const get = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+  return { y: get("year"), m: get("month"), d: get("day") };
+}
+
+function sameDay(left: LocalDate | null, right: LocalDate | null): boolean {
+  return left !== null && right !== null && left.y === right.y && left.m === right.m && left.d === right.d;
+}
+
+function shiftDay(date: LocalDate, days: number): LocalDate {
+  const utc = new Date(Date.UTC(date.y, date.m - 1, date.d));
+  utc.setUTCDate(utc.getUTCDate() + days);
+  return { y: utc.getUTCFullYear(), m: utc.getUTCMonth() + 1, d: utc.getUTCDate() };
+}
+
+function weekdayIndex(date: LocalDate): number {
+  return (new Date(Date.UTC(date.y, date.m - 1, date.d)).getUTCDay() + 6) % 7;
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toLocaleUpperCase("fr") + text.slice(1);
+}
+
+export function longDate(date: LocalDate, withYear: boolean): string {
+  const text = `${DAYS[weekdayIndex(date)] ?? ""} ${date.d} ${MONTHS[date.m - 1] ?? ""}`;
+  return withYear ? `${text} ${date.y}` : text;
+}
+
+export function dayLabel(iso: string, timeZone = "Europe/Paris", nowIso?: string): string {
+  const date = localDate(iso, timeZone);
+  const today = localDate(nowIso ?? new Date().toISOString(), timeZone);
+  if (!date || !today) return "—";
+  if (sameDay(date, today)) return "Aujourd'hui";
+  if (sameDay(date, shiftDay(today, -1))) return "Hier";
+  return capitalize(longDate(date, date.y !== today.y));
+}
+
+export function dayKey(iso: string, timeZone = "Europe/Paris"): string {
+  const date = localDate(iso, timeZone);
+  return date ? `${date.y}-${String(date.m).padStart(2, "0")}-${String(date.d).padStart(2, "0")}` : "";
+}
+
+export function ago(iso: string | null | undefined, nowIso?: string): string {
+  if (!iso) return "jamais";
+  const at = new Date(iso).getTime();
+  const now = new Date(nowIso ?? Date.now()).getTime();
+  if (!Number.isFinite(at) || !Number.isFinite(now)) return "jamais";
+  const secs = Math.trunc((now - at) / 1000);
+  if (secs < 45) return "à l'instant";
+  const minutes = Math.trunc((secs + 30) / 60);
+  if (minutes < 60) return `il y a ${minutes}${NNBSP}min`;
+  const hours = Math.trunc(minutes / 60);
+  if (hours < 48) return `il y a ${hours}${NNBSP}h`;
+  return `il y a ${Math.trunc(hours / 24)}${NNBSP}j`;
+}
+
+const HOUSE_SUFFIXES = ["quater", "bis", "ter"];
+const isDigit = (ch: string | undefined) => ch !== undefined && ch >= "0" && ch <= "9";
+const isLetter = (ch: string | undefined) => ch !== undefined && ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z"));
+
+function boundary(text: string, index: number): boolean {
+  const next = text[index];
+  return next === undefined || next === " " || next === "-" || next === "/";
+}
+
+function eatHouseToken(text: string, start: number): number {
+  let index = start;
+  if (index >= text.length || !isDigit(text[index])) return -1;
+  while (index < text.length && isDigit(text[index])) index += 1;
+  const spaced = text[index] === " " ? index + 1 : index;
+  const tail = text.slice(spaced).toLowerCase();
+  for (const word of HOUSE_SUFFIXES) {
+    if (!tail.startsWith(word)) continue;
+    const end = spaced + word.length;
+    if (boundary(text, end)) return end;
+  }
+  if (spaced < text.length && isLetter(text[spaced]) && boundary(text, spaced + 1)) return spaced + 1;
+  return index;
+}
+
+function isHouseNumber(part: string): boolean {
+  const text = part.trim();
+  if (!text) return false;
+  let end = eatHouseToken(text, 0);
+  if (end < 0) return false;
+  if (end === text.length) return true;
+  if (text[end] !== "-" && text[end] !== "/") return false;
+  end += 1;
+  if (text[end] === " ") end += 1;
+  return eatHouseToken(text, end) === text.length;
+}
+
+function addressParts(address: string): string[] {
+  return address.split(",").map((part) => part.trim()).filter(Boolean);
+}
+
+function joinHouseNumbers(parts: string[]): string[] {
+  const joined: string[] = [];
+  for (let index = 0; index < parts.length; index += 1) {
+    const current = parts[index] ?? "";
+    const next = parts[index + 1];
+    if (next !== undefined && isHouseNumber(current) && !isHouseNumber(next)) {
+      joined.push(`${current} ${next}`);
+      index += 1;
+    } else {
+      joined.push(current);
+    }
+  }
+  return joined;
+}
+
+export interface Place {
+  name: string;
+  detail: string | null;
+}
+
+function labelAddress(address: string): Place | null {
+  const parts = addressParts(address);
+  const first = parts[0];
+  if (first === undefined) return null;
+  const joined = joinHouseNumbers(parts);
+  const second = parts[1];
+  const leadingNumber = isHouseNumber(first) && second !== undefined && !isHouseNumber(second);
+  const name = leadingNumber ? second : (joined[0] ?? first);
+  const detail = (joined[0] === name ? joined.slice(1) : joined).join(", ");
+  return { name, detail: detail || null };
+}
+
+/** Geofence name first, then the address without its house number. */
+export function place(address: string | null | undefined, geofence?: string | null): Place | null {
+  const raw = (address ?? "").trim();
+  const fence = (geofence ?? "").trim();
+  if (fence && raw && fence !== raw) return { name: fence, detail: joinHouseNumbers(addressParts(raw)).join(", ") };
+  if (fence) return { name: fence, detail: null };
+  if (raw) return labelAddress(raw);
+  return null;
+}
+
+export function placeName(address: string | null | undefined, geofence?: string | null): string {
+  return place(address, geofence)?.name ?? "Lieu inconnu";
+}
+
+export const fmt = {
+  distance: (km: Num) =>
+    km === null || km === undefined || !Number.isFinite(km) ? "—" : unit(km, Math.abs(km) < 100 ? 1 : 0, "km"),
+  energy: (kwh: Num) => unit(kwh, 1, "kWh"),
+  percent: (value: Num) => unit(value, 0, "%"),
+  money: (value: Num) => unit(value, 2, "€"),
+  power: (kw: Num) => unit(kw, 0, "kW"),
+  speed: (kmh: Num) => unit(kmh, 0, "km/h"),
+  temperature: (celsius: Num) => unit(celsius, 1, "°C"),
+  whPerKm: (value: Num) => unit(value, 0, "Wh/km"),
+};

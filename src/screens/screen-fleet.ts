@@ -1,0 +1,54 @@
+import { html, nothing, type PropertyValues } from "lit";
+import type { Summary, Vehicle } from "../api/client.js";
+import { href } from "../app/routes.js";
+import "../components/ts-summary-strip.js";
+import "../components/ts-vehicle-card.js";
+import { Screen, type Load } from "./common.js";
+
+/** Fleet home: one card per vehicle the user can see. */
+export class ScreenFleet extends Screen {
+  static override properties = { ...Screen.properties, vehicles: { attribute: false }, load: { state: true } };
+
+  declare vehicles: Vehicle[];
+  declare load: Load<Summary[]>;
+
+  constructor() {
+    super();
+    this.vehicles = [];
+    this.load = { state: "loading" };
+  }
+
+  override willUpdate(changed: PropertyValues<this>) {
+    if (changed.has("vehicles") || changed.has("api")) void this.refresh();
+  }
+
+  async refresh() {
+    const ids = this.vehicles.map((vehicle) => vehicle.id);
+    this.load = await this.fetch((api) => Promise.all(ids.map((id) => api.summary(id))));
+    this.announceTitle("Flotte");
+  }
+
+  override render() {
+    return this.show(this.load, "Flotte", (cars) => html`<div class="stack">
+      <h1>Flotte</h1>
+      ${cars.length === 0 ? html`<p class="notice">Aucune voiture n'est encore reliée à ce compte. Ajoutez-en une depuis la <a href="/connection">connexion Tesla</a>.</p>` : nothing}
+      <ul class="grid-2 plain">
+        ${cars.map(
+          (car) => html`<li class="stack">
+            <ts-vehicle-card .summary=${car} href=${href({ name: "overview", vehicle: car.id })}></ts-vehicle-card>
+            ${car.telemetry_notice ? html`<p class=${car.telemetry_notice.alert ? "notice alert" : "notice"}>${car.telemetry_notice.text}</p>` : nothing}
+            ${car.month.length > 0 ? html`<div class="card"><h2>${car.name} : ce mois-ci</h2><ts-summary-strip .facts=${car.month}></ts-summary-strip></div>` : nothing}
+          </li>`,
+        )}
+      </ul>
+    </div>`);
+  }
+}
+
+customElements.define("screen-fleet", ScreenFleet);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "screen-fleet": ScreenFleet;
+  }
+}

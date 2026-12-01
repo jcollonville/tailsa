@@ -1,0 +1,143 @@
+// Fictional data only: no real VIN, addresses or positions.
+import type { Api, Charge, ChargeDetail, Drive, DriveDetail, Info, Me, Summary, Vehicle } from "../api/client.js";
+
+export const info: Info = { api_version: 1, server_version: "0.1.0", server_revision: "test", web: null };
+export const me: Me = { username: "demo", admin: false, sudo: false, last_vehicle: 1, csrf: "csrf-test" };
+export const vehicles = [
+  { id: 1, vin: "TESTVIN0000000001", name: "Voiture A", car_render: false },
+  { id: 2, vin: "TESTVIN0000000002", name: "Voiture B", car_render: false },
+] as Vehicle[];
+
+export const drive: Drive = {
+  id: 41,
+  vehicle_id: 1,
+  start_at: "2026-11-30T08:00:00Z",
+  end_at: "2026-11-30T08:30:00Z",
+  start_address: "1 Rue de l'Exemple, 00000 Villetest",
+  end_address: "2 Avenue Fictive, 00000 Villetest",
+  start_geofence: "Maison",
+  distance_km: 23.4,
+  duration_s: 1800,
+  energy_used_kwh: 3.5,
+  start_battery_level: 80,
+  end_battery_level: 75,
+};
+
+export const driveDetail: DriveDetail = {
+  ...drive,
+  route: [
+    { latitude: 10, longitude: 20, recorded_at: "2026-11-30T08:00:00Z" },
+    { latitude: 10.01, longitude: 20.01, recorded_at: "2026-11-30T08:30:00Z" },
+  ],
+  series: [
+    { recorded_at: "2026-11-30T08:00:00Z", speed_kmh: 0, battery_level: 80, power_kw: 0, elevation_m: 100 },
+    { recorded_at: "2026-11-30T08:15:00Z", speed_kmh: 90, battery_level: 78, power_kw: 20, elevation_m: 120 },
+    { recorded_at: "2026-11-30T08:30:00Z", speed_kmh: 0, battery_level: 75, power_kw: 0, elevation_m: 110 },
+  ],
+};
+
+export const charge: Charge = {
+  id: 7,
+  vehicle_id: 1,
+  start_at: "2026-11-29T20:00:00Z",
+  end_at: "2026-11-29T23:00:00Z",
+  geofence: "Maison",
+  energy_added_kwh: 30,
+  duration_s: 10800,
+  is_dc: false,
+  start_battery_level: 40,
+  end_battery_level: 80,
+  max_power_kw: 11,
+  cost: 6.3,
+};
+
+export const chargeDetail: ChargeDetail = {
+  ...charge,
+  samples: [
+    { recorded_at: "2026-11-29T20:00:00Z", charger_power_kw: 11, battery_level: 40, charger_voltage: 230, charger_current: 16 },
+    { recorded_at: "2026-11-29T23:00:00Z", charger_power_kw: 0, battery_level: 80, charger_voltage: 230, charger_current: 0 },
+  ],
+};
+
+export function summary(id: number): Summary {
+  return {
+    id,
+    name: id === 1 ? "Voiture A" : "Voiture B",
+    model: "Model 3",
+    status: "parked",
+    status_label: "Garée",
+    battery_pct: 75,
+    limit_pct: 80,
+    range: "300 km",
+    updated: "Mis à jour à l'instant",
+    facts: [{ label: "Portes", value: "Verrouillées" }],
+    month: [{ label: "Distance", value: "500 km" }],
+    mini_map: { empty: true, roads: [], label: "Position inconnue", moving: false, width: 360, height: 220, scale_label: "", scale_width: 0 },
+    last_drive: { id: 41, when: "Hier · 09:00", from: "Maison", to: "Bureau", primary: "23,4 km", secondary: "30 min", open: false },
+  };
+}
+
+const page = <T>(data: T[]) => ({ data, page: 1, per_page: 50, total: data.length });
+
+/** Fake API answering from the fixtures; override any method per test. */
+export function fakeApi(overrides: Partial<Api> = {}): Api {
+  const api = {
+    raw: { client: undefined as never, fetch: () => Promise.reject(new Error("raw not used")) },
+    info: () => Promise.resolve(info),
+    me: () => Promise.resolve(me),
+    vehicles: () => Promise.resolve(vehicles),
+    summary: (id: number) => Promise.resolve(summary(id)),
+    state: () => Promise.reject(new Error("unused")),
+    drives: () => Promise.resolve(page([drive])),
+    drive: () => Promise.resolve(driveDetail),
+    charges: () => Promise.resolve(page([charge])),
+    charge: () => Promise.resolve(chargeDetail),
+    series: () =>
+      Promise.resolve({
+        period: "month",
+        buckets: [
+          { start: "2026-10-01T00:00:00Z", distance_km: 400, drive_count: 20, drive_duration_s: 30000, ac_energy_kwh: 50, dc_energy_kwh: 10, energy_charged_kwh: 60, wh_per_km: 150 },
+          { start: "2026-11-01T00:00:00Z", distance_km: 500, drive_count: 25, drive_duration_s: 36000, ac_energy_kwh: 60, dc_energy_kwh: 0, energy_charged_kwh: 60, wh_per_km: 160 },
+        ],
+      }),
+    temperatureBins: () => Promise.resolve([{ temp_c_bucket: 5, distance_km: 300, wh_per_km: 170 }]),
+    stats: () => Promise.reject(new Error("unused")),
+  } satisfies Api;
+  return { ...api, ...overrides };
+}
+
+/** Wait until Lit and the pending promises have settled. */
+export async function settle(el: Element & { updateComplete: Promise<boolean> }): Promise<void> {
+  for (let round = 0; round < 5; round += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await el.updateComplete;
+  }
+}
+
+/** Accessibility checks that must hold inside one shadow root. */
+export function a11yProblems(root: ShadowRoot | Element): string[] {
+  const problems: string[] = [];
+  for (const control of root.querySelectorAll("input:not([type=hidden]), select, textarea")) {
+    const id = control.getAttribute("id");
+    const labelled =
+      control.hasAttribute("aria-label") ||
+      (id !== null && root.querySelector(`label[for="${id}"]`) !== null) ||
+      control.closest("label") !== null;
+    if (!labelled) problems.push(`unlabelled ${control.tagName.toLowerCase()}`);
+  }
+  for (const ref of root.querySelectorAll("[aria-labelledby], [aria-describedby]")) {
+    for (const attr of ["aria-labelledby", "aria-describedby"]) {
+      for (const id of (ref.getAttribute(attr) ?? "").split(/\s+/).filter(Boolean)) {
+        if (root.querySelector(`[id="${id}"]`) === null) problems.push(`${attr} → missing #${id}`);
+      }
+    }
+  }
+  for (const img of root.querySelectorAll("img")) if (!img.hasAttribute("alt")) problems.push("img without alt");
+  for (const el of root.querySelectorAll("[onclick], div[role=button], span[role=button], div[tabindex='0']:not([role=region])")) {
+    problems.push(`non-native control <${el.tagName.toLowerCase()}>`);
+  }
+  for (const button of root.querySelectorAll("button, a[href]")) {
+    if (button.textContent.trim() === "" && !button.hasAttribute("aria-label")) problems.push("control without a name");
+  }
+  return problems;
+}

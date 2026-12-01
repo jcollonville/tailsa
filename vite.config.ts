@@ -46,6 +46,8 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     sourcemap: false,
+    // MapLibre (≈1.1 MB) is loaded on demand by the drive and charge maps only.
+    chunkSizeWarningLimit: 1200,
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
   },

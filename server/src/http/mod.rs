@@ -123,15 +123,8 @@ async fn public_key(State(app): State<AppState>) -> Response {
         .into_response()
 }
 
-/// Digital Asset Links for the Tailsa Android app; 404 until a fingerprint is configured.
-async fn assetlinks(State(app): State<AppState>) -> Response {
-    assetlinks_response(&app.inner.config.twa_fingerprints)
-}
-
-fn assetlinks_response(fingerprints: &[crate::twa::Fingerprint]) -> Response {
-    let Some(document) = crate::twa::assetlinks(fingerprints) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
+/// Digital Asset Links for the Tailsa Android app (`crate::twa`): public, short cache.
+async fn assetlinks() -> Response {
     (
         [
             (
@@ -143,7 +136,7 @@ fn assetlinks_response(fingerprints: &[crate::twa::Fingerprint]) -> Response {
                 HeaderValue::from_static("public, max-age=300"),
             ),
         ],
-        document.to_string(),
+        crate::twa::assetlinks().to_string(),
     )
         .into_response()
 }
@@ -576,7 +569,7 @@ mod tests {
     use crate::app::test_state;
 
     #[tokio::test]
-    async fn assetlinks_is_absent_until_a_fingerprint_is_configured() {
+    async fn assetlinks_is_public_json_with_a_short_cache() {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://localhost/unused")
             .unwrap();
@@ -590,20 +583,6 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
-        assert!(
-            response.headers().get(header::LOCATION).is_none(),
-            "no sign-in redirect"
-        );
-    }
-
-    #[tokio::test]
-    async fn assetlinks_names_the_app_and_its_certificates() {
-        let fingerprints = crate::twa::parse_fingerprints(Some(
-            "14:6d:e9:83:c5:73:06:50:d8:ee:b9:95:2f:34:fc:64:16:a0:83:42:e6:1d:be:a8:8a:04:96:b2:3f:cf:44:e5",
-        ))
-        .unwrap();
-        let response = super::assetlinks_response(&fingerprints);
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
         assert_eq!(
@@ -615,7 +594,7 @@ mod tests {
         assert_eq!(doc[0]["target"]["package_name"], "fr.b612.tailsa");
         assert_eq!(
             doc[0]["target"]["sha256_cert_fingerprints"][0],
-            "14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:16:A0:83:42:E6:1D:BE:A8:8A:04:96:B2:3F:CF:44:E5"
+            "E6:C5:0B:97:E5:24:4F:EF:CB:1B:E5:78:E7:A5:E4:00:BD:80:70:C9:B6:DB:54:21:0D:92:FD:7E:45:53:0B:B8"
         );
     }
 

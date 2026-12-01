@@ -36,6 +36,7 @@ services:
       TESLA_LISTEN_ADDR: 0.0.0.0:4000
       TESLA_TOKEN_STORE_PATH: /data/tokens.json
       TESLA_PRIVATE_KEY_PATH: /keys/private-key.pem
+      TESLA_DEM_DIR: /data/dem
     volumes:
       - logger-data:/data
       - ./private-key.pem:/keys/private-key.pem:ro

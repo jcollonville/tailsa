@@ -88,6 +88,10 @@ pub(crate) struct Config {
     pub car_renders_enabled: bool,
     /// Tailsa web build served under `/app` (`TAILSA_WEB_DIR`).
     pub tailsa_web_dir: PathBuf,
+    /// Directory of local HGT tiles (`TESLA_DEM_DIR`, default `data/dem`).
+    pub dem_dir: PathBuf,
+    /// Base URL of the public skadi bucket (`TESLA_DEM_BASE_URL`).
+    pub dem_base_url: String,
     /// HTTPS origin of the basemap, or `None` when `TILE_UPSTREAM=off`.
     pub tile_upstream: Option<String>,
     pub proxy_allowlist: Vec<String>,
@@ -135,6 +139,8 @@ impl std::fmt::Debug for Config {
                     .map(|path| path.display().to_string()),
             )
             .field("timezone", &self.timezone)
+            .field("dem_dir", &self.dem_dir)
+            .field("dem_base_url", &self.dem_base_url)
             .field("energy_price_per_kwh", &self.energy_price_per_kwh)
             .field("drive_end_grace", &self.drive_end_grace)
             .field("drive_park_grace", &self.drive_park_grace)
@@ -165,6 +171,16 @@ impl Config {
 
     pub(crate) fn database_url() -> Result<String, AppError> {
         required(&environment(), "DATABASE_URL")
+    }
+
+    /// `TESLA_DEM_DIR`, or `data/dem`. Does not load the rest of the configuration.
+    pub(crate) fn dem_dir() -> PathBuf {
+        dem_dir_from(&environment())
+    }
+
+    /// `TESLA_DEM_BASE_URL`, or the public AWS Terrain Tiles prefix.
+    pub(crate) fn dem_base_url() -> String {
+        dem_base_url_from(&environment())
     }
 
     pub(crate) fn from_map(map: &BTreeMap<String, String>) -> Result<Self, AppError> {
@@ -405,6 +421,8 @@ impl Config {
                 .get("TAILSA_WEB_DIR")
                 .filter(|value| !value.trim().is_empty())
                 .map_or_else(|| PathBuf::from("/usr/share/tailsa/web"), PathBuf::from),
+            dem_dir: dem_dir_from(map),
+            dem_base_url: dem_base_url_from(map),
             tile_upstream: tile_upstream(map)?,
             proxy_allowlist: proxy_allowlist(map),
             oidc_issuer: optional(map, "AUTH_OIDC_ISSUER"),
@@ -503,6 +521,11 @@ impl Config {
             self.fleet_blocked_probe.as_secs().to_string(),
         );
         push("Fuseau", "TESLA_TIMEZONE", self.timezone.clone());
+        push(
+            "Modèle de terrain",
+            "TESLA_DEM_DIR",
+            self.dem_dir.display().to_string(),
+        );
         push(
             "Prix du kWh",
             "ENERGY_PRICE_PER_KWH",
@@ -734,6 +757,18 @@ fn telemetry_proxy(
     endpoint.set_query(None);
     endpoint.set_fragment(None);
     Ok((Some(endpoint.to_string()), ca))
+}
+
+fn dem_dir_from(map: &BTreeMap<String, String>) -> PathBuf {
+    optional(map, "TESLA_DEM_DIR")
+        .filter(|value| !value.trim().is_empty())
+        .map_or_else(|| PathBuf::from(crate::dem::DEFAULT_DIR), PathBuf::from)
+}
+
+fn dem_base_url_from(map: &BTreeMap<String, String>) -> String {
+    optional(map, "TESLA_DEM_BASE_URL")
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| crate::dem::DEFAULT_BASE_URL.to_owned())
 }
 
 fn optional(map: &BTreeMap<String, String>, key: &str) -> Option<String> {

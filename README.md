@@ -424,6 +424,21 @@ cargo run -p tesla-logger -- fill-drive-temps
 cargo run -p tesla-logger -- fill-drive-temps --apply
 ```
 
+Fill missing altitudes from local HGT tiles, then missing drive gain and loss, on the same model. Only positions whose `elevation_m` is still empty and that have coordinates are looked up; an existing value is never replaced. Gain and loss are written only when both are empty, using a 3 m hysteresis against the last accepted altitude and ignoring single steps of 100 m or more (a 2000 % grade over 5 m, typical of a void or a tile seam). Tiles are never downloaded at runtime or by this command. Without `--apply` the command only prints counts (positions missing elevation, how many of those have a local tile, drives missing gain/loss, how many of those can be filled). With `--apply`, write in batches of `--batch` (default 200), each in its own transaction with a 5 s lock timeout. Jean should approve a `--apply` after a database dump.
+
+```bash
+cargo run -p tesla-logger -- fill-drive-elevation
+cargo run -p tesla-logger -- fill-drive-elevation --apply
+```
+
+Download SRTM-style HGT tiles into `TESLA_DEM_DIR` (default `data/dem`, or `/data/dem` in the Compose image). The logger never fetches tiles on its own: `fetch-dem` is the only download path. Pass tile names (`N48E002`), or `--bbox LAT_MIN,LON_MIN,LAT_MAX,LON_MAX`. `--from-drives` only prints the names of tiles that cover existing drive points (no coordinates, no download); pass that list back to `fetch-dem` afterwards. Files come from the public AWS Open Data Terrain Tiles bucket (`TESLA_DEM_BASE_URL`, default `https://s3.amazonaws.com/elevation-tiles-prod/skadi`), as gzip skadi HGT. After decompression the size must be 3601² or 1201² × 2 bytes, or the file is rejected. Writes are atomic. See [Tilezen/joerd attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md): Terrain Tiles combine SRTM, EU-DEM and other public sources.
+
+```bash
+cargo run -p tesla-logger -- fetch-dem --from-drives
+cargo run -p tesla-logger -- fetch-dem N48E002 N48E003
+cargo run -p tesla-logger -- fetch-dem --bbox 48,2,49,3
+```
+
 ### Check the setup
 
 These checks assume the listener is on port 4000, as in the example file and Compose.

@@ -55,12 +55,16 @@ pub(crate) struct ElevationFill {
     pub missing_drives: i64,
     /// Of those, drives whose points already carry an altitude.
     pub fillable_drives: i64,
+    /// Drives missing gain/loss that have at least one point still without altitude.
+    /// The dry-run prints this as an upper bound after the positions would be filled.
+    pub fillable_drives_after_positions: i64,
     /// Drives written (`--apply` only).
     pub updated_drives: i64,
     pub batches: i64,
 }
 
-const MISSING_POSITION: &str = "p.elevation_m IS NULL
+const MISSING_POSITION: &str = "p.drive_id IS NOT NULL
+     AND p.elevation_m IS NULL
      AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
      AND p.latitude BETWEEN -90 AND 90 AND p.longitude BETWEEN -180 AND 180";
 
@@ -114,15 +118,19 @@ pub(crate) async fn fill_elevations(
         .fetch_one(&mut *tx)
         .await?
     };
-    let (missing_drives, fillable_drives): (i64, i64) = sqlx::query_as(&format!(
-        "SELECT count(*),
-                count(*) FILTER (WHERE EXISTS (
-                    SELECT 1 FROM positions p
-                    WHERE p.drive_id = d.id AND p.elevation_m IS NOT NULL))
-         FROM drives d WHERE {MISSING_DRIVE}"
-    ))
-    .fetch_one(&mut *tx)
-    .await?;
+    let (missing_drives, fillable_drives, fillable_drives_after_positions): (i64, i64, i64) =
+        sqlx::query_as(&format!(
+            "SELECT count(*),
+                    count(*) FILTER (WHERE EXISTS (
+                        SELECT 1 FROM positions p
+                        WHERE p.drive_id = d.id AND p.elevation_m IS NOT NULL)),
+                    count(*) FILTER (WHERE EXISTS (
+                        SELECT 1 FROM positions p
+                        WHERE p.drive_id = d.id AND {MISSING_POSITION}))
+             FROM drives d WHERE {MISSING_DRIVE}"
+        ))
+        .fetch_one(&mut *tx)
+        .await?;
     tx.commit().await?;
     let mut report = ElevationFill {
         applied: apply,
@@ -130,32 +138,42 @@ pub(crate) async fn fill_elevations(
         fillable_positions,
         missing_drives,
         fillable_drives,
+        fillable_drives_after_positions,
         ..ElevationFill::default()
     };
     if !apply {
         return Ok(report);
     }
 
-    let mut after_at =
-        chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap_or_else(chrono::Utc::now);
-    let mut after_id = 0_i64;
+    let mut after_drive = 0_i64;
     loop {
-        let rows: Vec<(i64, chrono::DateTime<chrono::Utc>, f64, f64)> = sqlx::query_as(&format!(
-            "SELECT p.id, p.recorded_at, p.latitude, p.longitude
-             FROM positions p
-             WHERE {MISSING_POSITION}
-               AND (p.recorded_at, p.id) > ($1, $2)
-             ORDER BY p.recorded_at, p.id
-             LIMIT $3"
+        let drive_ids: Vec<i64> = sqlx::query_scalar(&format!(
+            "SELECT d.id FROM drives d
+             WHERE d.id > $1
+               AND EXISTS (
+                   SELECT 1 FROM positions p
+                   WHERE p.drive_id = d.id AND {MISSING_POSITION})
+             ORDER BY d.id
+             LIMIT $2"
         ))
-        .bind(after_at)
-        .bind(after_id)
+        .bind(after_drive)
         .bind(batch)
         .fetch_all(pool)
         .await?;
-        let Some(last) = rows.last().copied() else {
+        let Some(&last_drive) = drive_ids.last() else {
             break;
         };
+        let rows: Vec<(i64, chrono::DateTime<chrono::Utc>, f64, f64)> = sqlx::query_as(
+            "SELECT p.id, p.recorded_at, p.latitude, p.longitude
+             FROM positions p
+             WHERE p.drive_id = ANY($1)
+               AND p.elevation_m IS NULL
+               AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
+               AND p.latitude BETWEEN -90 AND 90 AND p.longitude BETWEEN -180 AND 180",
+        )
+        .bind(&drive_ids)
+        .fetch_all(pool)
+        .await?;
         let dem_batch = dem.clone();
         let rows_owned = rows.clone();
         let updates = tokio::task::spawn_blocking(move || {
@@ -194,8 +212,7 @@ pub(crate) async fn fill_elevations(
                 .saturating_add(i64::try_from(written).unwrap_or(i64::MAX));
         }
         report.batches = report.batches.saturating_add(1);
-        after_at = last.1;
-        after_id = last.0;
+        after_drive = last_drive;
     }
 
     let mut after = 0_i64;
@@ -270,12 +287,14 @@ pub(crate) async fn fill_elevations(
 pub(crate) fn format_elevation_fill(report: &ElevationFill) -> String {
     let mode = if report.applied { "apply" } else { "dry-run" };
     format!(
-        "mode={mode}\nmissing_positions={}\nfillable_positions={}\nupdated_positions={}\nmissing_drives={}\nfillable_drives={}\nupdated_drives={}\nbatches={}\n",
+        "mode={mode}\nmissing_positions={}\nfillable_positions={}\nupdated_positions={}\nmissing_drives={}\nfillable_drives={}\nfillable_drives_after_positions={}\naprès remplissage des positions : jusqu'à {} trajets\nupdated_drives={}\nbatches={}\n",
         report.missing_positions,
         report.fillable_positions,
         report.updated_positions,
         report.missing_drives,
         report.fillable_drives,
+        report.fillable_drives_after_positions,
+        report.fillable_drives_after_positions,
         report.updated_drives,
         report.batches
     )
@@ -310,6 +329,19 @@ pub(crate) async fn tiles_from_drives(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn format_mentions_drives_fillable_after_positions() {
+        let report = ElevationFill {
+            fillable_drives: 0,
+            fillable_drives_after_positions: 34,
+            ..ElevationFill::default()
+        };
+        let text = format_elevation_fill(&report);
+        assert!(text.contains("fillable_drives=0"));
+        assert!(text.contains("fillable_drives_after_positions=34"));
+        assert!(text.contains("après remplissage des positions : jusqu'à 34 trajets"));
+    }
 
     #[test]
     fn origin_follows_the_point_source() {
@@ -393,6 +425,12 @@ mod tests {
         assert_eq!(dry.fillable_positions, 2);
         assert_eq!(dry.missing_drives, 1);
         assert_eq!(dry.fillable_drives, 0);
+        assert_eq!(dry.fillable_drives_after_positions, 1);
+        let printed = format_elevation_fill(&dry);
+        assert!(
+            printed.contains("après remplissage des positions : jusqu'à 1 trajets"),
+            "{printed}"
+        );
 
         let applied = fill_elevations(&db.pool, &dem, true, 10).await.unwrap();
         assert_eq!(applied.updated_positions, 2);

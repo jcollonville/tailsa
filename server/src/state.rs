@@ -1766,13 +1766,19 @@ const ELEVATION_HYSTERESIS_M: f64 = 3.0;
 
 /// A single step larger than this is not a road. 100 m over 5 m would be a
 /// 2000 % grade; it is a void, a tile seam, or a GPS spike, so the point is
-/// skipped and the running reference is kept.
+/// skipped and the running reference is kept. After this many consecutive
+/// spikes on the same side, the new altitude is accepted as the reference
+/// without being counted, so a gap then a resume 120 m higher does not
+/// freeze the rest of the drive.
 const ELEVATION_SPIKE_M: f64 = 100.0;
+const ELEVATION_SPIKE_RESET: u8 = 2;
 
 pub(crate) fn elevation_change(samples: &[Sample]) -> (Option<f64>, Option<f64>) {
     let mut gain = 0.0;
     let mut loss = 0.0;
     let mut reference = None;
+    let mut spike_run: u8 = 0;
+    let mut spike_up: Option<bool> = None;
     let mut any = false;
     for sample in samples {
         let Some(elevation) = sample.elevation_m.filter(|value| value.is_finite()) else {
@@ -1785,8 +1791,22 @@ pub(crate) fn elevation_change(samples: &[Sample]) -> (Option<f64>, Option<f64>)
         };
         let delta: f64 = elevation - prior;
         if delta.abs() >= ELEVATION_SPIKE_M {
+            let up = delta > 0.0;
+            if spike_up == Some(up) {
+                spike_run = spike_run.saturating_add(1);
+            } else {
+                spike_up = Some(up);
+                spike_run = 1;
+            }
+            if spike_run >= ELEVATION_SPIKE_RESET {
+                reference = Some(elevation);
+                spike_run = 0;
+                spike_up = None;
+            }
             continue;
         }
+        spike_run = 0;
+        spike_up = None;
         if delta >= ELEVATION_HYSTERESIS_M {
             gain += delta;
             reference = Some(elevation);
@@ -3360,9 +3380,20 @@ mod tests {
             sample_at(Some(110.0)),
         ];
         let (gain, loss) = super::elevation_change(&samples);
-        // The last metre stays inside the 3 m band and is not counted; without
-        // a running reference the whole 10 m climb would be lost.
-        assert!((9.0..=10.0).contains(&gain.unwrap()), "{gain:?}");
+        assert!((gain.unwrap() - 10.0).abs() < 1e-9, "{gain:?}");
+        assert_eq!(loss, Some(0.0));
+    }
+
+    #[test]
+    fn a_persistent_spike_resets_the_reference_without_being_counted() {
+        // A gap then a resume 129 m higher: two consecutive jumps of ≥ 100 m
+        // on the same side adopt 231 as the new reference, then 245 is counted.
+        let samples = [100.0, 101.0, 230.0, 231.0, 245.0]
+            .into_iter()
+            .map(|value| sample_at(Some(value)))
+            .collect::<Vec<_>>();
+        let (gain, loss) = super::elevation_change(&samples);
+        assert!((gain.unwrap() - 14.0).abs() < 1e-9, "{gain:?}");
         assert_eq!(loss, Some(0.0));
     }
 }

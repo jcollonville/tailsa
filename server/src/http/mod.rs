@@ -195,9 +195,14 @@ async fn security_headers(
         );
     }
     headers.insert("x-frame-options", HeaderValue::from_static("DENY"));
-    if let Ok(csp) = HeaderValue::from_str(&format!(
-        "default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
-    )) {
+    let csp = if web::is_tailsa_path(&path) {
+        tailsa_csp(&app.inner.config.public_base_url)
+    } else {
+        format!(
+            "default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
+        )
+    };
+    if let Ok(csp) = HeaderValue::from_str(&csp) {
         headers.insert("content-security-policy", csp);
     }
     headers.insert(
@@ -221,6 +226,35 @@ async fn security_headers(
         tracing::info!(%method, %path, status = %response.status(), "request");
     }
     response
+}
+
+/// CSP of Tailsa (`/app`): no inline script or style at all (Lit uses
+/// constructable style sheets, MapLibre its bundled worker), same-origin data,
+/// and the live WebSocket of the public origin named explicitly.
+fn tailsa_csp(public_base_url: &str) -> String {
+    let socket = websocket_source(public_base_url)
+        .map(|source| format!(" {source}"))
+        .unwrap_or_default();
+    format!(
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
+         connect-src 'self'{socket}; font-src 'self'; worker-src 'self'; manifest-src 'self'; \
+         base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
+    )
+}
+
+/// `wss://host[:port]` (or `ws://` over plain HTTP) for the public base URL.
+fn websocket_source(public_base_url: &str) -> Option<String> {
+    let url = url::Url::parse(public_base_url).ok()?;
+    let scheme = match url.scheme() {
+        "https" => "wss",
+        "http" => "ws",
+        _ => return None,
+    };
+    let host = url.host_str()?;
+    Some(match url.port() {
+        Some(port) => format!("{scheme}://{host}:{port}"),
+        None => format!("{scheme}://{host}"),
+    })
 }
 
 async fn needs_setup(app: &AppState, headers: &HeaderMap, path: &str) -> bool {
@@ -514,6 +548,75 @@ mod tests {
 
     use super::router;
     use crate::app::test_state;
+
+    #[tokio::test]
+    async fn tailsa_gets_a_strict_csp_without_inline_code() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://localhost/unused")
+            .unwrap();
+        let state = test_state(pool).await;
+        for uri in ["/app/", "/app/v/1/drives", "/app/assets/missing.js"] {
+            let response = router(state.clone())
+                .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let csp = response
+                .headers()
+                .get("content-security-policy")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned();
+            assert!(!csp.contains("unsafe-"), "{uri}: {csp}");
+            assert!(!csp.contains("nonce-"), "{uri}: {csp}");
+            for directive in [
+                "default-src 'self'",
+                "script-src 'self'",
+                "style-src 'self'",
+                "worker-src 'self'",
+                "frame-ancestors 'none'",
+                "object-src 'none'",
+                "base-uri 'none'",
+            ] {
+                assert!(
+                    csp.contains(directive),
+                    "{uri}: {directive} missing in {csp}"
+                );
+            }
+            let connect = csp
+                .split(';')
+                .map(str::trim)
+                .find(|d| d.starts_with("connect-src"))
+                .unwrap();
+            assert!(connect.starts_with("connect-src 'self' ws"), "{connect}");
+            assert!(!connect.contains('*'), "{connect}");
+        }
+        let console = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/application")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let csp = console.headers().get("content-security-policy").unwrap();
+        assert!(csp.to_str().unwrap().contains("'nonce-"));
+    }
+
+    #[test]
+    fn the_websocket_source_follows_the_public_origin() {
+        assert_eq!(
+            super::websocket_source("https://tesla.example.org/").as_deref(),
+            Some("wss://tesla.example.org")
+        );
+        assert_eq!(
+            super::websocket_source("http://localhost:8080").as_deref(),
+            Some("ws://localhost:8080")
+        );
+        assert_eq!(super::websocket_source("not a url"), None);
+        assert_eq!(super::websocket_source("ftp://example.org"), None);
+    }
 
     #[tokio::test]
     async fn csp_uses_a_nonce_and_hsts_follows_https() {

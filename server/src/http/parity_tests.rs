@@ -603,3 +603,95 @@ async fn admin_screens_keep_the_console_permissions() {
     .await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn a_patch_keeps_the_fields_it_does_not_name() {
+    let Some(db) = TestDb::migrated("parity_patch").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let car = vehicle(&db, "TESTVIN0000000501", "Essai").await;
+    let owner = user(&db, "patcher", "admin", true).await;
+    let cookie = session(&db, owner).await;
+    let place: i64 = sqlx::query_scalar(
+        "INSERT INTO geofences (name, latitude, longitude, radius_m) VALUES ('Lieu test', 0.5, 0.5, 50) RETURNING id",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let id = drive(&db, car, "2026-11-03T08:00:00Z", 20, 10.0).await;
+    sqlx::query("UPDATE drives SET start_geofence_id = $2, tag = 'perso' WHERE id = $1")
+        .bind(id)
+        .bind(place)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let uri = format!("/api/v1/vehicles/{car}/drives/{id}");
+    let reply = write(
+        &state,
+        Method::PATCH,
+        &uri,
+        &cookie,
+        json!({"note": "Seulement la note"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let kept: (Option<i64>, Option<String>, Option<String>) =
+        sqlx::query_as("SELECT start_geofence_id, tag, note FROM drives WHERE id = $1")
+            .bind(id)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        kept,
+        (
+            Some(place),
+            Some("perso".to_owned()),
+            Some("Seulement la note".to_owned())
+        )
+    );
+    // null clears a field.
+    let reply = write(&state, Method::PATCH, &uri, &cookie, json!({"tag": null})).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let tag: Option<String> = sqlx::query_scalar("SELECT tag FROM drives WHERE id = $1")
+        .bind(id)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(tag, None);
+
+    let charge: i64 = sqlx::query_scalar(
+        "INSERT INTO charges (vehicle_id, start_at, end_at, source, cost, is_dc, geofence_id)
+         VALUES ($1, '2026-11-03T20:00:00Z', '2026-11-03T22:00:00Z', 'poll', 4.5, true, $2) RETURNING id",
+    )
+    .bind(car)
+    .bind(place)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let uri = format!("/api/v1/vehicles/{car}/charges/{charge}");
+    let reply = write(
+        &state,
+        Method::PATCH,
+        &uri,
+        &cookie,
+        json!({"note": "Borne lente"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let kept: (Option<f64>, Option<bool>, Option<i64>) =
+        sqlx::query_as("SELECT cost, is_dc, geofence_id FROM charges WHERE id = $1")
+            .bind(charge)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, (Some(4.5), Some(true), Some(place)));
+    let reply = write(&state, Method::PATCH, &uri, &cookie, json!({"cost": null})).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let cost: Option<f64> = sqlx::query_scalar("SELECT cost FROM charges WHERE id = $1")
+        .bind(charge)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(cost, None);
+}

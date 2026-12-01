@@ -2327,7 +2327,7 @@
       },
       "ChargeEditJson": {
         "type": "object",
-        "description": "Editable fields of a charge.",
+        "description": "Editable fields of a charge. A field left out keeps its value; `null`\nclears it.",
         "properties": {
           "charger_type": {
             "type": [
@@ -2341,7 +2341,7 @@
               "null"
             ],
             "format": "double",
-            "description": "Cost in the configured currency, `>= 0`."
+            "description": "Cost in the configured currency, `0..=100000`."
           },
           "geofence_id": {
             "type": [
@@ -2877,7 +2877,7 @@
       },
       "DriveEditJson": {
         "type": "object",
-        "description": "Notes and places of a drive. Absent or blank text clears it; an id of 0 clears a place.",
+        "description": "Notes and places of a drive. A field left out keeps its value; `null`,\nblank text or an id of 0 clears it.",
         "properties": {
           "end_address_id": {
             "type": [

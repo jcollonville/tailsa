@@ -59,37 +59,61 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/v1/vehicles/{id}/recompute", post(recompute_all))
 }
 
-/// Notes and places of a drive. Absent or blank text clears it; an id of 0 clears a place.
-#[derive(Deserialize, utoipa::ToSchema)]
-pub(crate) struct DriveEditJson {
-    #[serde(default)]
-    pub note: Option<String>,
-    #[serde(default)]
-    pub tag: Option<String>,
-    #[serde(default)]
-    pub start_address_id: Option<i64>,
-    #[serde(default)]
-    pub end_address_id: Option<i64>,
-    #[serde(default)]
-    pub start_geofence_id: Option<i64>,
-    #[serde(default)]
-    pub end_geofence_id: Option<i64>,
+/// A field of a PATCH body: absent leaves the stored value, `null` clears it.
+type Patch<T> = Option<Option<T>>;
+
+fn present<'de, D, T>(deserializer: D) -> Result<Patch<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
-/// Editable fields of a charge.
+/// Notes and places of a drive. A field left out keeps its value; `null`,
+/// blank text or an id of 0 clears it.
+#[derive(Deserialize, utoipa::ToSchema)]
+pub(crate) struct DriveEditJson {
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub note: Patch<String>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub tag: Patch<String>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    pub start_address_id: Patch<i64>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    pub end_address_id: Patch<i64>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    pub start_geofence_id: Patch<i64>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    pub end_geofence_id: Patch<i64>,
+}
+
+/// Editable fields of a charge. A field left out keeps its value; `null`
+/// clears it.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(crate) struct ChargeEditJson {
-    /// Cost in the configured currency, `>= 0`.
-    #[serde(default)]
-    pub cost: Option<f64>,
-    #[serde(default)]
-    pub is_dc: Option<bool>,
-    #[serde(default)]
-    pub charger_type: Option<String>,
-    #[serde(default)]
-    pub geofence_id: Option<i64>,
-    #[serde(default)]
-    pub note: Option<String>,
+    /// Cost in the configured currency, `0..=100000`.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<f64>)]
+    pub cost: Patch<f64>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<bool>)]
+    pub is_dc: Patch<bool>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub charger_type: Patch<String>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    pub geofence_id: Patch<i64>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub note: Patch<String>,
 }
 
 /// A charge typed by hand (no measurements).
@@ -181,6 +205,42 @@ fn cost(value: Option<f64>) -> Result<Option<f64>, ApiError> {
     }
 }
 
+fn keep_text(patch: Patch<String>, stored: Option<String>) -> Result<Option<String>, ApiError> {
+    patch.map_or(Ok(stored), text)
+}
+
+fn keep_id(patch: Patch<i64>, stored: Option<i64>) -> Result<Option<i64>, ApiError> {
+    patch.map_or(Ok(stored), place_id)
+}
+
+type DriveFields = (
+    Option<String>,
+    Option<String>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+);
+
+type ChargeFields = (
+    Option<f64>,
+    Option<bool>,
+    Option<String>,
+    Option<i64>,
+    Option<String>,
+);
+
+fn stored<T>(row: Result<Option<T>, sqlx::Error>) -> Result<T, ApiError> {
+    match row {
+        Ok(Some(row)) => Ok(row),
+        Ok(None) => Err(ApiError::NotFound),
+        Err(err) => {
+            tracing::warn!(error = %crate::error::redact_secrets(&err.to_string()), "api write read failed");
+            Err(ApiError::Internal)
+        }
+    }
+}
+
 /// Domain refusals become 422 with their validation text; anything else is internal.
 fn outcome<T>(result: Result<T, AppError>) -> Result<T, ApiError> {
     result.map_err(|err| match err {
@@ -201,13 +261,23 @@ pub(crate) async fn edit_drive(
     Json(body): Json<DriveEditJson>,
 ) -> Result<StatusCode, ApiError> {
     let session = writer(vehicle)?;
+    let (note, tag, start_address, end_address, start_geofence, end_geofence): DriveFields = stored(
+        sqlx::query_as(
+            "SELECT note, tag, start_address_id, end_address_id, start_geofence_id, end_geofence_id
+             FROM drives WHERE id = $1 AND vehicle_id = $2 AND deleted_at IS NULL",
+        )
+        .bind(drive)
+        .bind(vehicle)
+        .fetch_optional(&app.inner.db)
+        .await,
+    )?;
     let edit = DriveEdit {
-        note: text(body.note)?,
-        tag: text(body.tag)?,
-        start_address_id: place_id(body.start_address_id)?,
-        end_address_id: place_id(body.end_address_id)?,
-        start_geofence_id: place_id(body.start_geofence_id)?,
-        end_geofence_id: place_id(body.end_geofence_id)?,
+        note: keep_text(body.note, note)?,
+        tag: keep_text(body.tag, tag)?,
+        start_address_id: keep_id(body.start_address_id, start_address)?,
+        end_address_id: keep_id(body.end_address_id, end_address)?,
+        start_geofence_id: keep_id(body.start_geofence_id, start_geofence)?,
+        end_geofence_id: keep_id(body.end_geofence_id, end_geofence)?,
     };
     outcome(edits::edit_drive(&app.inner.db, session.user_id, vehicle, drive, &edit).await)?;
     Ok(StatusCode::NO_CONTENT)
@@ -308,12 +378,22 @@ pub(crate) async fn edit_charge(
     Json(body): Json<ChargeEditJson>,
 ) -> Result<StatusCode, ApiError> {
     let session = writer(vehicle)?;
+    let (stored_cost, is_dc, charger_type, geofence, note): ChargeFields = stored(
+        sqlx::query_as(
+            "SELECT cost, is_dc, charger_type, geofence_id, note
+             FROM charges WHERE id = $1 AND vehicle_id = $2 AND deleted_at IS NULL",
+        )
+        .bind(charge)
+        .bind(vehicle)
+        .fetch_optional(&app.inner.db)
+        .await,
+    )?;
     let edit = ChargeEdit {
-        cost: cost(body.cost)?,
-        is_dc: body.is_dc,
-        charger_type: text(body.charger_type)?,
-        geofence_id: place_id(body.geofence_id)?,
-        note: text(body.note)?,
+        cost: body.cost.map_or(Ok(stored_cost), cost)?,
+        is_dc: body.is_dc.unwrap_or(is_dc),
+        charger_type: keep_text(body.charger_type, charger_type)?,
+        geofence_id: keep_id(body.geofence_id, geofence)?,
+        note: keep_text(body.note, note)?,
     };
     outcome(edits::edit_charge(&app.inner.db, session.user_id, vehicle, charge, &edit).await)?;
     Ok(StatusCode::NO_CONTENT)

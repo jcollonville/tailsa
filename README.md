@@ -10,3 +10,28 @@ Tailsa is not affiliated with Tesla, Inc.
 ## License
 
 MIT OR Apache-2.0.
+
+## Development
+
+Requires Node.js 22 or newer.
+
+```sh
+npm ci
+npm run dev        # Vite dev server; proxies /api and /tiles to TAILSA_DEV_SERVER (default http://127.0.0.1:4000)
+npm run check      # lint, typecheck, unit tests, production build
+```
+
+## Constraints
+
+- The server sends `script-src 'self' 'nonce-…'; style-src 'self'`. The build must not contain inline
+  scripts, `<style>` elements or inline event handlers; `npm run build` checks `dist/index.html`.
+- Colour tokens are defined once in `src/theme/tokens.ts` (light and dark, following
+  `prefers-color-scheme`). Unit tests require 4.5:1 for text pairs and 3:1 for controls.
+- Accessibility baseline: native controls, label and control in the same shadow root, visible focus,
+  44 px touch targets, `prefers-reduced-motion`, layouts from 360 px wide, French UI.
+- No service worker yet: Web Push comes with the notifications phase.
+
+## Release
+
+On `main`, the `publish` workflow pushes `ghcr.io/jcollonville/tailsa-web` (a `FROM scratch` image holding
+`/dist`). Its digest is written to the job summary; tesla-rs pins it in `web.lock`.

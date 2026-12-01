@@ -2,6 +2,9 @@
 
 FROM rust:1.99.1-bookworm AS build
 WORKDIR /src
+# Reported by /api/v1/info. CI passes the commit sha.
+ARG TESLA_LOGGER_REVISION=unknown
+ENV TESLA_LOGGER_REVISION=${TESLA_LOGGER_REVISION}
 COPY . .
 RUN cargo build --release --locked -p tesla-logger
 

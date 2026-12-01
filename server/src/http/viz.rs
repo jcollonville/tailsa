@@ -339,7 +339,7 @@ pub(crate) fn mini_map(map: &MiniMap<'_>) -> Markup {
 }
 
 /// Projected mini-map. Screen units only: latitude and longitude never leave `Frame`.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub(crate) struct MiniMapModel {
     pub label: String,
     pub moving: bool,

@@ -4,6 +4,9 @@
 pub(crate) mod api;
 mod assets;
 mod car;
+mod contract;
+#[cfg(test)]
+mod contract_tests;
 mod edits;
 mod format;
 mod markup;
@@ -51,6 +54,8 @@ pub(crate) fn router(state: AppState) -> Router {
         .route("/api/v1/geofences", get(api::geofences))
         .route("/api/v1/fleet/usage", get(api::fleet_usage))
         .route("/api/v1/ws", get(api::ws))
+        .route("/api/v1/info", get(contract::info))
+        .route("/api/v1/vehicles/{id}/summary", get(contract::summary))
         .route_layer(from_fn_with_state(state.clone(), require_bearer));
     Router::new()
         .route("/healthz", get(health))
@@ -59,6 +64,8 @@ pub(crate) fn router(state: AppState) -> Router {
             get(public_key),
         )
         .route("/api/openapi.yaml", get(openapi))
+        .route("/api/openapi.json", get(openapi_json))
+        .route("/api/v1/me", get(contract::me))
         .merge(assets::routes())
         .merge(ui::routes())
         .merge(api)
@@ -100,6 +107,17 @@ async fn openapi() -> Response {
             HeaderValue::from_static("application/yaml; charset=utf-8"),
         )],
         OPENAPI,
+    )
+        .into_response()
+}
+
+async fn openapi_json() -> Response {
+    (
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        )],
+        OPENAPI_JSON,
     )
         .into_response()
 }
@@ -234,7 +252,8 @@ async fn require_bearer(
 ) -> Result<Response, ApiError> {
     let path = request.uri().path().to_owned();
     let Some((token, from_query)) = bearer_token(&request) else {
-        return Err(ApiError::Unauthorized);
+        let grant = session_grant(&app, request.method(), request.headers(), &path).await?;
+        return Ok(API_GRANT.scope(grant, next.run(request)).await);
     };
     if from_query && path != "/api/v1/ws" {
         return Err(ApiError::Unauthorized);
@@ -277,6 +296,49 @@ async fn require_bearer(
         vehicles,
     };
     Ok(API_GRANT.scope(grant, next.run(request)).await)
+}
+
+/// A signed-in browser session may read the JSON API from the same origin.
+///
+/// The session cookie is `__Host-`, `HttpOnly` and `SameSite=Strict`, and
+/// `security_headers` already rejects cross-origin state-changing requests.
+/// Anything but GET and HEAD must also echo the CSRF cookie in `X-CSRF-Token`
+/// (from `/api/v1/me`). The WebSocket stays token-only.
+/// Vehicle visibility matches the console: the user's granted vehicles, or
+/// all of them for an admin when `ADMIN_SEES_ALL_TRIPS` is on.
+async fn session_grant(
+    app: &AppState,
+    method: &axum::http::Method,
+    headers: &HeaderMap,
+    path: &str,
+) -> Result<ApiGrant, ApiError> {
+    if path == "/api/v1/ws" {
+        return Err(ApiError::Unauthorized);
+    }
+    let safe = matches!(*method, axum::http::Method::GET | axum::http::Method::HEAD);
+    let echoed = headers
+        .get("x-csrf-token")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    if !safe && !ui::csrf_ok(headers, echoed) {
+        return Err(ApiError::Forbidden);
+    }
+    let principal = ui_session(app, headers)
+        .await
+        .ok_or(ApiError::Unauthorized)?;
+    if principal.needs_setup() {
+        return Err(ApiError::Unauthorized);
+    }
+    let vehicles = ui::session_vehicle_ids(app, principal.user_id, principal.is_admin())
+        .await
+        .map_err(|err| {
+            tracing::error!(error = %redact_secrets(&err.to_string()), "session vehicle lookup failed");
+            ApiError::Internal
+        })?;
+    Ok(ApiGrant {
+        user_id: Some(principal.user_id),
+        vehicles,
+    })
 }
 
 fn scope_has(scopes: &[String], needed: &str) -> bool {
@@ -363,6 +425,7 @@ pub(crate) async fn ui_session(
 #[derive(Debug)]
 pub(crate) enum ApiError {
     Unauthorized,
+    Forbidden,
     NotFound,
     BadRequest(&'static str),
     Internal,
@@ -372,6 +435,7 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, error) = match self {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
+            Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             Self::NotFound => (StatusCode::NOT_FOUND, "not found"),
             Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
@@ -380,12 +444,15 @@ impl IntoResponse for ApiError {
     }
 }
 
-#[derive(Serialize)]
-struct ErrorBody {
+/// Error payload of every JSON API route.
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct ErrorBody {
     error: &'static str,
 }
 
 pub(crate) const OPENAPI: &str = include_str!("../../openapi.yaml");
+/// Generated from the code by `contract::openapi_json`; a test keeps it current.
+pub(crate) const OPENAPI_JSON: &str = include_str!("../../openapi.json");
 
 #[cfg(test)]
 mod tests {

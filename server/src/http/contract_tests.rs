@@ -1,0 +1,304 @@
+// Copyright (C) 2026 Jean Collonvillé
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! The JSON API contract used by Tailsa: `/api/v1/info`, `/api/v1/me`,
+//! `/api/v1/vehicles/{id}/summary`, the generated OpenAPI document, and the
+//! browser session accepted on read-only API routes.
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use serde_json::Value;
+use tower::ServiceExt;
+
+use crate::app::{AppState, test_state};
+use crate::crypto::sha256_hex;
+use crate::http::router;
+use crate::test_util::TestDb;
+
+const SESSION: &str = "__Host-tl_session";
+
+async fn call(state: &AppState, uri: &str, headers: &[(&str, &str)]) -> (StatusCode, Value) {
+    let mut builder = Request::builder().uri(uri);
+    for (name, value) in headers {
+        builder = builder.header(*name, *value);
+    }
+    let response = router(state.clone())
+        .oneshot(builder.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, json)
+}
+
+async fn user(db: &TestDb, name: &str, role: &str, ready: bool) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO users (username, password_hash, role, must_change_password, totp_enabled)
+         VALUES ($1, 'x', $2, $3, $4) RETURNING id",
+    )
+    .bind(name)
+    .bind(role)
+    .bind(!ready)
+    .bind(ready)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap()
+}
+
+async fn session(db: &TestDb, user_id: i64) -> String {
+    let raw = format!("session-{user_id}-{}", sha256_hex(&user_id.to_string()));
+    sqlx::query(
+        "INSERT INTO sessions (id_hash, user_id, expires_at, ip)
+         VALUES ($1, $2, now() + interval '1 hour', '127.0.0.1')",
+    )
+    .bind(sha256_hex(&raw))
+    .bind(user_id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    format!("{SESSION}={raw}")
+}
+
+async fn vehicle(db: &TestDb, vin: &str, name: &str) -> i64 {
+    sqlx::query_scalar("INSERT INTO vehicles (vin, name) VALUES ($1, $2) RETURNING id")
+        .bind(vin)
+        .bind(name)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap()
+}
+
+async fn token(db: &TestDb) -> String {
+    let raw = "tl_contract-token".to_owned();
+    sqlx::query("INSERT INTO api_tokens (name, token_hash) VALUES ('contract', $1)")
+        .bind(sha256_hex(&raw))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    format!("Bearer {raw}")
+}
+
+#[tokio::test]
+async fn info_needs_a_credential_and_reports_versions() {
+    let Some(db) = TestDb::migrated("contract_info").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let (status, _) = call(&state, "/api/v1/info", &[]).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let bearer = token(&db).await;
+    let (status, body) = call(&state, "/api/v1/info", &[("authorization", &bearer)]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["api_version"], 1);
+    assert_eq!(body["server_version"], env!("CARGO_PKG_VERSION"));
+    assert!(body["server_revision"].is_string(), "{body}");
+    assert!(body.get("web").is_some(), "{body}");
+}
+
+#[tokio::test]
+async fn a_ready_browser_session_reads_the_api() {
+    let Some(db) = TestDb::migrated("contract_session").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let id = vehicle(&db, "5YJ3E1EA7KF000101", "Bleue").await;
+    let admin = user(&db, "jean", "admin", true).await;
+    let cookie = session(&db, admin).await;
+    let (status, body) = call(&state, "/api/v1/vehicles", &[("cookie", &cookie)]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body[0]["id"], id);
+    let (status, _) = call(&state, "/api/v1/info", &[("cookie", &cookie)]).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_session_that_still_needs_setup_cannot_read_the_api() {
+    let Some(db) = TestDb::migrated("contract_setup").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    vehicle(&db, "5YJ3E1EA7KF000102", "Bleue").await;
+    let pending = user(&db, "nouveau", "admin", false).await;
+    let cookie = session(&db, pending).await;
+    let (status, _) = call(&state, "/api/v1/vehicles", &[("cookie", &cookie)]).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn an_unknown_session_cookie_is_rejected() {
+    let Some(db) = TestDb::migrated("contract_unknown").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let cookie = format!("{SESSION}=not-a-session");
+    let (status, _) = call(&state, "/api/v1/vehicles", &[("cookie", &cookie)]).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_user_session_only_sees_granted_vehicles() {
+    let Some(db) = TestDb::migrated("contract_scope").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let mine = vehicle(&db, "5YJ3E1EA7KF000103", "Mienne").await;
+    let other = vehicle(&db, "5YJ3E1EA7KF000104", "Autre").await;
+    let member = user(&db, "marie", "user", true).await;
+    sqlx::query("INSERT INTO vehicle_access (user_id, vehicle_id, role) VALUES ($1, $2, 'viewer')")
+        .bind(member)
+        .bind(mine)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let cookie = session(&db, member).await;
+    let (status, body) = call(&state, "/api/v1/vehicles", &[("cookie", &cookie)]).await;
+    assert_eq!(status, StatusCode::OK);
+    let ids: Vec<i64> = body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, vec![mine]);
+    let (status, _) = call(
+        &state,
+        &format!("/api/v1/vehicles/{other}/summary"),
+        &[("cookie", &cookie)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn me_reports_the_signed_in_user_and_a_csrf_token() {
+    let Some(db) = TestDb::migrated("contract_me").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let admin = user(&db, "jean", "admin", true).await;
+    let cookie = session(&db, admin).await;
+    let response = router(state.clone())
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/me")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers().get(header::CACHE_CONTROL).unwrap(),
+        "no-store"
+    );
+    let set_cookie = response
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_owned();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["username"], "jean");
+    assert_eq!(body["admin"], true);
+    let csrf = body["csrf"].as_str().unwrap();
+    assert!(csrf.len() >= 32, "{body}");
+    assert!(
+        set_cookie.starts_with(&format!("tl_csrf={csrf};")),
+        "{set_cookie}"
+    );
+
+    let bearer = token(&db).await;
+    let (status, _) = call(&state, "/api/v1/me", &[("authorization", &bearer)]).await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "tokens have no user session"
+    );
+}
+
+#[tokio::test]
+async fn summary_describes_the_car_for_the_overview() {
+    let Some(db) = TestDb::migrated("contract_summary").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let id = vehicle(&db, "5YJ3E1EA7KF000105", "Bleue").await;
+    sqlx::query(
+        "INSERT INTO vehicle_state (vehicle_id, activity, battery_level, charge_limit_soc, rated_range_km, locked)
+         VALUES ($1, 'online', 71, 80, 349, true)",
+    )
+    .bind(id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let bearer = token(&db).await;
+    let (status, body) = call(
+        &state,
+        &format!("/api/v1/vehicles/{id}/summary"),
+        &[("authorization", &bearer)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["id"], id);
+    assert_eq!(body["name"], "Bleue");
+    assert_eq!(body["status"], "parked");
+    assert_eq!(body["status_label"], "Garée");
+    assert_eq!(body["battery_pct"], 71.0);
+    assert_eq!(body["limit_pct"], 80.0);
+    assert!(body["range"].as_str().unwrap().starts_with("349"), "{body}");
+    assert!(
+        body["facts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|fact| fact["label"] == "Portes")
+    );
+    assert!(body["mini_map"].is_object());
+    assert!(body["month"].as_array().unwrap().len() >= 4);
+    assert!(body["last_drive"].is_null());
+}
+
+#[test]
+fn committed_openapi_json_matches_the_code() {
+    let generated = super::contract::doc::openapi_json();
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/openapi.json");
+    if std::env::var_os("UPDATE_OPENAPI").is_some() {
+        std::fs::write(path, &generated).unwrap();
+    }
+    let committed = std::fs::read_to_string(path).unwrap_or_default();
+    assert!(
+        committed == generated,
+        "server/openapi.json is stale: run `UPDATE_OPENAPI=1 cargo test -p tesla-logger committed_openapi_json` and commit it"
+    );
+}
+
+#[test]
+fn openapi_documents_every_read_route_tailsa_uses() {
+    let doc: Value = serde_json::from_str(&super::contract::doc::openapi_json()).unwrap();
+    for path in [
+        "/api/v1/info",
+        "/api/v1/me",
+        "/api/v1/vehicles",
+        "/api/v1/vehicles/{id}",
+        "/api/v1/vehicles/{id}/state",
+        "/api/v1/vehicles/{id}/summary",
+        "/api/v1/vehicles/{id}/stats/series",
+        "/api/v1/vehicles/{id}/stats/consumption_by_temp",
+        "/api/v1/drives",
+        "/api/v1/drives/{id}",
+        "/api/v1/charges",
+        "/api/v1/charges/{id}",
+        "/api/v1/stats",
+        "/api/v1/geofences",
+        "/api/v1/fleet/usage",
+    ] {
+        assert!(doc["paths"][path]["get"].is_object(), "missing GET {path}");
+    }
+    assert!(doc["components"]["securitySchemes"]["bearer"].is_object());
+    assert!(doc["components"]["securitySchemes"]["session"].is_object());
+}

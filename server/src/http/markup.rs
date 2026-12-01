@@ -176,6 +176,7 @@ pub(super) struct CarCard {
 
 /// A recent drive or charge on the overview.
 pub(super) struct Recent {
+    pub id: i64,
     pub href: String,
     pub when: String,
     pub from: Option<String>,

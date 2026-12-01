@@ -44,6 +44,8 @@ mod telemetry_health;
 mod units;
 
 #[cfg(test)]
+mod db_checks_tests;
+#[cfg(test)]
 mod itests;
 #[cfg(test)]
 mod test_util;

@@ -19,6 +19,8 @@ jobs:
   publish:
     name: build and push tailsa-web
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -62,3 +64,86 @@ jobs:
             echo ""
             echo "Revision: \`${{ github.sha }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Opens (or refreshes) one pull request in jcollonville/tesla-rs that pins the
+  # new image in web.lock. Never merges it: Jean reviews and merges, tesla-rs CI
+  # runs on it like on any PR.
+  #
+  # Secret TESLA_RS_WEBLOCK_TOKEN (set by the repository owner, never by CI):
+  # fine-grained personal access token, resource owner jcollonville,
+  # "Only select repositories" = jcollonville/tesla-rs, repository permissions
+  # Contents: Read and write, Pull requests: Read and write (Metadata: Read is
+  # added automatically), nothing else. Without the secret the job only writes
+  # the digest to the run summary.
+  weblock:
+    name: propose web.lock update in tesla-rs
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      DIGEST: ${{ needs.publish.outputs.digest }}
+      REVISION: ${{ github.sha }}
+      SOURCE_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.TESLA_RS_WEBLOCK_TOKEN }}
+      TARGET_REPO: jcollonville/tesla-rs
+      BRANCH: tailsa-web/web-lock
+    steps:
+      - name: Check the digest and the secret
+        id: guard
+        run: |
+          if ! printf '%s' "$DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::unexpected image digest: $DIGEST"
+            exit 1
+          fi
+          if [ -z "$GH_TOKEN" ]; then
+            echo "TESLA_RS_WEBLOCK_TOKEN is not set: no pull request opened." >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check out tesla-rs
+        if: steps.guard.outputs.skip == 'false'
+        uses: actions/checkout@v4
+        with:
+          repository: jcollonville/tesla-rs
+          token: ${{ secrets.TESLA_RS_WEBLOCK_TOKEN }}
+          path: tesla-rs
+          fetch-depth: 1
+      - name: Write web.lock and open or update the pull request
+        if: steps.guard.outputs.skip == 'false'
+        working-directory: tesla-rs
+        run: |
+          set -euo pipefail
+          if [ ! -f web.lock ]; then
+            echo "tesla-rs main has no web.lock yet (tesla-rs #67 not merged): no pull request opened." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          pin="ghcr.io/jcollonville/tailsa-web@${DIGEST}"
+          current="$(grep -v '^#' web.lock | tr -d '[:space:]')"
+          if [ "$current" = "$pin" ]; then
+            echo "web.lock already pins $pin." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          { grep '^#' web.lock; echo "$pin"; } > web.lock.new
+          mv web.lock.new web.lock
+          git config user.name "tailsa-app publish"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git add web.lock
+          short="${REVISION:0:7}"
+          git commit -q -m "chore(web): Tailsa ${short} dans web.lock"
+          # One branch owned by this job: always rebuilt from main, so the PR
+          # shows exactly one pending web.lock change.
+          git push --force origin "$BRANCH"
+          body="Pins \`${pin}\` (built from ${SOURCE_REPO}@${REVISION}).
+
+          Opened by the tailsa-app publish workflow. Not merged automatically: review, wait for CI, then merge."
+          number="$(gh pr list -R "$TARGET_REPO" --head "$BRANCH" --state open --json number -q '.[0].number')"
+          if [ -n "$number" ]; then
+            gh pr edit "$number" -R "$TARGET_REPO" --title "chore(web): Tailsa ${short} dans web.lock" --body "$body"
+          else
+            gh pr create -R "$TARGET_REPO" --base main --head "$BRANCH" \
+              --title "chore(web): Tailsa ${short} dans web.lock" --body "$body"
+          fi

@@ -335,6 +335,7 @@ pub(crate) struct ConnectionJson {
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub(crate) struct ConnectionQuery {
     #[serde(default)]
     pub vehicle_id: Option<i64>,

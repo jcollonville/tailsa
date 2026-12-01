@@ -105,6 +105,13 @@ export function dayLabel(iso: string, timeZone = "Europe/Paris", nowIso?: string
   return capitalize(longDate(date, date.y !== today.y));
 }
 
+/** "d'hier", "d'aujourd'hui", or "du lundi 16 novembre" — for titles like « Trajet d'hier à 09:00 ». */
+export function ofTheDay(iso: string, timeZone = "Europe/Paris", nowIso?: string): string {
+  const label = dayLabel(iso, timeZone, nowIso).toLocaleLowerCase("fr");
+  if (label === "hier" || label === "aujourd'hui") return `d'${label}`;
+  return `du ${label}`;
+}
+
 export function dayKey(iso: string, timeZone = "Europe/Paris"): string {
   const date = localDate(iso, timeZone);
   return date ? `${date.y}-${String(date.m).padStart(2, "0")}-${String(date.d).padStart(2, "0")}` : "";

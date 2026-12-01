@@ -6,6 +6,12 @@ export interface Fact {
   value: string;
   /** Secondary line under the value, e.g. « min. 2,5 °C, max. 8,0 °C ». */
   detail?: string;
+  /**
+   * Spoken form of `value` when the visible text would be read poorly
+   * (for example « +20 m / −10 m » → « montée 20 m, descente 10 m »).
+   * The visible value is then hidden from assistive tech.
+   */
+  spoken?: string;
 }
 
 /** Row of labelled figures, as a description list. */
@@ -59,7 +65,9 @@ export class TsSummaryStrip extends LitElement {
     return html`<dl>
       ${this.facts.map((fact) => html`<div>
           <dt>${fact.label}</dt>
-          <dd>${fact.value}${fact.detail ? html`<span class="detail">${fact.detail}</span>` : nothing}</dd>
+          <dd>${fact.spoken
+            ? html`<span aria-hidden="true">${fact.value}</span><span class="visually-hidden">${fact.spoken}</span>`
+            : fact.value}${fact.detail ? html`<span class="detail">${fact.detail}</span>` : nothing}</dd>
         </div>`)}
     </dl>`;
   }

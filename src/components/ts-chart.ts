@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing, svg } from "lit";
 import { shared } from "../theme/shared.js";
-import { cellText, jointGaps, linePath, niceTicks, summarize, tickLabel, type ChartData } from "./chart-model.js";
+import { areaPath, cellText, isTimed, jointGaps, linePath, niceTicks, summarize, tickLabel, type ChartData } from "./chart-model.js";
 
 const WIDTH = 640;
 const HEIGHT = 240;
@@ -69,6 +69,11 @@ export class TsChart extends LitElement {
       }
       .s3 {
         --c: var(--ts-chart-4);
+      }
+      .area {
+        fill: var(--c);
+        fill-opacity: 0.28;
+        stroke: none;
       }
       .line {
         fill: none;
@@ -206,8 +211,11 @@ export class TsChart extends LitElement {
       ${data.series.map(
         (series, index) => html`<li class=${`s${String(index)}`}>
           <svg viewBox="0 0 28 12">
-            ${data.kind === "line"
-              ? svg`<path class="line" d="M2 6H26" stroke-dasharray=${DASHES[index] ?? ""}></path>`
+            ${isTimed(data)
+              ? data.kind === "area"
+                ? svg`<rect class="area" x="4" y="2" width="20" height="8"></rect>
+                    <path class="line" d="M4 2H24"></path>`
+                : svg`<path class="line" d="M2 6H26" stroke-dasharray=${DASHES[index] ?? ""}></path>`
               : index === 0
                 ? svg`<rect class="bar" x="4" y="1" width="20" height="10"></rect>`
                 : svg`<rect fill=${`url(#${this.uid}-h${String(index)})`} x="4" y="1" width="20" height="10"></rect>
@@ -230,8 +238,12 @@ export class TsChart extends LitElement {
     if (values.length === 0) {
       return svg`<text class="axis" x=${WIDTH / 2} y=${HEIGHT / 2} text-anchor="middle">Aucune donnée</text>`;
     }
-    const low = data.kind === "bar" ? Math.min(0, ...values) : Math.min(...values);
-    const high = data.kind === "bar" ? Math.max(0, ...values) : Math.max(...values);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    // Area charts start the Y axis a little below the minimum, so the fill is visible at the lowest point.
+    const pad = data.kind === "area" ? Math.max((max - min) * 0.15, 1) : 0;
+    const low = isTimed(data) ? min - pad : Math.min(0, ...values);
+    const high = isTimed(data) ? max : Math.max(0, ...values);
     const ticks = niceTicks(low, high, 4);
     const y0 = ticks[0] ?? low;
     const y1 = ticks.at(-1) ?? high;
@@ -244,7 +256,7 @@ export class TsChart extends LitElement {
     const xMax = Math.max(...xs);
     const slots = Math.max(1, xs.length);
     const sx =
-      data.kind === "bar"
+      !isTimed(data)
         ? (_x: number, index = 0) => PAD.left + (index + 0.5) * (plotW / slots)
         : (x: number) => PAD.left + ((x - xMin) / (xMax - xMin || 1)) * plotW;
     const labelEvery = Math.max(1, Math.ceil(xs.length / 8));
@@ -258,18 +270,18 @@ export class TsChart extends LitElement {
         <pattern id=${`${this.uid}-gap`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
           <line class="gap-hatch" x1="0" y1="0" x2="0" y2="8"></line></pattern>
       </defs>
-      ${data.kind === "line" ? this.gaps(data, sx) : nothing}
+      ${isTimed(data) ? this.gaps(data, sx) : nothing}
       ${ticks.map(
         (tick) => svg`<line class="grid" x1=${PAD.left} x2=${WIDTH - PAD.right} y1=${sy(tick)} y2=${sy(tick)}></line>
           <text class="axis" x=${PAD.left - 6} y=${sy(tick) + 4} text-anchor="end">${tickLabel(tick, step)}</text>`,
       )}
       ${xs.map((x, index) =>
         index % labelEvery === 0
-          ? svg`<text class="axis" x=${data.kind === "bar" ? sx(x, index) : sx(x)} y=${HEIGHT - 8} text-anchor="middle">${data.xLabels[index] ?? ""}</text>`
+          ? svg`<text class="axis" x=${isTimed(data) ? sx(x) : sx(x, index)} y=${HEIGHT - 8} text-anchor="middle">${data.xLabels[index] ?? ""}</text>`
           : nothing,
       )}
-      ${data.kind === "line" ? this.lines(data, sx, sy) : this.bars(data, plotW / slots, sy, y0)}
-      ${data.kind === "line" && this.cursor >= 0 && this.cursor < xs.length ? this.cursorMark(data, sx, sy) : nothing}
+      ${isTimed(data) ? this.series(data, sx, sy, sy(y0)) : this.bars(data, plotW / slots, sy, y0)}
+      ${isTimed(data) && this.cursor >= 0 && this.cursor < xs.length ? this.cursorMark(data, sx, sy) : nothing}
     `;
   }
 
@@ -297,11 +309,16 @@ export class TsChart extends LitElement {
     });
   }
 
-  private lines(data: ChartData, sx: (x: number) => number, sy: (y: number) => number) {
-    return data.series.map(
-      (series, index) => svg`<path class=${`line s${String(index)}`} stroke-dasharray=${DASHES[index] ?? ""}
-        d=${linePath(data.x, series.values, sx, sy)}></path>`,
-    );
+  private series(data: ChartData, sx: (x: number) => number, sy: (y: number) => number, yBase: number) {
+    return data.series.map((series, index) => {
+      const line = svg`<path class=${`line s${String(index)}`} stroke-dasharray=${data.kind === "area" ? "" : (DASHES[index] ?? "")}
+        d=${linePath(data.x, series.values, sx, sy)}></path>`;
+      if (data.kind !== "area") return line;
+      return svg`<g class=${`s${String(index)}`}>
+        <path class="area" d=${areaPath(data.x, series.values, sx, sy, yBase)}></path>
+        ${line}
+      </g>`;
+    });
   }
 
   private bars(data: ChartData, slot: number, sy: (y: number) => number, y0: number) {

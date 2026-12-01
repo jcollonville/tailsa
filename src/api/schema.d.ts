@@ -868,6 +868,7 @@ export interface components {
             name: string;
         };
         DriveDetail: components["schemas"]["DriveJson"] & {
+            elevation: components["schemas"]["DriveElevation"];
             route: components["schemas"]["RoutePoint"][];
             series: components["schemas"]["SeriesPoint"][];
             temperatures: components["schemas"]["DriveTemperatures"];
@@ -887,6 +888,17 @@ export interface components {
             /** Format: int64 */
             start_geofence_id?: number | null;
             tag?: string | null;
+        };
+        /**
+         * @description Lowest and highest altitudes on the drive, in metres, and whether they were
+         *     measured by the car (`stream`) or estimated from the terrain model.
+         */
+        DriveElevation: {
+            /** Format: double */
+            max_m?: number | null;
+            /** Format: double */
+            min_m?: number | null;
+            origin?: components["schemas"]["ElevationOrigin"] | null;
         };
         DriveJson: {
             /** Format: double */
@@ -1019,6 +1031,11 @@ export interface components {
             /** Format: int64 */
             min?: number | null;
         };
+        /**
+         * @description Origin of the altitudes that exist on a drive.
+         * @enum {string}
+         */
+        ElevationOrigin: "measured" | "estimated" | "mixed";
         /** @description Error payload of every JSON API route. */
         ErrorBody: {
             error: string;

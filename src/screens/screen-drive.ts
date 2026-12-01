@@ -8,7 +8,7 @@ import "../components/ts-route-map.js";
 import type { LngLat } from "../components/ts-route-map.js";
 import "../components/ts-summary-strip.js";
 import type { Fact } from "../components/ts-summary-strip.js";
-import { clock, dayLabel, duration, efficiency, fmt, number, place, unit } from "../lib/format.js";
+import { clock, duration, efficiency, fmt, number, ofTheDay, place, unit } from "../lib/format.js";
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 import { cursorText, minuteStep, positionAt } from "./drive-cursor.js";
 import { hasData, timeChart } from "./series.js";
@@ -16,6 +16,33 @@ import { hasData, timeChart } from "./series.js";
 const MAX_TEXT = 2000;
 
 const NOT_MEASURED = "non mesurée";
+
+/** Origin of the altitudes, shown once in the chart title, beside the dénivelé, and in the summary. */
+function elevationOriginNote(origin: DriveDetail["elevation"]["origin"] | undefined): string {
+  if (origin === "estimated") return "estimée d'après le relief";
+  if (origin === "mixed") return "en partie estimée d'après le relief";
+  return "";
+}
+
+
+/** « +20 m / −10 m », spoken as « montée 20 m, descente 10 m », or « non mesuré » when the pair is missing. */
+function elevationChangeFact(drive: DriveDetail): Fact {
+  const known = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value);
+  const note = elevationOriginNote(drive.elevation.origin);
+  // Gain and loss are written together. If either side is missing, the whole pair is unmeasured.
+  if (!known(drive.elevation_gain_m) || !known(drive.elevation_loss_m)) {
+    const fact: Fact = { label: "Dénivelé", value: "non mesuré" };
+    if (note) fact.detail = note;
+    return fact;
+  }
+  const fact: Fact = {
+    label: "Dénivelé",
+    value: `+${unit(drive.elevation_gain_m, 0, "m")} / −${unit(drive.elevation_loss_m, 0, "m")}`,
+    spoken: `montée ${unit(drive.elevation_gain_m, 0, "m")}, descente ${unit(drive.elevation_loss_m, 0, "m")}`,
+  };
+  if (note) fact.detail = note;
+  return fact;
+}
 
 /** « moy. 6,5 °C » with « min. 2,5 °C, max. 8,0 °C » underneath, or « non mesurée » (never 0 °C). */
 function temperatureFact(label: string, avg?: number | null, min?: number | null, max?: number | null): Fact {
@@ -97,7 +124,7 @@ export class ScreenDrive extends Screen {
   }
 
   private heading(drive: DriveDetail, timeZone: string): string {
-    return `Trajet du ${dayLabel(drive.start_at, timeZone).toLocaleLowerCase("fr")} à ${clock(drive.start_at, timeZone)}`;
+    return `Trajet ${ofTheDay(drive.start_at, timeZone)} à ${clock(drive.start_at, timeZone)}`;
   }
 
   override render() {
@@ -111,6 +138,7 @@ export class ScreenDrive extends Screen {
         typeof drive.start_rated_range_km === "number" && typeof drive.end_rated_range_km === "number"
           ? drive.start_rated_range_km - drive.end_rated_range_km
           : null;
+      const originNote = elevationOriginNote(drive.elevation.origin);
       const facts = [
         { label: "Distance", value: fmt.distance(drive.distance_km) },
         { label: "Durée", value: duration(drive.duration_s) },
@@ -126,7 +154,14 @@ export class ScreenDrive extends Screen {
               : "—",
         },
         { label: "Autonomie utilisée", value: fmt.distance(rangeUsed) },
-        { label: "Dénivelé", value: `+${unit(drive.elevation_gain_m, 0, "m")} / −${unit(drive.elevation_loss_m, 0, "m")}` },
+        elevationChangeFact(drive),
+        {
+          label: "Altitude",
+          value:
+            typeof drive.elevation.min_m === "number" && typeof drive.elevation.max_m === "number"
+              ? `min. ${unit(drive.elevation.min_m, 0, "m")}, max. ${unit(drive.elevation.max_m, 0, "m")}`
+              : NOT_MEASURED,
+        },
         { label: "Puissance max.", value: fmt.power(drive.max_power_kw) },
         temperatureFact("Température extérieure", drive.outside_temp_avg_c, drive.temperatures.outside_min_c, drive.temperatures.outside_max_c),
         temperatureFact("Température habitacle", drive.inside_temp_avg_c, drive.temperatures.inside_min_c, drive.temperatures.inside_max_c),
@@ -134,7 +169,15 @@ export class ScreenDrive extends Screen {
       const route: LngLat[] = drive.route.map((point) => [point.longitude, point.latitude]);
       const charts = [
         timeChart("Vitesse", drive.series, [{ label: "Vitesse", unit: "km/h", decimals: 0, pick: (s) => s.speed_kmh }], timeZone),
-        timeChart("Altitude", drive.series, [{ label: "Altitude", unit: "m", decimals: 0, pick: (s) => s.elevation_m }], timeZone),
+        timeChart(
+          originNote
+            ? `Altitude (${originNote})`
+            : "Altitude",
+          drive.series,
+          [{ label: "Altitude", unit: "m", decimals: 0, missing: NOT_MEASURED, pick: (s) => s.elevation_m }],
+          timeZone,
+          { kind: "area", ...(originNote ? { note: originNote } : {}) },
+        ),
         timeChart("Puissance", drive.series, [{ label: "Puissance", unit: "kW", decimals: 0, pick: (s) => s.power_kw }], timeZone),
         timeChart("Batterie", drive.series, [{ label: "Batterie", unit: "%", decimals: 0, pick: (s) => s.battery_level }], timeZone),
       ].filter(hasData);
@@ -150,6 +193,7 @@ export class ScreenDrive extends Screen {
       );
       const measured = hasData(temperatures);
       if (measured) charts.push(temperatures);
+      const hasAltitude = drive.series.some((sample) => typeof sample.elevation_m === "number" && Number.isFinite(sample.elevation_m));
       const sample = drive.series[this.cursor];
       const cursorPoint = sample ? positionAt(drive.route, sample.recorded_at) : null;
       return html`<div class="stack">
@@ -165,7 +209,7 @@ export class ScreenDrive extends Screen {
           ? html`<p class="notice">${drive.tag ? html`<strong>Étiquette :</strong> ${drive.tag}<br />` : nothing}${drive.note ? html`<strong>Note :</strong> ${drive.note}` : nothing}</p>`
           : nothing}
         <section class="card" aria-labelledby="figures"><h2 id="figures">Chiffres</h2><ts-summary-strip .facts=${facts}></ts-summary-strip></section>
-        ${drive.series.length > 1 ? this.cursorControl(drive, timeZone, measured) : nothing}
+        ${drive.series.length > 1 ? this.cursorControl(drive, timeZone, measured, hasAltitude) : nothing}
         <ts-route-map .route=${route} .cursor=${cursorPoint} label="Carte du trajet"></ts-route-map>
         ${charts.length > 0
           ? html`<section aria-labelledby="curves"><h2 id="curves">Courbes</h2>
@@ -180,9 +224,9 @@ export class ScreenDrive extends Screen {
   }
 
   /** Shared cursor: a native range input; the value is also printed next to it. */
-  private cursorControl(drive: DriveDetail, timeZone: string, temperatures: boolean) {
+  private cursorControl(drive: DriveDetail, timeZone: string, temperatures: boolean, altitude: boolean) {
     const sample = drive.series[this.cursor];
-    const valueText = cursorText(sample, timeZone, temperatures);
+    const valueText = cursorText(sample, timeZone, temperatures, altitude);
     return html`<section class="card" aria-labelledby="cursor-title">
       <h2 id="cursor-title">Curseur carte et courbes</h2>
       <div class="field">

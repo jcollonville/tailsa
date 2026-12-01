@@ -161,7 +161,7 @@ describe("shared map and curves cursor", () => {
     const range = root.querySelector<HTMLInputElement>("input#cursor");
     expect(range?.type).toBe("range");
     expect(root.querySelector("label[for=cursor]")?.textContent).toBe("Position dans le trajet");
-    expect(range?.getAttribute("aria-valuetext")).toMatch(/^\d{1,2} h \d{2}, 80 km\/h, 70 %$/);
+    expect(range?.getAttribute("aria-valuetext")).toMatch(/^\d{1,2} h \d{2}, 80 km\/h, 70 %, altitude 100 m$/);
     expect(root.querySelector("output.cursor-value")?.textContent).toBe(range?.getAttribute("aria-valuetext"));
   });
 
@@ -290,14 +290,14 @@ describe("deletions name what they delete", () => {
     const { el, root } = await mount("screen-drive", { api, vehicle: 1, drive: 41 });
     [...root.querySelectorAll("button")].find((b) => b.textContent.trim() === "Mettre à la corbeille")?.click();
     await settleEl(el);
-    expect(root.querySelector("#confirm-message")?.textContent).toMatch(/le trajet du .* à .*23,4/);
+    expect(root.querySelector("#confirm-message")?.textContent).toMatch(/le trajet d['u].* à .*23,4/);
     root.querySelector<HTMLFormElement>("dialog#confirm form")?.requestSubmit();
     await settleEl(el);
     expect(root.querySelector("h1")?.textContent).toBe("Trajet dans la corbeille");
     [...root.querySelectorAll("button")].find((b) => b.textContent.startsWith("Restaurer"))?.click();
     await settleEl(el);
     expect(calls).toEqual(["trash", "restore"]);
-    expect(root.querySelector("h1")?.textContent).toContain("Trajet du");
+    expect(root.querySelector("h1")?.textContent).toMatch(/Trajet (d'hier|d'aujourd'hui|du )/);
   });
 
   it("only offers the purge to an admin with sudo, behind the typed drive number", async () => {

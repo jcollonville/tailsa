@@ -13,14 +13,21 @@ export interface ChartSeries {
 }
 
 export interface ChartData {
-  kind: "line" | "bar";
+  kind: "line" | "area" | "bar";
   title: string;
+  /** Extra sentence for the screen-reader summary (for example the altitude origin). */
+  note?: string;
   /** Numeric x positions (index or epoch ms), one per value. */
   x: number[];
   /** Human label for each x position, used by the summary and the table. */
   xLabels: string[];
   xTitle: string;
   series: ChartSeries[];
+}
+
+/** Line or area charts share a time axis, hatching and the cursor. */
+export function isTimed(data: ChartData): boolean {
+  return data.kind === "line" || data.kind === "area";
 }
 
 function finite(value: number | null | undefined): value is number {
@@ -76,7 +83,7 @@ const capital = (words: string) => words.charAt(0).toLocaleUpperCase("fr") + wor
 /** Per point: null where every series that names its missing values has none (nothing measured at all). */
 function unmeasured(data: ChartData): (number | null)[] | null {
   const aware = data.series.filter((series) => series.missing !== undefined);
-  if (data.kind !== "line" || aware.length === 0) return null;
+  if (!isTimed(data) || aware.length === 0) return null;
   return data.x.map((_x, index) => (aware.every((series) => !finite(series.values[index])) ? null : 0));
 }
 
@@ -101,7 +108,7 @@ function jointSentence(data: ChartData): string {
 
 /** One sentence per series for screen readers: range, mean and latest value, and what is not measured. */
 export function summarize(data: ChartData): string {
-  return data.series
+  const body = data.series
     .map((series) => {
       const points = series.values
         .map((value, index) => ({ value, label: data.xLabels[index] ?? "" }))
@@ -131,6 +138,7 @@ export function summarize(data: ChartData): string {
       );
     })
     .join(" ") + jointSentence(data);
+  return data.note ? `${data.note}. ${body}` : body;
 }
 
 const round = (value: number) => Number(value.toPrecision(12));
@@ -173,6 +181,38 @@ export function linePath(
     pen = true;
   });
   return path;
+}
+
+/** Closed area down to `yBase` (the lower axis, not zero). Missing values start a new polygon. */
+export function areaPath(
+  x: number[],
+  values: (number | null | undefined)[],
+  sx: (x: number) => number,
+  sy: (y: number) => number,
+  yBase: number,
+): string {
+  const parts: string[] = [];
+  let segment: { x: number; y: number }[] = [];
+  const flush = () => {
+    const first = segment[0];
+    const last = segment.at(-1);
+    if (first === undefined || last === undefined) return;
+    let path = `M${round(first.x)} ${round(yBase)}`;
+    for (const point of segment) path += `L${round(point.x)} ${round(point.y)}`;
+    path += `L${round(last.x)} ${round(yBase)}Z`;
+    parts.push(path);
+    segment = [];
+  };
+  values.forEach((value, index) => {
+    const at = x[index];
+    if (!finite(value) || at === undefined) {
+      flush();
+      return;
+    }
+    segment.push({ x: sx(at), y: sy(value) });
+  });
+  flush();
+  return parts.join("");
 }
 
 export function tickLabel(value: number, step: number): string {

@@ -30,6 +30,8 @@ export const drive: Drive = {
   vehicle_id: 1,
   start_at: "2026-11-30T08:00:00Z",
   end_at: "2026-11-30T08:30:00Z",
+  elevation_gain_m: 20,
+  elevation_loss_m: 10,
   start_address: "1 Rue de l'Exemple, 00000 Villetest",
   end_address: "2 Avenue Fictive, 00000 Villetest",
   start_geofence: "Maison",
@@ -48,6 +50,7 @@ export const drive: Drive = {
 export const driveDetail: DriveDetail = {
   ...drive,
   temperatures: { outside_min_c: 3.5, outside_max_c: 5, inside_min_c: 18, inside_max_c: 21 },
+  elevation: { min_m: 100, max_m: 120, origin: "estimated" },
   route: [
     { latitude: 10, longitude: 20, recorded_at: "2026-11-30T08:00:00Z" },
     { latitude: 10.01, longitude: 20.01, recorded_at: "2026-11-30T08:30:00Z" },

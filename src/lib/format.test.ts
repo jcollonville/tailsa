@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NNBSP, ago, dayLabel, duration, fmt, number, place } from "./format.js";
+import { NNBSP, ago, dayLabel, duration, fmt, number, ofTheDay, place } from "./format.js";
 
 // Ported from tesla-rs ui/test/format.test.js: the same output as the console.
 describe("format (French, as the console)", () => {
@@ -27,6 +27,9 @@ describe("format (French, as the console)", () => {
     expect(dayLabel("2026-11-17T12:00:00Z", "UTC", today)).toBe("Hier");
     expect(dayLabel("2026-11-16T12:00:00Z", "UTC", today)).toBe("Lundi 16 novembre");
     expect(dayLabel("2025-02-01T12:00:00Z", "UTC", today)).toBe("Samedi 1 février 2025");
+    expect(ofTheDay(today, "UTC", today)).toBe("d'aujourd'hui");
+    expect(ofTheDay("2026-11-17T12:00:00Z", "UTC", today)).toBe("d'hier");
+    expect(ofTheDay("2026-11-16T12:00:00Z", "UTC", today)).toBe("du lundi 16 novembre");
   });
 
   it("says how long ago", () => {

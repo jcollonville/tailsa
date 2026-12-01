@@ -25,6 +25,14 @@ describe("drive cursor", () => {
     expect(cursorText(sample, "Europe/Paris", false)).toBe("14 h 32, 87 km/h, 62 %");
   });
 
+  it("adds the altitude when the drive has some", () => {
+    expect(cursorText({ recorded_at: at(32), speed_kmh: 87.4, battery_level: 62.2, elevation_m: 112 }, "Europe/Paris", false, true)).toBe(
+      "14 h 32, 87 km/h, 62 %, altitude 112 m",
+    );
+    expect(cursorText({ recorded_at: at(32), elevation_m: null }, "Europe/Paris", false, true)).toBe("14 h 32, altitude non mesurée");
+    expect(cursorText({ recorded_at: at(32), elevation_m: 112 }, "Europe/Paris", false, false)).toBe("14 h 32");
+  });
+
   it("moves one minute with PageUp/PageDown and stops at the ends", () => {
     expect(minuteStep(samples, 0, 1)).toBe(3);
     expect(minuteStep(samples, 3, 1)).toBe(6);

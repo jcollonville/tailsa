@@ -6,7 +6,7 @@ import { decimal, field, focusFirstError, formStyles, text, type FieldErrors } f
 import "../components/ts-chart.js";
 import "../components/ts-route-map.js";
 import "../components/ts-summary-strip.js";
-import { clock, dayLabel, duration, fmt, number, place, unit } from "../lib/format.js";
+import { clock, duration, fmt, number, ofTheDay, place, unit } from "../lib/format.js";
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 import { hasData, timeChart } from "./series.js";
 
@@ -66,7 +66,7 @@ export class ScreenCharge extends Screen {
   }
 
   private heading(charge: ChargeDetail, timeZone: string): string {
-    return `Charge du ${dayLabel(charge.start_at, timeZone).toLocaleLowerCase("fr")} à ${clock(charge.start_at, timeZone)}`;
+    return `Charge ${ofTheDay(charge.start_at, timeZone)} à ${clock(charge.start_at, timeZone)}`;
   }
 
   override render() {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NNBSP } from "../lib/format.js";
-import { cellText, jointGaps, linePath, missingRanges, niceTicks, summarize, type ChartData } from "./chart-model.js";
+import { areaPath, cellText, jointGaps, linePath, missingRanges, niceTicks, summarize, type ChartData } from "./chart-model.js";
 
 const data: ChartData = {
   kind: "bar",
@@ -100,5 +100,28 @@ describe("linePath", () => {
   it("breaks the line on missing values", () => {
     const path = linePath([0, 1, 2, 3], [1, null, 3, 4], (x) => x * 10, (y) => 100 - y * 10);
     expect(path).toBe("M0 90M20 70L30 60");
+  });
+});
+
+describe("areaPath", () => {
+  it("closes each measured run down to the lower axis, not to zero", () => {
+    const path = areaPath([0, 1, 2, 3], [1, null, 3, 4], (x) => x * 10, (y) => 100 - y * 10, 80);
+    expect(path).toBe("M0 80L0 90L0 80ZM20 80L20 70L30 60L30 80Z");
+  });
+});
+
+describe("summarize note", () => {
+  it("reads the altitude origin in the summary", () => {
+    const chart: ChartData = {
+      kind: "area",
+      title: "Altitude (estimée d'après le relief)",
+      note: "estimée d'après le relief",
+      x: [0, 1],
+      xLabels: ["09:00", "09:15"],
+      xTitle: "Heure",
+      series: [{ label: "Altitude", unit: "m", decimals: 0, missing: "non mesurée", values: [100, 120] }],
+    };
+    expect(summarize(chart).startsWith("estimée d'après le relief.")).toBe(true);
+    expect(jointGaps(chart)).toEqual([]);
   });
 });

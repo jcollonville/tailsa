@@ -151,4 +151,15 @@ describe("rows and cards", () => {
     expect(root.querySelector("dt")?.textContent).toBe("Distance");
     expect(root.querySelector("dd")?.textContent).toBe("10 km");
   });
+
+  it("keeps a compact visible value and a spoken form for screen readers", async () => {
+    const { root } = await mount("ts-summary-strip", {
+      facts: [{ label: "Dénivelé", value: "+20 m / −10 m", spoken: "montée 20 m, descente 10 m" }],
+    });
+    const visible = root.querySelector("[aria-hidden=true]");
+    const spoken = root.querySelector(".visually-hidden");
+    expect(visible?.textContent).toBe("+20 m / −10 m");
+    expect(spoken?.textContent).toBe("montée 20 m, descente 10 m");
+    expect(root.querySelector("dd")?.textContent).toContain("montée 20 m, descente 10 m");
+  });
 });

@@ -21,6 +21,8 @@ export const themes = {
     "chart-2": "#9a5f00",
     "chart-3": "#6a4fd6",
     "chart-4": "#14713b",
+    /** Pill behind the active icon of the mobile bottom bar: an accent tint on surface. */
+    "nav-active": "#e2e7f7",
   },
   dark: {
     bg: "#111318",
@@ -40,6 +42,7 @@ export const themes = {
     "chart-2": "#f2b441",
     "chart-3": "#b4a2ff",
     "chart-4": "#5cd98a",
+    "nav-active": "#323b52",
   },
 } as const;
 
@@ -71,7 +74,10 @@ export const UI_PAIRS: readonly (readonly [TokenName, TokenName])[] = [
   ["control-border", "bg"],
   ["focus", "surface"],
   ["focus", "bg"],
-  ["accent", "surface"],
+  ["accent", "surface"], // also the border of the active pill in the mobile bottom bar
+  // Mobile bottom bar (surface background): inactive icons, and the active one on its pill.
+  ["muted", "surface"],
+  ["accent", "nav-active"],
 ];
 
 function block(theme: Record<string, string>): string {

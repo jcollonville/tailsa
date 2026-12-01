@@ -16,6 +16,19 @@ describe("colour tokens", () => {
     }
   }
 
+  it("checks the bottom bar: inactive icons and the active one on its pill reach 3:1", () => {
+    expect(UI_PAIRS).toContainEqual(["muted", "surface"]);
+    expect(UI_PAIRS).toContainEqual(["accent", "nav-active"]);
+  });
+
+  it("checks the 1.5 px accent border of the active pill against the bar (3:1)", () => {
+    expect(UI_PAIRS).toContainEqual(["accent", "surface"]);
+    for (const theme of Object.values(themes)) {
+      expect(contrastRatio(theme.accent, theme.surface)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(theme.accent, theme["nav-active"])).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it("defines each token once per theme in the generated CSS", () => {
     const css = tokensCss();
     expect(css.match(/--ts-text:/g)).toHaveLength(2);

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AuthRequiredError } from "../api/client.js";
 import { a11yProblems, fakeApi, info, me, settle, vehicles } from "../test/fixtures.js";
 import "./tailsa-app.js";
-import type { TailsaApp } from "./tailsa-app.js";
+import { TailsaApp, isTextEntry } from "./tailsa-app.js";
 
 async function mount(): Promise<TailsaApp> {
   const el = document.createElement("tailsa-app");
@@ -153,5 +153,143 @@ describe("<tailsa-app> with an API", () => {
   it("shows a not-found page for unknown addresses", async () => {
     const el = await start("/app/nowhere");
     expect(el.shadowRoot?.querySelector("main h1")?.textContent).toBe("Page introuvable");
+  });
+});
+
+describe("<tailsa-app> on a phone", () => {
+  async function start(path: string, api = fakeApi()): Promise<TailsaApp> {
+    history.replaceState(null, "", path);
+    const el = document.createElement("tailsa-app");
+    el.liveFeed = () => ({ start: () => undefined, stop: () => undefined });
+    el.api = api;
+    document.body.append(el);
+    await settle(el);
+    return el;
+  }
+
+  const css = () => [TailsaApp.styles].flat(3).map((sheet) => ("cssText" in sheet ? sheet.cssText : "")).join("\n");
+  const mobile = () => css().split("@media (max-width: 639.98px)")[1] ?? "";
+
+  it("puts the four sections of the car and a Menu button in a bottom bar", async () => {
+    const el = await start("/app/v/2/drives");
+    const root = el.shadowRoot;
+    const nav = root?.querySelector("nav.tabbar");
+    expect(nav?.getAttribute("aria-label")).toBe("Sections");
+    const tabs = root?.querySelector("ts-tabs")?.items ?? [];
+    const links = [...(nav?.querySelectorAll("a") ?? [])];
+    expect(links.map((a) => [a.getAttribute("aria-label"), a.getAttribute("href")])).toEqual(tabs.map((item) => [item.label, item.href]));
+    expect(links.map((a) => a.getAttribute("aria-label"))).toEqual(["Vue d'ensemble", "Trajets", "Charges", "Statistiques"]);
+    expect(links.map((a) => a.getAttribute("aria-current"))).toEqual([null, "page", null, null]);
+    for (const svg of nav?.querySelectorAll("svg") ?? []) expect(svg.getAttribute("aria-hidden")).toBe("true");
+    expect(nav?.querySelectorAll("svg")).toHaveLength(5);
+    const menu = nav?.querySelector<HTMLButtonElement>("button.menu-button");
+    expect(menu?.getAttribute("aria-label")).toBe("Menu");
+    expect(menu?.getAttribute("aria-expanded")).toBe("false");
+    expect(menu?.getAttribute("aria-controls")).toBe("mobile-menu");
+    expect(a11yProblems(root as ShadowRoot)).toEqual([]);
+  });
+
+  it("keeps only Menu on the fleet page", async () => {
+    const el = await start("/app/");
+    const nav = el.shadowRoot?.querySelector("nav.tabbar");
+    expect(nav?.querySelectorAll("a")).toHaveLength(0);
+    expect(nav?.querySelector("button.menu-button")).not.toBeNull();
+  });
+
+  it("opens a modal panel with everything the header held, then gives focus back to Menu", async () => {
+    const el = await start("/app/v/2/drives", fakeApi({ me: () => Promise.resolve({ ...me, admin: true }) }));
+    const root = el.shadowRoot;
+    const menu = root?.querySelector<HTMLButtonElement>("button.menu-button");
+    menu?.click();
+    await settle(el);
+    const dialog = root?.querySelector<HTMLDialogElement>("dialog#mobile-menu");
+    expect(dialog?.open).toBe(true);
+    expect(menu?.getAttribute("aria-expanded")).toBe("true");
+    const links = [...(dialog?.querySelectorAll("a") ?? [])].map((a) => [a.textContent.trim(), a.getAttribute("href")]);
+    expect(links).toEqual([
+      ["Flotte", "/app/"],
+      ["Connexion Tesla", "/app/v/2/connection"],
+      ["Réglages", "/app/settings"],
+      ["Système", "/app/system"],
+      ["Sécurité (console)", "/security"],
+      ["Debug (console)", "/debug"],
+      ["Console classique", "/v/2"],
+    ]);
+    expect(dialog?.querySelector<HTMLSelectElement>("select")?.value).toBe("2");
+    expect(dialog?.querySelector<HTMLInputElement>("form[action='/logout'] input[name=csrf]")?.value).toBe("csrf-test");
+    expect(dialog?.getAttribute("aria-label")).toBe("Menu");
+    expect(a11yProblems(root as ShadowRoot)).toEqual([]);
+    dialog?.close();
+    await settle(el);
+    expect(menu?.getAttribute("aria-expanded")).toBe("false");
+    expect(root?.activeElement).toBe(menu);
+  });
+
+  it("closes the panel with a tap outside it", async () => {
+    const el = await start("/app/v/1");
+    const root = el.shadowRoot;
+    root?.querySelector<HTMLButtonElement>("button.menu-button")?.click();
+    await settle(el);
+    const dialog = root?.querySelector<HTMLDialogElement>("dialog#mobile-menu");
+    dialog?.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    await settle(el);
+    expect(dialog?.open).toBe(false);
+  });
+
+  it("closes the panel when one of its links is followed", async () => {
+    const el = await start("/app/v/1");
+    const root = el.shadowRoot;
+    root?.querySelector<HTMLButtonElement>("button.menu-button")?.click();
+    await settle(el);
+    [...(root?.querySelectorAll<HTMLAnchorElement>("dialog#mobile-menu a") ?? [])].find((a) => a.textContent.trim() === "Réglages")?.click();
+    await settle(el);
+    expect(location.pathname).toBe("/app/settings");
+    expect(root?.querySelector<HTMLDialogElement>("dialog#mobile-menu")?.open).toBe(false);
+  });
+
+  it("hides the bar while the keyboard is up for a text field", async () => {
+    const el = await start("/app/v/1");
+    const input = document.createElement("input");
+    el.shadowRoot?.querySelector("main")?.append(input);
+    input.dispatchEvent(new FocusEvent("focusin", { bubbles: true, composed: true }));
+    await el.updateComplete;
+    expect(el.hasAttribute("typing")).toBe(true);
+    input.dispatchEvent(new FocusEvent("focusout", { bubbles: true, composed: true }));
+    await el.updateComplete;
+    expect(el.hasAttribute("typing")).toBe(false);
+    expect(mobile()).toMatch(/:host\(\[typing\]\) \.tabbar\s*\{\s*display: none;/);
+  });
+
+  it("tells text fields, which bring up the keyboard, from other controls", () => {
+    const make = (html: string) => {
+      const box = document.createElement("div");
+      box.innerHTML = html;
+      return box.firstElementChild;
+    };
+    expect(isTextEntry(make("<input>"))).toBe(true);
+    expect(isTextEntry(make('<input type="number">'))).toBe(true);
+    expect(isTextEntry(make("<textarea></textarea>"))).toBe(true);
+    expect(isTextEntry(make('<input type="checkbox">'))).toBe(false);
+    expect(isTextEntry(make('<input type="date">'))).toBe(false);
+    expect(isTextEntry(make("<select></select>"))).toBe(false);
+    expect(isTextEntry(make("<button></button>"))).toBe(false);
+    expect(isTextEntry(null)).toBe(false);
+  });
+
+  it("swaps the header for the bar below 640 px only, above the gesture area, without hiding content", () => {
+    const all = css();
+    expect(all).toMatch(/\.tabbar\s*\{\s*display: none;/);
+    const small = mobile();
+    expect(small).toMatch(/header\s*\{\s*display: none;/);
+    expect(small).toContain("env(safe-area-inset-bottom)");
+    expect(small).toMatch(/main\s*\{[^}]*padding-bottom: calc\(var\(--tabbar-height\) \+ env\(safe-area-inset-bottom\)/);
+    expect(small).toContain("min-height: 48px");
+    expect(small).toContain("min-width: 48px");
+    // The active pill is outlined, so the active item is not shown by colour alone.
+    expect(small).toMatch(/\[aria-current="page"\] \.pill,[^{]*\{[^}]*border: 1\.5px solid var\(--ts-accent\);/);
+    expect(small).toMatch(/\.pill\s*\{[^}]*border: 1\.5px solid transparent;/);
+    // No motion on tab change (the shared sheet only cuts motion under prefers-reduced-motion).
+    const own = [TailsaApp.styles].flat(3).at(-1);
+    expect(own && "cssText" in own ? own.cssText : "").not.toMatch(/transition|animation/);
   });
 });

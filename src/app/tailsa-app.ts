@@ -1,6 +1,8 @@
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, unsafeCSS, type TemplateResult } from "lit";
 import type { Api } from "../api/client.js";
+import { icon, type IconName } from "../components/icons.js";
 import "../components/ts-tabs.js";
+import type { NavItem } from "../components/ts-tabs.js";
 import "../screens/screen-charge-new.js";
 import "../screens/screen-charge.js";
 import "../screens/screen-connection.js";
@@ -24,6 +26,23 @@ const CONSOLE_LINKS: { label: string; path: string; admin: boolean }[] = [
   { label: "Sécurité", path: "/security", admin: false },
   { label: "Debug", path: "/debug", admin: true },
 ];
+
+/** Below this width the header gives way to the bottom bar (UX/UI spec). */
+const PHONE = "639.98px";
+
+/** Input types that bring up the on-screen keyboard (the bottom bar hides meanwhile). */
+const KEYBOARD_INPUTS = new Set(["", "text", "search", "email", "url", "tel", "password", "number"]);
+
+/** True for a field typed into with the on-screen keyboard. */
+export function isTextEntry(el: Element | null | undefined): boolean {
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLInputElement) return KEYBOARD_INPUTS.has((el.getAttribute("type") ?? "").toLowerCase());
+  return el instanceof HTMLElement && el.isContentEditable;
+}
+
+interface Section extends NavItem {
+  icon: IconName;
+}
 
 export interface Feed {
   start(): void;
@@ -142,6 +161,136 @@ export class TailsaApp extends LitElement {
       main:focus {
         outline: none;
       }
+      .tabbar {
+        display: none;
+      }
+      dialog.sheet {
+        position: fixed;
+        inset: auto 0 0;
+        width: 100%;
+        max-width: 560px;
+        max-height: 85vh;
+        margin: auto auto 0;
+        padding: 0;
+        border: 0;
+        border-radius: 16px 16px 0 0;
+        overflow-y: auto;
+        background: var(--ts-surface);
+        color: var(--ts-text);
+      }
+      dialog.sheet::backdrop {
+        background: rgb(0 0 0 / 45%);
+      }
+      .sheet-body {
+        padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+      }
+      .sheet-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .sheet-head h2 {
+        margin: 0;
+        font-size: 1.125rem;
+      }
+      .sheet .car {
+        margin: 8px 0;
+      }
+      .sheet ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .sheet li a,
+      .sheet li button {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        min-height: 48px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 8px;
+        background: none;
+        justify-content: flex-start;
+      }
+      .sheet form {
+        margin: 0;
+      }
+      @media (max-width: ${unsafeCSS(PHONE)}) {
+        :host {
+          --tabbar-height: 64px;
+        }
+        header {
+          display: none;
+        }
+        main {
+          padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + 16px);
+        }
+        .tabbar {
+          display: block;
+          position: fixed;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          z-index: 20;
+          padding-bottom: env(safe-area-inset-bottom);
+          background: var(--ts-surface);
+          border-top: 1px solid color-mix(in srgb, var(--ts-text) 10%, transparent);
+        }
+        :host([typing]) .tabbar {
+          display: none;
+        }
+        :host([typing]) main {
+          padding-bottom: 16px;
+        }
+        .tabbar ul {
+          display: flex;
+          align-items: center;
+          justify-content: flex-end;
+          height: var(--tabbar-height);
+          margin: 0;
+          padding: 0 4px;
+          list-style: none;
+        }
+        .tabbar li {
+          flex: 1;
+          display: flex;
+          justify-content: center;
+        }
+        .tabbar a,
+        .tabbar button {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          min-height: 48px;
+          min-width: 48px;
+          width: 100%;
+          padding: 0;
+          border: 0;
+          border-radius: 12px;
+          background: none;
+          color: var(--ts-muted);
+        }
+        .pill {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          box-sizing: border-box;
+          width: 64px;
+          height: 32px;
+          border: 1.5px solid transparent;
+          border-radius: 16px;
+        }
+        .tabbar a[aria-current="page"],
+        .tabbar button[aria-expanded="true"] {
+          color: var(--ts-accent);
+        }
+        .tabbar a[aria-current="page"] .pill,
+        .tabbar button[aria-expanded="true"] .pill {
+          background: var(--ts-nav-active);
+          border: 1.5px solid var(--ts-accent);
+        }
+      }
       .center {
         max-width: 560px;
         margin: 48px auto;
@@ -156,6 +305,8 @@ export class TailsaApp extends LitElement {
     announce: { state: true },
     flash: { state: true },
     liveFeed: { attribute: false },
+    menuOpen: { state: true },
+    typing: { type: Boolean, reflect: true },
   };
 
   declare api: Api | null;
@@ -167,6 +318,11 @@ export class TailsaApp extends LitElement {
   /** Live updates (WebSocket, polling fallback). Tests replace it. */
   declare liveFeed: ((onChange: (vehicle: number | null) => void) => Feed) | null;
 
+  /** The mobile menu panel is open. */
+  declare menuOpen: boolean;
+  /** A text field has focus: on a phone the keyboard is up, so the bottom bar hides. */
+  declare typing: boolean;
+
   private feed: Feed | null = null;
 
   constructor() {
@@ -177,6 +333,8 @@ export class TailsaApp extends LitElement {
     this.announce = "";
     this.flash = "";
     this.liveFeed = (onChange) => new LiveFeed({ onChange });
+    this.menuOpen = false;
+    this.typing = false;
   }
 
   override connectedCallback() {
@@ -186,6 +344,8 @@ export class TailsaApp extends LitElement {
     this.addEventListener("ts-navigate", this.onNavigate);
     this.addEventListener("ts-title", this.onTitle);
     this.addEventListener("ts-auth-required", this.onAuthRequired);
+    this.addEventListener("focusin", this.onFocusIn);
+    this.addEventListener("focusout", this.onFocusOut);
   }
 
   override disconnectedCallback() {
@@ -195,6 +355,8 @@ export class TailsaApp extends LitElement {
     this.removeEventListener("ts-navigate", this.onNavigate);
     this.removeEventListener("ts-title", this.onTitle);
     this.removeEventListener("ts-auth-required", this.onAuthRequired);
+    this.removeEventListener("focusin", this.onFocusIn);
+    this.removeEventListener("focusout", this.onFocusOut);
     document.removeEventListener("visibilitychange", this.onVisible);
     this.feed?.stop();
     this.feed = null;
@@ -247,6 +409,7 @@ export class TailsaApp extends LitElement {
   }
 
   go(target: string, replace = false, flash = "") {
+    this.closeMenu();
     this.flash = flash;
     if (replace) history.replaceState(null, "", target);
     else history.pushState(null, "", target);
@@ -298,6 +461,14 @@ export class TailsaApp extends LitElement {
     this.announce = event.detail;
   };
 
+  private readonly onFocusIn = (event: FocusEvent) => {
+    this.typing = isTextEntry(event.composedPath()[0] as Element | undefined);
+  };
+
+  private readonly onFocusOut = () => {
+    this.typing = false;
+  };
+
   private readonly onAuthRequired = () => {
     this.state = { kind: "login" };
   };
@@ -309,6 +480,7 @@ export class TailsaApp extends LitElement {
       <main id="contenu" tabindex="-1">
         ${this.flash === "" ? nothing : html`<p class="flash notice" role="status">${this.flash}</p>`}${this.body()}
       </main>
+      ${this.tabbar()}
       <p class="visually-hidden" role="status" aria-live="polite">${this.announce}</p>
     `;
   }
@@ -317,53 +489,65 @@ export class TailsaApp extends LitElement {
     return "vehicle" in route ? route.vehicle : null;
   }
 
+  /** The sections of the shown car: tabs in the header, icons in the bottom bar. */
+  private sections(vehicle: number | null): Section[] {
+    if (vehicle === null) return [];
+    const name = this.route.name;
+    return [
+      { label: "Vue d'ensemble", icon: "gauge", href: href({ name: "overview", vehicle }), current: name === "overview" },
+      {
+        label: "Trajets",
+        icon: "route",
+        href: href(listRoute("drives", vehicle)),
+        current: name === "drives" || name === "drive" || name === "suspects",
+      },
+      {
+        label: "Charges",
+        icon: "plug-zap",
+        href: href(listRoute("charges", vehicle)),
+        current: name === "charges" || name === "charge" || name === "charge-new",
+      },
+      {
+        label: "Statistiques",
+        icon: "chart-column",
+        href: href({ name: "stats", vehicle, period: "month", count: 12 }),
+        current: name === "stats",
+      },
+    ];
+  }
+
+  /** Account and admin links: the menu at the user's name, or the mobile menu panel. */
+  private menuItems(state: Extract<BootState, { kind: "ready" }>, vehicle: number | null): TemplateResult {
+    return html`${state.vehicles.length > 1 ? html`<li><a href="/app/">Flotte</a></li>` : nothing}
+      <li><a href=${href({ name: "connection", vehicle })}>Connexion Tesla</a></li>
+      <li><a href=${href({ name: "settings" })}>Réglages</a></li>
+      <li><a href=${href({ name: "system" })}>Système</a></li>
+      ${CONSOLE_LINKS.filter((link) => state.me.admin || !link.admin).map(
+        (link) => html`<li><a href=${link.path}>${link.label} (console)</a></li>`,
+      )}
+      <li><a href=${vehicle === null ? "/" : `/v/${String(vehicle)}`}>Console classique</a></li>
+      <li>
+        <form method="post" action="/logout">
+          <input type="hidden" name="csrf" .value=${state.me.csrf} />
+          <button type="submit">Se déconnecter</button>
+        </form>
+      </li>`;
+  }
+
   private header(): TemplateResult {
     const state = this.state;
     const brand = html`<a class="brand" href="/app/">Tailsa</a>`;
     if (state.kind !== "ready") return html`<div class="bar">${brand}</div>`;
     const vehicle = this.vehicleOf(this.route);
-    const sections =
-      vehicle === null
-        ? []
-        : [
-            { label: "Vue d'ensemble", href: href({ name: "overview", vehicle }), current: this.route.name === "overview" },
-            {
-              label: "Trajets",
-              href: href(listRoute("drives", vehicle)),
-              current: this.route.name === "drives" || this.route.name === "drive" || this.route.name === "suspects",
-            },
-            {
-              label: "Charges",
-              href: href(listRoute("charges", vehicle)),
-              current: this.route.name === "charges" || this.route.name === "charge" || this.route.name === "charge-new",
-            },
-            {
-              label: "Statistiques",
-              href: href({ name: "stats", vehicle, period: "month", count: 12 }),
-              current: this.route.name === "stats",
-            },
-          ];
+    const sections = this.sections(vehicle);
     return html`<div class="bar">
         ${brand}
-        ${state.vehicles.length > 1 ? this.carPicker(state, vehicle) : nothing}
+        ${state.vehicles.length > 1 ? this.carPicker(state, vehicle, "car") : nothing}
         <span class="spacer"></span>
         <details class="menu">
           <summary>${state.me.username}</summary>
           <ul>
-            ${state.vehicles.length > 1 ? html`<li><a href="/app/">Flotte</a></li>` : nothing}
-            <li><a href=${href({ name: "connection", vehicle })}>Connexion Tesla</a></li>
-            <li><a href=${href({ name: "settings" })}>Réglages</a></li>
-            <li><a href=${href({ name: "system" })}>Système</a></li>
-            ${CONSOLE_LINKS.filter((link) => state.me.admin || !link.admin).map(
-              (link) => html`<li><a href=${link.path}>${link.label} (console)</a></li>`,
-            )}
-            <li><a href=${vehicle === null ? "/" : `/v/${String(vehicle)}`}>Console classique</a></li>
-            <li>
-              <form method="post" action="/logout">
-                <input type="hidden" name="csrf" .value=${state.me.csrf} />
-                <button type="submit">Se déconnecter</button>
-              </form>
-            </li>
+            ${this.menuItems(state, vehicle)}
           </ul>
         </details>
       </div>
@@ -372,10 +556,83 @@ export class TailsaApp extends LitElement {
         : nothing}`;
   }
 
-  private carPicker(state: Extract<BootState, { kind: "ready" }>, vehicle: number | null) {
+  /* eslint-disable lit-a11y/click-events-have-key-events -- the dialog click is a tap on its
+     backdrop; the keyboard closes it with Escape (native to <dialog>) or the Fermer button. */
+  /** Phones: the sections as icons and a Menu button with the header's other content. */
+  private tabbar(): TemplateResult | typeof nothing {
+    const state = this.state;
+    if (state.kind !== "ready") return nothing;
+    const vehicle = this.vehicleOf(this.route);
+    return html`<nav class="tabbar" aria-label="Sections">
+        <ul>
+          ${this.sections(vehicle).map(
+            (item) => html`<li>
+              <a href=${item.href} aria-label=${item.label} aria-current=${item.current ? "page" : nothing}
+                ><span class="pill">${icon(item.icon, item.current)}</span></a
+              >
+            </li>`,
+          )}
+          <li>
+            <button
+              type="button"
+              class="menu-button"
+              aria-label="Menu"
+              aria-expanded=${this.menuOpen ? "true" : "false"}
+              aria-controls="mobile-menu"
+              @click=${this.openMenu}
+            >
+              <span class="pill">${icon("menu", this.menuOpen)}</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+      <dialog id="mobile-menu" class="sheet" aria-label="Menu" @click=${this.onSheetClick} @close=${this.onSheetClose}>
+        <div class="sheet-body">
+          <div class="sheet-head">
+            <h2>Menu</h2>
+            <button type="button" @click=${this.closeMenu}>Fermer</button>
+          </div>
+          ${state.vehicles.length > 1 ? this.carPicker(state, vehicle, "car-menu") : nothing}
+          <ul>
+            ${this.menuItems(state, vehicle)}
+          </ul>
+        </div>
+      </dialog>`;
+  }
+
+  /* eslint-enable lit-a11y/click-events-have-key-events */
+
+  private dialog(): HTMLDialogElement | null {
+    return this.shadowRoot?.querySelector<HTMLDialogElement>("dialog#mobile-menu") ?? null;
+  }
+
+  private readonly openMenu = () => {
+    const dialog = this.dialog();
+    if (dialog === null || dialog.open) return;
+    dialog.showModal();
+    this.menuOpen = true;
+  };
+
+  private readonly closeMenu = () => {
+    const dialog = this.dialog();
+    if (dialog?.open === true) dialog.close();
+  };
+
+  /** A tap on the backdrop lands on the dialog itself, not on its content. */
+  private readonly onSheetClick = (event: MouseEvent) => {
+    if (event.target === event.currentTarget) this.closeMenu();
+  };
+
+  /** Closed by Escape, a tap outside, Fermer or a link: focus goes back to Menu. */
+  private readonly onSheetClose = () => {
+    this.menuOpen = false;
+    this.shadowRoot?.querySelector<HTMLButtonElement>("button.menu-button")?.focus();
+  };
+
+  private carPicker(state: Extract<BootState, { kind: "ready" }>, vehicle: number | null, id: string) {
     return html`<div class="car">
-      <label for="car">Voiture</label>
-      <select id="car" @change=${this.onPickCar}>
+      <label for=${id}>Voiture</label>
+      <select id=${id} @change=${this.onPickCar}>
         ${vehicle === null ? html`<option value="" selected>Toutes (flotte)</option>` : nothing}
         ${state.vehicles.map(
           (car) => html`<option value=${String(car.id)} ?selected=${car.id === vehicle}>${car.name ?? `Voiture ${String(car.id)}`}</option>`,

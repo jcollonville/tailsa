@@ -11,6 +11,9 @@ Tailsa is not affiliated with Tesla, Inc.
 
 MIT OR Apache-2.0.
 
+The navigation icons come from [Lucide](https://lucide.dev), under the ISC License: see
+[LICENSE-LUCIDE](LICENSE-LUCIDE).
+
 ## Development
 
 Requires Node.js 22 or newer.

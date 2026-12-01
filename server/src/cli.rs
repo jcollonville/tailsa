@@ -66,7 +66,11 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Command::RepairDriveStarts { apply } => repair_drive_starts(apply).await?,
         Command::PruneEmptyPositions { apply } => prune_empty_positions(apply).await?,
         Command::FillDriveTemps { apply, batch } => fill_drive_temps(apply, batch).await?,
-        Command::FillDriveElevation { apply, batch } => fill_drive_elevation(apply, batch).await?,
+        Command::FillDriveElevation {
+            apply,
+            batch,
+            only_missing_gain,
+        } => fill_drive_elevation(apply, batch, only_missing_gain).await?,
         Command::FetchDem {
             tiles,
             bbox,
@@ -220,6 +224,8 @@ enum Command {
     /// Prints a dry-run unless `--apply` is set. Existing `elevation_m` values
     /// and existing gain/loss are never replaced. Tiles are never downloaded.
     /// Batches of `--batch`, each write transaction with a 5 s lock timeout.
+    /// `--only-missing-gain` limits both the position fill and the gain/loss
+    /// update to closed, not-deleted drives whose gain and loss are both still empty.
     #[command(name = "fill-drive-elevation")]
     FillDriveElevation {
         /// Write the values. Without this flag the command only prints the counts.
@@ -228,6 +234,9 @@ enum Command {
         /// Rows per transaction (1 to 5000).
         #[arg(long, default_value_t = 200)]
         batch: i64,
+        /// Only fill points (and then gain/loss) on drives that still have no dénivelé.
+        #[arg(long)]
+        only_missing_gain: bool,
     },
     /// Download SRTM-style HGT tiles into `TESLA_DEM_DIR` (default `data/dem`).
     ///
@@ -399,14 +408,19 @@ fn default_filter() -> EnvFilter {
     EnvFilter::new("info,sqlx=warn,hyper=warn,h2=warn,rumqttc=warn,reqwest=warn")
 }
 
-async fn fill_drive_elevation(apply: bool, batch: i64) -> Result<(), AppError> {
+async fn fill_drive_elevation(
+    apply: bool,
+    batch: i64,
+    only_missing_gain: bool,
+) -> Result<(), AppError> {
     let url = Config::database_url()?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&url)
         .await?;
     let dem = crate::dem::Dem::new(Config::dem_dir());
-    let report = crate::elevation::fill_elevations(&pool, &dem, apply, batch).await?;
+    let report =
+        crate::elevation::fill_elevations(&pool, &dem, apply, batch, only_missing_gain).await?;
     print!("{}", crate::elevation::format_elevation_fill(&report));
     pool.close().await;
     Ok(())
@@ -707,24 +721,37 @@ mod tests {
     #[test]
     fn fill_drive_elevation_defaults_to_a_dry_run_in_batches_of_200() {
         let cli = Cli::try_parse_from(["tesla-logger", "fill-drive-elevation"]).unwrap();
-        let Some(Command::FillDriveElevation { apply, batch }) = cli.command else {
+        let Some(Command::FillDriveElevation {
+            apply,
+            batch,
+            only_missing_gain,
+        }) = cli.command
+        else {
             panic!("fill-drive-elevation parsed as a different command");
         };
         assert!(!apply);
         assert_eq!(batch, 200);
+        assert!(!only_missing_gain);
         let cli = Cli::try_parse_from([
             "tesla-logger",
             "fill-drive-elevation",
             "--apply",
             "--batch",
             "50",
+            "--only-missing-gain",
         ])
         .unwrap();
-        let Some(Command::FillDriveElevation { apply, batch }) = cli.command else {
+        let Some(Command::FillDriveElevation {
+            apply,
+            batch,
+            only_missing_gain,
+        }) = cli.command
+        else {
             panic!("fill-drive-elevation parsed as a different command");
         };
         assert!(apply);
         assert_eq!(batch, 50);
+        assert!(only_missing_gain);
     }
 
     #[test]

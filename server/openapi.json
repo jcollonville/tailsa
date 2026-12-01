@@ -3254,6 +3254,14 @@
             "type": "integer",
             "format": "int64"
           },
+          "outside_temp_avg_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Mean outside temperature over the drive points, in °C; `null` when not measured."
+          },
           "source": {
             "type": "string"
           },

@@ -220,9 +220,18 @@ async fn lists_filter_sort_and_page_like_the_console() {
     let items = body["items"].as_array().unwrap();
     assert_eq!(items.len(), 6);
     assert_eq!(items[0]["distance_km"], 55.0);
+    assert!(
+        items[0]["outside_temp_avg_c"].is_null(),
+        "listed, null when not measured"
+    );
     assert!(body["next"].is_null());
     assert_eq!(body["totals"][0]["label"], "Trajets");
 
+    sqlx::query("UPDATE drives SET outside_temp_avg_c = 4.2 WHERE vehicle_id = $1")
+        .bind(car)
+        .execute(&db.pool)
+        .await
+        .unwrap();
     let (_, first) = call(
         &state,
         &format!("/api/v1/vehicles/{car}/drives"),
@@ -230,6 +239,7 @@ async fn lists_filter_sort_and_page_like_the_console() {
     )
     .await;
     assert_eq!(first["items"].as_array().unwrap().len(), 50);
+    assert_eq!(first["items"][0]["outside_temp_avg_c"], 4.2);
     let next = &first["next"];
     let before = url::form_urlencoded::byte_serialize(next["before"].as_str().unwrap().as_bytes())
         .collect::<String>();

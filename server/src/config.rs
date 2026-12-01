@@ -90,6 +90,9 @@ pub(crate) struct Config {
     pub tailsa_web_dir: PathBuf,
     /// HTTPS origin of the basemap, or `None` when `TILE_UPSTREAM=off`.
     pub tile_upstream: Option<String>,
+    /// Signing certificates of the Tailsa Android app (`TWA_SHA256_FINGERPRINTS`).
+    /// Empty: `/.well-known/assetlinks.json` answers 404.
+    pub twa_fingerprints: Vec<crate::twa::Fingerprint>,
     pub proxy_allowlist: Vec<String>,
     pub oidc_issuer: Option<String>,
     /// Keys present in the environment or dotenv file. Values are not stored here.
@@ -406,6 +409,9 @@ impl Config {
                 .filter(|value| !value.trim().is_empty())
                 .map_or_else(|| PathBuf::from("/usr/share/tailsa/web"), PathBuf::from),
             tile_upstream: tile_upstream(map)?,
+            twa_fingerprints: crate::twa::parse_fingerprints(
+                map.get("TWA_SHA256_FINGERPRINTS").map(String::as_str),
+            )?,
             proxy_allowlist: proxy_allowlist(map),
             oidc_issuer: optional(map, "AUTH_OIDC_ISSUER"),
             explicit_env: map.keys().cloned().collect(),

@@ -84,6 +84,7 @@ pub(crate) fn router(state: AppState) -> Router {
             "/.well-known/appspecific/com.tesla.3p.public-key.pem",
             get(public_key),
         )
+        .route("/.well-known/assetlinks.json", get(assetlinks))
         .route("/api/openapi.yaml", get(openapi))
         .route("/api/openapi.json", get(openapi_json))
         .route("/api/v1/me", get(contract::me))
@@ -118,6 +119,31 @@ async fn public_key(State(app): State<AppState>) -> Response {
             ),
         ],
         app.inner.public_key_pem.clone(),
+    )
+        .into_response()
+}
+
+/// Digital Asset Links for the Tailsa Android app; 404 until a fingerprint is configured.
+async fn assetlinks(State(app): State<AppState>) -> Response {
+    assetlinks_response(&app.inner.config.twa_fingerprints)
+}
+
+fn assetlinks_response(fingerprints: &[crate::twa::Fingerprint]) -> Response {
+    let Some(document) = crate::twa::assetlinks(fingerprints) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=300"),
+            ),
+        ],
+        document.to_string(),
     )
         .into_response()
 }
@@ -548,6 +574,50 @@ mod tests {
 
     use super::router;
     use crate::app::test_state;
+
+    #[tokio::test]
+    async fn assetlinks_is_absent_until_a_fingerprint_is_configured() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://localhost/unused")
+            .unwrap();
+        let state = test_state(pool).await;
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/.well-known/assetlinks.json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert!(
+            response.headers().get(header::LOCATION).is_none(),
+            "no sign-in redirect"
+        );
+    }
+
+    #[tokio::test]
+    async fn assetlinks_names_the_app_and_its_certificates() {
+        let fingerprints = crate::twa::parse_fingerprints(Some(
+            "14:6d:e9:83:c5:73:06:50:d8:ee:b9:95:2f:34:fc:64:16:a0:83:42:e6:1d:be:a8:8a:04:96:b2:3f:cf:44:e5",
+        ))
+        .unwrap();
+        let response = super::assetlinks_response(&fingerprints);
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "public, max-age=300"
+        );
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let doc: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(doc[0]["target"]["package_name"], "fr.b612.tailsa");
+        assert_eq!(
+            doc[0]["target"]["sha256_cert_fingerprints"][0],
+            "14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:16:A0:83:42:E6:1D:BE:A8:8A:04:96:B2:3F:CF:44:E5"
+        );
+    }
 
     #[tokio::test]
     async fn tailsa_gets_a_strict_csp_without_inline_code() {

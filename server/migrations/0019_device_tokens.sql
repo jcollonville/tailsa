@@ -32,3 +32,7 @@ CREATE INDEX device_tokens_family_idx ON device_tokens (family_id);
 CREATE INDEX device_tokens_user_idx ON device_tokens (user_id, created_at DESC);
 CREATE INDEX device_tokens_session_idx ON device_tokens (session_hash)
     WHERE session_hash IS NOT NULL;
+-- replaced_by is a foreign key to this table (ON DELETE SET NULL): without an index every
+-- deleted row would scan the table for rows pointing to it.
+CREATE INDEX device_tokens_replaced_by_idx ON device_tokens (replaced_by)
+    WHERE replaced_by IS NOT NULL;

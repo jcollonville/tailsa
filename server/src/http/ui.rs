@@ -797,8 +797,13 @@ async fn change_password(
         .await;
         return setup_error(&app, &headers, "Le mot de passe actuel est incorrect.").await;
     }
-    if let Err(err) =
-        crate::identity::change_password(&app.inner.db, principal.user_id, &form.password).await
+    if let Err(err) = crate::identity::change_password(
+        &app.inner.db,
+        principal.user_id,
+        &form.password,
+        &principal.raw_id,
+    )
+    .await
     {
         return setup_error(&app, &headers, &err.to_string()).await;
     }

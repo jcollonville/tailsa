@@ -277,49 +277,74 @@ async fn revoke_family_in(
     Ok(())
 }
 
-/// Forgets one of the actor's devices from `/security`. Returns false when the
-/// family is someone else's or does not exist.
+/// Forgets one of the actor's devices from `/security`, and ends the sessions
+/// it opened. Returns false when the family is someone else's or does not exist.
 pub(crate) async fn revoke_family(
     pool: &PgPool,
     actor: i64,
     family_id: &str,
 ) -> Result<bool, AppError> {
-    let done = sqlx::query(
-        "UPDATE device_tokens SET revoked_at = now()
-         WHERE family_id = $1 AND user_id = $2 AND revoked_at IS NULL",
+    let mut tx = pool.begin().await?;
+    let owned: (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM device_tokens
+                        WHERE family_id = $1 AND user_id = $2 AND revoked_at IS NULL)",
     )
     .bind(family_id)
     .bind(actor)
-    .execute(pool)
+    .fetch_one(&mut *tx)
     .await?;
-    let revoked = done.rows_affected() > 0;
-    if revoked {
-        identity::audit(pool, Some(actor), "device.revoke", "ok", "{}").await;
+    if !owned.0 {
+        return Ok(false);
     }
-    Ok(revoked)
+    revoke_family_in(&mut tx, family_id).await?;
+    tx.commit().await?;
+    identity::audit(pool, Some(actor), "device.revoke", "ok", "{}").await;
+    Ok(true)
 }
 
-/// Signing out of a session forgets the device that session came from.
+/// Signing out of a session forgets the device that session came from, and
+/// every session that device opened.
 pub(crate) async fn revoke_for_session(pool: &PgPool, session_hash: &str) -> Result<(), AppError> {
-    sqlx::query(
-        "UPDATE device_tokens SET revoked_at = now()
-         WHERE revoked_at IS NULL
-           AND family_id IN (SELECT family_id FROM device_tokens WHERE session_hash = $1)",
-    )
-    .bind(session_hash)
-    .execute(pool)
-    .await?;
+    let mut tx = pool.begin().await?;
+    let families: Vec<(String,)> =
+        sqlx::query_as("SELECT DISTINCT family_id FROM device_tokens WHERE session_hash = $1")
+            .bind(session_hash)
+            .fetch_all(&mut *tx)
+            .await?;
+    for (family,) in families {
+        revoke_family_in(&mut tx, &family).await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
-/// Forgets every device of a user (password or second factor changed).
-pub(crate) async fn revoke_user(pool: &PgPool, user_id: i64, reason: &str) -> Result<(), AppError> {
+/// Forgets every device of a user (password or second factor changed) and ends
+/// the sessions they opened, except `keep_session` (the session that asked, so
+/// the page that follows the change still works).
+pub(crate) async fn revoke_user(
+    pool: &PgPool,
+    user_id: i64,
+    reason: &str,
+    keep_session: Option<&str>,
+) -> Result<(), AppError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "UPDATE sessions SET revoked_at = now()
+         WHERE revoked_at IS NULL AND id_hash IS DISTINCT FROM $2
+           AND id_hash IN (SELECT session_hash FROM device_tokens
+                           WHERE user_id = $1 AND session_hash IS NOT NULL)",
+    )
+    .bind(user_id)
+    .bind(keep_session)
+    .execute(&mut *tx)
+    .await?;
     let done = sqlx::query(
         "UPDATE device_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
     )
     .bind(user_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     if done.rows_affected() > 0 {
         let detail = serde_json::json!({ "reason": reason }).to_string();
         identity::audit(pool, Some(user_id), "device.revoke_all", "ok", &detail).await;
@@ -688,12 +713,168 @@ mod tests {
         rotated(refresh(&db.pool, &a, "ip").await.unwrap());
         let lines = list(&db.pool, id).await.unwrap();
         assert_eq!(lines.len(), 2, "one line per device, not per rotation");
-        revoke_user(&db.pool, id, "password.change").await.unwrap();
+        revoke_user(&db.pool, id, "password.change", None)
+            .await
+            .unwrap();
         assert!(list(&db.pool, id).await.unwrap().is_empty());
         assert!(matches!(
             refresh(&db.pool, &b, "ip").await.unwrap(),
             Refresh::Rejected
         ));
+    }
+
+    async fn session_for(db: &TestDb, user_id: i64) -> (String, String) {
+        let issued = crate::identity::insert_session(&db.pool, user_id, "ip")
+            .await
+            .unwrap();
+        let hash = sha256_hex(&issued.id);
+        (issued.id, hash)
+    }
+
+    async fn session_alive(db: &TestDb, raw_session: &str) -> bool {
+        crate::identity::load_session(&db.pool, raw_session)
+            .await
+            .unwrap()
+            .is_some()
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_device_ends_the_sessions_it_opened_but_not_others() {
+        let Some(db) = TestDb::migrated("dev-forget-sessions").await else {
+            return;
+        };
+        let id = user(&db).await;
+        let (first, first_hash) = session_for(&db, id).await;
+        let token = raw(&issue(&db.pool, id, &first_hash, "ua", "ip").await.unwrap());
+        let (second, _) = {
+            let (session, _) = rotated(refresh(&db.pool, &token, "ip").await.unwrap());
+            let hash = sha256_hex(&session);
+            (session, hash)
+        };
+        let (other, other_hash) = session_for(&db, id).await;
+        let unrelated = raw(&issue(&db.pool, id, &other_hash, "ua", "ip").await.unwrap());
+        let family = family_of(&db, &token).await;
+        assert!(revoke_family(&db.pool, id, &family).await.unwrap());
+        assert!(!session_alive(&db, &first).await, "first sign-in session");
+        assert!(!session_alive(&db, &second).await, "refreshed session");
+        assert!(
+            session_alive(&db, &other).await,
+            "another device keeps its session"
+        );
+        rotated(refresh(&db.pool, &unrelated, "ip").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn forgetting_another_users_device_leaves_its_session_alone() {
+        let Some(db) = TestDb::migrated("dev-forget-foreign").await else {
+            return;
+        };
+        let id = user(&db).await;
+        let (other,): (i64,) = sqlx::query_as(
+            "INSERT INTO users (username, password_hash, role) VALUES ('other', 'x', 'user') RETURNING id",
+        )
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        let (session, hash) = session_for(&db, id).await;
+        let token = raw(&issue(&db.pool, id, &hash, "ua", "ip").await.unwrap());
+        let family = family_of(&db, &token).await;
+        assert!(!revoke_family(&db.pool, other, &family).await.unwrap());
+        assert!(session_alive(&db, &session).await);
+    }
+
+    #[tokio::test]
+    async fn revoking_a_user_ends_the_sessions_every_device_opened() {
+        let Some(db) = TestDb::migrated("dev-user-sessions").await else {
+            return;
+        };
+        let id = user(&db).await;
+        let (phone, phone_hash) = session_for(&db, id).await;
+        let (laptop, laptop_hash) = session_for(&db, id).await;
+        let (plain, _) = session_for(&db, id).await;
+        let token = raw(&issue(&db.pool, id, &phone_hash, "Phone", "ip")
+            .await
+            .unwrap());
+        issue(&db.pool, id, &laptop_hash, "Laptop", "ip")
+            .await
+            .unwrap();
+        let (refreshed, _) = rotated(refresh(&db.pool, &token, "ip").await.unwrap());
+        revoke_user(&db.pool, id, "password.change", None)
+            .await
+            .unwrap();
+        for (name, session) in [
+            ("phone", &phone),
+            ("laptop", &laptop),
+            ("refreshed", &refreshed),
+        ] {
+            assert!(!session_alive(&db, session).await, "{name}");
+        }
+        assert!(
+            session_alive(&db, &plain).await,
+            "a session no device opened is not touched"
+        );
+    }
+
+    #[tokio::test]
+    async fn revoking_a_user_can_keep_the_session_that_asked() {
+        let Some(db) = TestDb::migrated("dev-user-keep").await else {
+            return;
+        };
+        let id = user(&db).await;
+        let (current, current_hash) = session_for(&db, id).await;
+        let (other, other_hash) = session_for(&db, id).await;
+        issue(&db.pool, id, &current_hash, "Phone", "ip")
+            .await
+            .unwrap();
+        issue(&db.pool, id, &other_hash, "Laptop", "ip")
+            .await
+            .unwrap();
+        revoke_user(&db.pool, id, "2fa.confirm", Some(&current_hash))
+            .await
+            .unwrap();
+        assert!(session_alive(&db, &current).await);
+        assert!(!session_alive(&db, &other).await);
+        assert!(
+            list(&db.pool, id).await.unwrap().is_empty(),
+            "devices are forgotten either way"
+        );
+    }
+
+    #[tokio::test]
+    async fn signing_out_ends_every_session_of_the_device() {
+        let Some(db) = TestDb::migrated("dev-logout-sessions").await else {
+            return;
+        };
+        let id = user(&db).await;
+        let (first, first_hash) = session_for(&db, id).await;
+        let token = raw(&issue(&db.pool, id, &first_hash, "ua", "ip").await.unwrap());
+        let (second, second_hash) = {
+            let (session, _) = rotated(refresh(&db.pool, &token, "ip").await.unwrap());
+            let hash = sha256_hex(&session);
+            (session, hash)
+        };
+        revoke_for_session(&db.pool, &second_hash).await.unwrap();
+        assert!(!session_alive(&db, &first).await);
+        assert!(!session_alive(&db, &second).await);
+    }
+
+    #[tokio::test]
+    async fn replaced_by_is_indexed_for_the_self_reference() {
+        let Some(db) = TestDb::migrated("dev-replaced-idx").await else {
+            return;
+        };
+        let (definition,): (String,) = sqlx::query_as(
+            "SELECT indexdef FROM pg_indexes
+             WHERE tablename = 'device_tokens' AND indexname = 'device_tokens_replaced_by_idx'",
+        )
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert!(definition.contains("(replaced_by)"), "{definition}");
+        assert!(
+            definition.contains("replaced_by IS NOT NULL"),
+            "{definition}"
+        );
     }
 
     #[tokio::test]

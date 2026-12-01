@@ -456,15 +456,24 @@ mod tests {
         assert!(revoked.status().is_redirection(), "{}", revoked.status());
         let refused = send(&state, refresh_request(Some(&token), Some(ORIGIN), true)).await;
         assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            me_status(&state, &session).await,
+            StatusCode::UNAUTHORIZED,
+            "the session this device opened ends with it"
+        );
     }
 
     #[tokio::test]
-    async fn changing_the_password_forgets_every_device() {
+    async fn changing_the_password_forgets_every_device_and_their_other_sessions() {
         let Some(db) = TestDb::migrated("auth-password").await else {
             return;
         };
         let state = crate::app::test_state(db.pool.clone()).await;
         let (csrf, session, token) = remembered(&state).await;
+        let refreshed = send(&state, refresh_request(Some(&token), Some(ORIGIN), true)).await;
+        let device_session = cookie_value(&refreshed, "__Host-tl_session").expect("session");
+        let next = cookie_value(&refreshed, "__Secure-tl_refresh").expect("rotated");
+        assert_eq!(me_status(&state, &device_session).await, StatusCode::OK);
         let changed = send(
             &state,
             Request::builder()
@@ -479,7 +488,30 @@ mod tests {
         )
         .await;
         assert!(changed.status().is_redirection(), "{}", changed.status());
-        let refused = send(&state, refresh_request(Some(&token), Some(ORIGIN), true)).await;
+        let refused = send(&state, refresh_request(Some(&next), Some(ORIGIN), true)).await;
         assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            me_status(&state, &device_session).await,
+            StatusCode::UNAUTHORIZED,
+            "the session the device opened is rejected"
+        );
+        assert_eq!(
+            me_status(&state, &session).await,
+            StatusCode::OK,
+            "the session that changed the password stays"
+        );
+    }
+
+    async fn me_status(state: &AppState, session: &str) -> StatusCode {
+        send(
+            state,
+            Request::builder()
+                .uri("/api/v1/me")
+                .header(header::COOKIE, format!("__Host-tl_session={session}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .status()
     }
 }

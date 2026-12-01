@@ -289,6 +289,7 @@ pub(crate) async fn change_password(
     pool: &PgPool,
     user_id: i64,
     password: &str,
+    keep_session: &str,
 ) -> Result<(), AppError> {
     if password.chars().count() < 12 {
         return Err(AppError::message(
@@ -302,7 +303,13 @@ pub(crate) async fn change_password(
         .execute(pool)
         .await?;
     audit(pool, Some(user_id), "password.change", "ok", "{}").await;
-    crate::devices::revoke_user(pool, user_id, "password.change").await?;
+    crate::devices::revoke_user(
+        pool,
+        user_id,
+        "password.change",
+        Some(&sha256_hex(keep_session)),
+    )
+    .await?;
     Ok(())
 }
 
@@ -434,7 +441,7 @@ pub(crate) async fn confirm_totp(
     .await?;
     tx.commit().await?;
     audit(&app.inner.db, Some(user_id), "2fa.confirm", "ok", "{}").await;
-    crate::devices::revoke_user(&app.inner.db, user_id, "2fa.confirm").await?;
+    crate::devices::revoke_user(&app.inner.db, user_id, "2fa.confirm", Some(&hash)).await?;
     Ok(TotpConfirm::Accepted(codes))
 }
 

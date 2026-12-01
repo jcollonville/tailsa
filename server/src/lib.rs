@@ -19,6 +19,7 @@ mod connection;
 mod crypto;
 mod debug;
 mod dem;
+mod devices;
 mod drive_gps;
 mod edits;
 mod elevation;

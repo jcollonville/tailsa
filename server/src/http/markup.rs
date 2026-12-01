@@ -238,6 +238,13 @@ pub(super) struct SessionLine {
     pub seen: String,
 }
 
+pub(super) struct DeviceLine {
+    pub family_id: String,
+    pub label: String,
+    pub last_used: String,
+    pub expires: String,
+}
+
 pub(super) struct AuditLine {
     pub at: String,
     pub action: String,
@@ -272,6 +279,11 @@ pub(super) fn login_page(csrf: &str, error: Option<&str>, next: Option<&str>) ->
                         "Code TOTP"
                         input id="totp" name="totp" inputmode="numeric" autocomplete="one-time-code";
                     }
+                    label class="check" for="remember" {
+                        input id="remember" type="checkbox" name="remember" value="on";
+                        " Se souvenir de cet appareil"
+                    }
+                    p class="muted" { "Reste connecté jusqu'à 30 jours sans utilisation (90 jours au plus), avec la double authentification. À éviter sur un appareil partagé." }
                     button type="submit" { "Se connecter" }
                 }
             }
@@ -940,15 +952,28 @@ pub(super) fn system_page(chrome: &Chrome, status: &str) -> String {
     document(chrome.debug_script, body)
 }
 
+/// Lists shown on the security page.
+#[derive(Clone, Copy)]
+pub(super) struct SecurityLists<'a> {
+    pub access: &'a [AccessLine],
+    pub sessions: &'a [SessionLine],
+    pub devices: &'a [DeviceLine],
+    pub audit: &'a [AuditLine],
+}
+
 pub(super) fn security_page(
     chrome: &Chrome,
     tokens: &[TokenLine],
     revealed: Option<&str>,
     account: &str,
-    access: &[AccessLine],
-    sessions: &[SessionLine],
-    audit: &[AuditLine],
+    lists: &SecurityLists<'_>,
 ) -> String {
+    let SecurityLists {
+        access,
+        sessions,
+        devices,
+        audit,
+    } = *lists;
     let body = html! {
         (toolbar(chrome, "Sécurité"))
         section class="card" {
@@ -1053,6 +1078,24 @@ pub(super) fn security_page(
                         form method="post" action=(format!("/sessions/{}/revoke", session.id_hash)) {
                             input type="hidden" name="csrf" value=(&chrome.csrf);
                             button class="ghost" type="submit" { "Révoquer" }
+                        }
+                    }
+                }
+            }
+        }
+        section class="card" {
+            h2 { "Appareils mémorisés" }
+            p class="muted" { "Appareils où vous avez coché « Se souvenir de cet appareil ». Changer de mot de passe ou de TOTP les oublie tous." }
+            @if devices.is_empty() {
+                p class="muted" { "Aucun appareil mémorisé." }
+            }
+            ul class="list" {
+                @for device in devices {
+                    li {
+                        span { (device.label) " · utilisé " (device.last_used) " · expire le " (device.expires) }
+                        form method="post" action=(format!("/devices/{}/revoke", device.family_id)) {
+                            input type="hidden" name="csrf" value=(&chrome.csrf);
+                            button class="ghost" type="submit" { "Oublier" }
                         }
                     }
                 }
@@ -1512,7 +1555,10 @@ mod tests {
         vehicles: &[NavVehicle],
         remembered: Option<i64>,
     ) -> Vec<(&'static str, String)> {
-        use super::{SettingRow, TokenLine, debug_page, security_page, settings_page, system_page};
+        use super::{
+            SecurityLists, SettingRow, TokenLine, debug_page, security_page, settings_page,
+            system_page,
+        };
         let page = |global| Chrome {
             vehicles: vehicles.to_vec(),
             global,
@@ -1533,9 +1579,12 @@ mod tests {
                     &[] as &[TokenLine],
                     None,
                     "admin",
-                    &[],
-                    &[],
-                    &[],
+                    &SecurityLists {
+                        access: &[],
+                        sessions: &[],
+                        devices: &[],
+                        audit: &[],
+                    },
                 ),
             ),
         ]
@@ -1972,9 +2021,12 @@ mod tests {
                     &[],
                     None,
                     "admin",
-                    &[],
-                    &[],
-                    &[],
+                    &super::SecurityLists {
+                        access: &[],
+                        sessions: &[],
+                        devices: &[],
+                        audit: &[],
+                    },
                 ),
             ),
             ("missing", missing_page(&chrome())),

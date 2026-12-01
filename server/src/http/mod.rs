@@ -4,7 +4,7 @@
 pub(crate) mod api;
 mod assets;
 mod car;
-mod contract;
+pub(crate) mod contract;
 #[cfg(test)]
 mod contract_tests;
 mod edits;
@@ -17,10 +17,12 @@ mod tiles;
 mod trips;
 mod ui;
 mod viz;
+mod web;
 mod widget;
 
 pub(crate) use render::CarRenders;
 pub(crate) use tiles::Basemap;
+pub(crate) use web::WebBundle;
 
 use axum::body::Body;
 use axum::extract::State;
@@ -67,6 +69,7 @@ pub(crate) fn router(state: AppState) -> Router {
         .route("/api/openapi.json", get(openapi_json))
         .route("/api/v1/me", get(contract::me))
         .merge(assets::routes())
+        .merge(web::routes())
         .merge(ui::routes())
         .merge(api)
         .layer(from_fn_with_state(state.clone(), security_headers))

@@ -86,6 +86,8 @@ pub(crate) struct Config {
     pub auth_mode: String,
     /// Fetch and serve official Tesla renders of the cars. Off keeps the drawings.
     pub car_renders_enabled: bool,
+    /// Tailsa web build served under `/app` (`TAILSA_WEB_DIR`).
+    pub tailsa_web_dir: PathBuf,
     /// HTTPS origin of the basemap, or `None` when `TILE_UPSTREAM=off`.
     pub tile_upstream: Option<String>,
     pub proxy_allowlist: Vec<String>,
@@ -399,6 +401,10 @@ impl Config {
             drive_stop_in_gear: Duration::from_secs(drive_stop_in_gear),
             auth_mode: auth_mode(map)?,
             car_renders_enabled: optional_bool(map, "CAR_RENDERS_ENABLED")?.unwrap_or(true),
+            tailsa_web_dir: map
+                .get("TAILSA_WEB_DIR")
+                .filter(|value| !value.trim().is_empty())
+                .map_or_else(|| PathBuf::from("/usr/share/tailsa/web"), PathBuf::from),
             tile_upstream: tile_upstream(map)?,
             proxy_allowlist: proxy_allowlist(map),
             oidc_issuer: optional(map, "AUTH_OIDC_ISSUER"),

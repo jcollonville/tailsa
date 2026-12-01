@@ -54,12 +54,12 @@ pub(crate) struct WebBuildJson {
         (status = 401, description = "Missing or invalid credential", body = ErrorBody)
     )
 )]
-pub(crate) async fn info() -> Json<InfoJson> {
+pub(crate) async fn info(State(app): State<AppState>) -> Json<InfoJson> {
     Json(InfoJson {
         api_version: API_VERSION,
         server_version: env!("CARGO_PKG_VERSION"),
         server_revision: SERVER_REVISION,
-        web: None,
+        web: app.inner.web.build(),
     })
 }
 

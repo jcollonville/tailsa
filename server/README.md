@@ -61,6 +61,10 @@ docker compose -f server/docker-compose.yml run --rm tesla-logger repair-drive-e
 
 Images are published to `ghcr.io/jcollonville/tesla-logger` on `main` and on version tags. The workflow builds the runner architecture (amd64). The Dockerfile itself is not architecture-specific.
 
+## Tailsa web app (`/app`)
+
+Tailsa, the new Lit web interface (repository `jcollonville/tailsa-app`), is served by the same process under `/app/`, next to the console at `/`. Its build is the `/dist` of `ghcr.io/jcollonville/tailsa-web`, pinned by digest in `web.lock` at the repository root; the Docker build copies it to `/usr/share/tailsa/web` (`TAILSA_WEB_DIR`, optional). An empty `web.lock` builds an image without Tailsa, and `/app/` then answers 404 with an explanation. The files are loaded into memory at startup (regular files only, no symlinks, size caps); hashed `assets/*` are `immutable`, everything else `no-cache`; unknown extension-less paths return `index.html` for client-side routes. Same CSP and security headers as the console; sign-in still happens on the console. `GET /api/v1/info` reports the embedded build (`web.version`, `web.revision`, `web.api`). To update Tailsa, put the new digest (from the tailsa-app `publish` job summary) in `web.lock`.
+
 ## API
 
 `GET /api/openapi.json` is the contract (OpenAPI 3.1, generated from the code with `utoipa` and committed as `server/openapi.json`; `UPDATE_OPENAPI=1 cargo test -p tesla-logger committed_openapi_json` refreshes it, and the test fails when it is stale). The older hand-written `GET /api/openapi.yaml` is kept for existing clients. Read routes accept a bearer token or, from the same origin, a signed-in browser session (`__Host-tl_session`) whose setup is complete; with a session, anything but GET/HEAD also needs `X-CSRF-Token` from `GET /api/v1/me`. The WebSocket stays token-only. Authenticated routes:

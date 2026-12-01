@@ -25,6 +25,11 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - id: web
+        name: Tailsa web build from web.lock
+        run: |
+          pin="$(grep -v '^#' web.lock | tr -d '[:space:]')"
+          echo "image=${pin:-scratch}" >> "$GITHUB_OUTPUT"
       - id: meta
         uses: docker/metadata-action@v5
         with:
@@ -43,4 +48,5 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             TESLA_LOGGER_REVISION=${{ github.sha }}
+            TAILSA_WEB_IMAGE=${{ steps.web.outputs.image }}
           platforms: linux/amd64

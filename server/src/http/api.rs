@@ -325,7 +325,7 @@ pub(crate) async fn drive_detail(
     allow_vehicle(drive.vehicle_id)?;
     let points = sqlx::query_as::<_, PointRow>(
         "SELECT recorded_at, latitude, longitude, speed_kmh, power_kw, battery_level,
-                elevation_m, rated_range_km, odometer_km, source
+                elevation_m, rated_range_km, odometer_km, inside_temp_c, outside_temp_c, source
          FROM positions
          WHERE drive_id = $1
            AND ($2::timestamptz IS NULL OR recorded_at >= $2)
@@ -366,6 +366,7 @@ pub(crate) async fn drive_detail(
             coord_i += 1;
         }
     }
+    let temperatures = DriveTemperatures::over(&points);
     let series_index = stride_indices(points.len(), max_points);
     let series = series_index
         .into_iter()
@@ -373,6 +374,7 @@ pub(crate) async fn drive_detail(
         .collect();
     Ok(Json(DriveDetail {
         drive,
+        temperatures,
         route,
         series,
     }))
@@ -1197,8 +1199,43 @@ pub(crate) struct DriveJson {
 pub(crate) struct DriveDetail {
     #[serde(flatten)]
     pub drive: DriveJson,
+    pub temperatures: DriveTemperatures,
     pub route: Vec<RoutePoint>,
     pub series: Vec<SeriesPoint>,
+}
+
+/// Coldest and warmest readings over every point of the drive, in °C.
+///
+/// The averages are `inside_temp_avg_c` and `outside_temp_avg_c` on the drive.
+/// `null` when no point of the drive carries that temperature.
+#[derive(Debug, Default, Serialize, utoipa::ToSchema)]
+pub(crate) struct DriveTemperatures {
+    pub outside_min_c: Option<f64>,
+    pub outside_max_c: Option<f64>,
+    pub inside_min_c: Option<f64>,
+    pub inside_max_c: Option<f64>,
+}
+
+impl DriveTemperatures {
+    fn over(points: &[PointRow]) -> Self {
+        let outside = extremes(points.iter().filter_map(|point| point.outside_temp_c));
+        let inside = extremes(points.iter().filter_map(|point| point.inside_temp_c));
+        Self {
+            outside_min_c: outside.map(|(min, _)| min),
+            outside_max_c: outside.map(|(_, max)| max),
+            inside_min_c: inside.map(|(min, _)| min),
+            inside_max_c: inside.map(|(_, max)| max),
+        }
+    }
+}
+
+fn extremes(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
+    values
+        .filter(|value| value.is_finite())
+        .fold(None, |acc, value| match acc {
+            None => Some((value, value)),
+            Some((min, max)) => Some((value.min(min), value.max(max))),
+        })
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -1217,6 +1254,10 @@ pub(crate) struct SeriesPoint {
     pub elevation_m: Option<f64>,
     pub rated_range_km: Option<f64>,
     pub odometer_km: Option<f64>,
+    /// Cabin temperature in °C; `null` when the car did not report one.
+    pub inside_temp_c: Option<f64>,
+    /// Outside temperature in °C; `null` when the car did not report one.
+    pub outside_temp_c: Option<f64>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -1230,6 +1271,8 @@ struct PointRow {
     elevation_m: Option<f64>,
     rated_range_km: Option<f64>,
     odometer_km: Option<f64>,
+    inside_temp_c: Option<f64>,
+    outside_temp_c: Option<f64>,
     source: String,
 }
 
@@ -1243,6 +1286,8 @@ impl PointRow {
             elevation_m: self.elevation_m,
             rated_range_km: self.rated_range_km,
             odometer_km: self.odometer_km,
+            inside_temp_c: self.inside_temp_c,
+            outside_temp_c: self.outside_temp_c,
         }
     }
 }

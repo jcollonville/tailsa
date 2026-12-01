@@ -220,6 +220,92 @@ async fn api_requires_a_token_and_returns_drives() {
 }
 
 #[tokio::test]
+async fn drive_detail_has_temperature_extremes_and_series() {
+    let Some(db) = TestDb::migrated("drivetemps").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let token = "tl_temps-token";
+    sqlx::query("INSERT INTO api_tokens (name, token_hash) VALUES ('temps', $1)")
+        .bind(sha256_hex(token))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let (vehicle_id,): (i64,) = sqlx::query_as(
+        "INSERT INTO vehicles (vin, name) VALUES ('5YJ3E1EA7KF000031', 'Temps') RETURNING id",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let (drive_id,): (i64,) = sqlx::query_as(
+        "INSERT INTO drives (vehicle_id, start_at, end_at, distance_km, duration_s, source,
+                             outside_temp_avg_c, inside_temp_avg_c)
+         VALUES ($1, '2024-06-01T10:00:00Z', '2024-06-01T10:30:00Z', 12.5, 1800, 'poll', 6.5, 20.0)
+         RETURNING id",
+    )
+    .bind(vehicle_id)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    for index in 0..30_u32 {
+        // The coldest point (minute 13) is not one the downsampled series keeps;
+        // minutes 20 to 29 have no measurement.
+        let outside = match index {
+            13 => Some(2.5),
+            20.. => None,
+            _ => Some(6.0 + f64::from(index % 3)),
+        };
+        let inside = (index < 20).then(|| 18.0 + f64::from(index) * 0.2);
+        sqlx::query(
+            "INSERT INTO positions (vehicle_id, recorded_at, latitude, longitude, drive_id,
+                                    source, outside_temp_c, inside_temp_c)
+             VALUES ($1, $2, $3, 2.0, $4, 'poll', $5, $6)",
+        )
+        .bind(vehicle_id)
+        .bind(Utc.with_ymd_and_hms(2024, 6, 1, 10, index, 0).unwrap())
+        .bind(48.0 + f64::from(index) * 0.001)
+        .bind(drive_id)
+        .bind(outside)
+        .bind(inside)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    }
+    let list = authed(&state, "GET", "/api/v1/drives", token).await;
+    let list: serde_json::Value = serde_json::from_str(&list).unwrap();
+    assert_eq!(list["data"][0]["outside_temp_avg_c"], 6.5);
+    let detail = authed(
+        &state,
+        "GET",
+        &format!("/api/v1/drives/{drive_id}?max_points=5"),
+        token,
+    )
+    .await;
+    let detail: serde_json::Value = serde_json::from_str(&detail).unwrap();
+    assert_eq!(detail["outside_temp_avg_c"], 6.5);
+    assert_eq!(detail["inside_temp_avg_c"], 20.0);
+    let extremes = &detail["temperatures"];
+    assert_eq!(
+        extremes["outside_min_c"], 2.5,
+        "over every point: {extremes}"
+    );
+    assert_eq!(extremes["outside_max_c"], 8.0);
+    assert_eq!(extremes["inside_min_c"], 18.0);
+    let inside_max = extremes["inside_max_c"].as_f64().unwrap();
+    assert!((inside_max - 21.8).abs() < 1e-9, "{inside_max}");
+    let series = detail["series"].as_array().unwrap();
+    assert!(series.len() <= 5);
+    assert_eq!(series[0]["outside_temp_c"], 6.0);
+    assert_eq!(series[0]["inside_temp_c"], 18.0);
+    let last = series.last().unwrap();
+    assert!(
+        last["outside_temp_c"].is_null(),
+        "not measured: null, never 0"
+    );
+    assert!(last["inside_temp_c"].is_null());
+}
+
+#[tokio::test]
 async fn drives_and_charges_include_address_and_geofence_names() {
     let Some(db) = TestDb::migrated("addr").await else {
         return;

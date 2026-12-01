@@ -504,6 +504,8 @@ components:
         avg_speed_kmh: { type: number, nullable: true }
         elevation_gain_m: { type: number, nullable: true }
         elevation_loss_m: { type: number, nullable: true }
+        inside_temp_avg_c: { type: number, nullable: true, description: Mean cabin temperature over the drive points (Celsius). Null when not measured. }
+        outside_temp_avg_c: { type: number, nullable: true, description: Mean outside temperature over the drive points (Celsius). Null when not measured. }
         start_latitude: { type: number, nullable: true }
         start_longitude: { type: number, nullable: true }
         end_latitude: { type: number, nullable: true }
@@ -544,12 +546,26 @@ components:
         elevation_m: { type: number, nullable: true }
         rated_range_km: { type: number, nullable: true }
         odometer_km: { type: number, nullable: true }
+        inside_temp_c: { type: number, nullable: true, description: Celsius; null when not measured }
+        outside_temp_c: { type: number, nullable: true, description: Celsius; null when not measured }
+    DriveTemperatures:
+      type: object
+      description: >-
+        Coldest and warmest readings over every point of the drive, in Celsius. The
+        averages are the drive's inside_temp_avg_c and outside_temp_avg_c. Null when
+        no point carries that temperature.
+      properties:
+        outside_min_c: { type: number, nullable: true }
+        outside_max_c: { type: number, nullable: true }
+        inside_min_c: { type: number, nullable: true }
+        inside_max_c: { type: number, nullable: true }
     DriveDetail:
       allOf:
         - { $ref: "#/components/schemas/Drive" }
         - type: object
-          required: [route, series]
+          required: [temperatures, route, series]
           properties:
+            temperatures: { $ref: "#/components/schemas/DriveTemperatures" }
             route:
               type: array
               items: { $ref: "#/components/schemas/RoutePoint" }

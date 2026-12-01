@@ -40,6 +40,8 @@ use crate::units::{miles_to_km, speed_to_kmh};
 /// publishes a change, so a reconnect or a logger restart would otherwise leave
 /// them empty. `RatedRange` gives the drive energy (range used × efficiency);
 /// `PackVoltage` × `PackCurrent` gives the drive power.
+/// `InsideTemp` and `OutsideTemp` (°C) are re-sent every two minutes, within
+/// [`crate::temps::MAX_AGE`], so the drive points between two changes keep them.
 /// `DCChargingEnergyIn` is the battery-side session counter, the telemetry
 /// equivalent of `charge_energy_added`, for AC and DC charging alike.
 pub(crate) fn subscription(
@@ -73,6 +75,8 @@ pub(crate) fn subscription(
         .field_with("DCChargingEnergyIn", pace(60, Some(0.1), Some(300)))
         .field_with("PackVoltage", pace(60, Some(2.0), None))
         .field_with("PackCurrent", pace(10, Some(5.0), None))
+        .field_with("InsideTemp", pace(60, Some(0.5), Some(120)))
+        .field_with("OutsideTemp", pace(60, Some(0.5), Some(120)))
         .build()
         .map_err(|err| AppError::message(err.to_string()))?;
     let value = config
@@ -338,7 +342,12 @@ pub(crate) fn fold_vehicle_data(obs: &mut Observation, data: &VehicleData) {
 
 /// Applies one telemetry payload. `DetailedChargeState` replaces the deprecated
 /// `ChargeState` when both are present, whichever order the car sent them.
+///
+/// Temperatures are not held: a payload without them leaves them empty, and
+/// [`crate::temps::RecentTemps`] decides for how long a reading still counts.
 fn fold_datums(obs: &mut Observation, data: &[DecodedDatum], metric: bool) {
+    obs.inside_temp_c = None;
+    obs.outside_temp_c = None;
     for datum in data {
         apply_field(obs, datum.field, &datum.value, metric);
     }
@@ -716,6 +725,18 @@ mod tests {
                 .resend_interval_seconds
                 .is_some()
         );
+        // Cabin and outside temperatures for the drive points: on a 0.5 °C change,
+        // and re-sent every two minutes so a held reading stays under
+        // `temps::MAX_AGE`.
+        for name in ["InsideTemp", "OutsideTemp"] {
+            assert_eq!(fields[name].interval_seconds, 60, "{name}");
+            assert_eq!(fields[name].minimum_delta, Some(0.5), "{name}");
+            let resend = fields[name].resend_interval_seconds.unwrap_or(u32::MAX);
+            assert!(
+                i64::from(resend) < crate::temps::MAX_AGE.num_seconds(),
+                "{name}"
+            );
+        }
         assert!(fields.values().all(|field| field.interval_seconds > 0));
         assert_eq!(request.config.hostname, "logger.example");
         assert!(request.config.ca.contains("MIIB"));
@@ -925,6 +946,37 @@ mod tests {
             Some(0.0),
             "power drops when charging stops"
         );
+    }
+
+    #[test]
+    fn a_temperature_belongs_to_the_payload_that_carries_it() {
+        use super::{DecodedDatum, fold_datums};
+        use tesla_fleet_telemetry::proto::vehicle_data::Field;
+        use tesla_fleet_telemetry::{DatumValue, FieldKey};
+
+        let payload = |values: &[(Field, f64)]| -> Vec<DecodedDatum> {
+            values
+                .iter()
+                .map(|(field, value)| DecodedDatum {
+                    field: FieldKey::Known(*field),
+                    value: DatumValue::Double(*value),
+                })
+                .collect()
+        };
+        let mut obs = Observation::at(Utc::now(), Presence::Online);
+        fold_datums(
+            &mut obs,
+            &payload(&[(Field::InsideTemp, 19.5), (Field::OutsideTemp, 8.0)]),
+            true,
+        );
+        assert_eq!(obs.inside_temp_c, Some(19.5));
+        assert_eq!(obs.outside_temp_c, Some(8.0));
+        // The fold holds other fields, but not a temperature: its age is the
+        // logger's to judge (`temps::RecentTemps`), not the fold's.
+        fold_datums(&mut obs, &payload(&[(Field::Soc, 60.0)]), true);
+        assert_eq!(obs.inside_temp_c, None);
+        assert_eq!(obs.outside_temp_c, None);
+        assert_eq!(obs.battery_level, Some(60.0));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 //! Process entry points for `serve`, `import-teslamate`, `repair-drive-ends`,
 //! `rebuild-drive`, `rebuild-charge`, `recompute-drive`, `repair-drive-starts`,
-//! `prune-empty-positions`, `register-partner`, and `healthcheck`.
+//! `prune-empty-positions`, `fill-drive-temps`, `register-partner`, and `healthcheck`.
 
 use std::time::Duration;
 
@@ -65,6 +65,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         } => recompute_drive(drive_id, flip_telemetry_power, apply).await?,
         Command::RepairDriveStarts { apply } => repair_drive_starts(apply).await?,
         Command::PruneEmptyPositions { apply } => prune_empty_positions(apply).await?,
+        Command::FillDriveTemps { apply, batch } => fill_drive_temps(apply, batch).await?,
         Command::RegisterPartner => {
             let config = Config::load()?;
             crate::partner::register(&config).await?;
@@ -193,6 +194,21 @@ enum Command {
         #[arg(long)]
         apply: bool,
     },
+    /// Fill missing temperature averages of closed drives from their points.
+    ///
+    /// Prints a dry-run unless `--apply` is set; the dry-run runs in a read-only
+    /// transaction. Only drives whose points carry a temperature get one; an
+    /// existing average is never replaced. Batches of `--batch` drives, each in
+    /// its own transaction with a 5 s lock timeout. Never run by `serve`.
+    #[command(name = "fill-drive-temps")]
+    FillDriveTemps {
+        /// Write the averages. Without this flag the command only prints the counts.
+        #[arg(long)]
+        apply: bool,
+        /// Drives per transaction (1 to 5000).
+        #[arg(long, default_value_t = 200)]
+        batch: i64,
+    },
     /// Register `TESLA_DOMAIN` with Tesla (`POST /api/1/partner_accounts`).
     ///
     /// The public key must already be reachable at
@@ -307,6 +323,18 @@ async fn prune_empty_positions(apply: bool) -> Result<(), AppError> {
     Ok(())
 }
 
+async fn fill_drive_temps(apply: bool, batch: i64) -> Result<(), AppError> {
+    let url = Config::database_url()?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&url)
+        .await?;
+    let report = crate::temps::fill_drive_averages(&pool, apply, batch).await?;
+    print!("{}", crate::temps::format_drive_temp_fill(&report));
+    pool.close().await;
+    Ok(())
+}
+
 async fn geocoder(pool: &sqlx::PgPool) -> Result<crate::geocode::Geocoder, AppError> {
     let boot = std::sync::Arc::new(Config::load()?);
     let runtime =
@@ -361,6 +389,29 @@ mod tests {
     use clap::Parser;
 
     #[test]
+    fn fill_drive_temps_defaults_to_a_dry_run_in_batches_of_200() {
+        let cli = Cli::try_parse_from(["tesla-logger", "fill-drive-temps"]).unwrap();
+        let Some(Command::FillDriveTemps { apply, batch }) = cli.command else {
+            panic!("fill-drive-temps parsed as a different command");
+        };
+        assert!(!apply);
+        assert_eq!(batch, 200);
+        let cli = Cli::try_parse_from([
+            "tesla-logger",
+            "fill-drive-temps",
+            "--apply",
+            "--batch",
+            "50",
+        ])
+        .unwrap();
+        let Some(Command::FillDriveTemps { apply, batch }) = cli.command else {
+            panic!("fill-drive-temps parsed as a different command");
+        };
+        assert!(apply);
+        assert_eq!(batch, 50);
+    }
+
+    #[test]
     fn import_accepts_the_readme_name_and_the_clap_alias() {
         for name in ["import-teslamate", "import-tesla-mate"] {
             let cli = Cli::try_parse_from([
@@ -383,6 +434,7 @@ mod tests {
                 | Command::RecomputeDrive { .. }
                 | Command::RepairDriveStarts { .. }
                 | Command::PruneEmptyPositions { .. }
+                | Command::FillDriveTemps { .. }
                 | Command::RegisterPartner => {
                     panic!("{name} parsed as a different command");
                 }
@@ -420,6 +472,7 @@ mod tests {
             | Command::RecomputeDrive { .. }
             | Command::RepairDriveStarts { .. }
             | Command::PruneEmptyPositions { .. }
+            | Command::FillDriveTemps { .. }
             | Command::RegisterPartner => {
                 panic!("dry-run parsed as a different command");
             }
@@ -435,6 +488,7 @@ mod tests {
             | Command::RecomputeDrive { .. }
             | Command::RepairDriveStarts { .. }
             | Command::PruneEmptyPositions { .. }
+            | Command::FillDriveTemps { .. }
             | Command::RegisterPartner => {
                 panic!("apply parsed as a different command");
             }

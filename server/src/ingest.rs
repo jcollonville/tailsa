@@ -662,6 +662,19 @@ async fn write_observation(
             }
             None => obs,
         };
+        let with_temps;
+        let obs = if live {
+            runtime.recent_temps.remember(obs);
+            match runtime.recent_temps.fill(obs) {
+                Some(filled) => {
+                    with_temps = filled;
+                    &with_temps
+                }
+                None => obs,
+            }
+        } else {
+            obs
+        };
         let store_position = store_position
             && !(from_telemetry
                 && crate::state::telemetry_point_repeats(runtime.published.as_ref(), obs));
@@ -2820,6 +2833,100 @@ mod tests {
             "ends at the last driving sample, not at the parked messages"
         );
         assert_eq!(max_power, Some(12.0));
+    }
+
+    #[tokio::test]
+    async fn telemetry_drive_points_carry_the_latest_recent_temperatures() {
+        use crate::ingest::apply_telemetry_for_vin;
+        use crate::persist::VehicleIdentity;
+
+        let Some(db) = crate::test_util::TestDb::migrated("teldrivetemps").await else {
+            return;
+        };
+        let vin = "5YJ3E1EA7KF000130";
+        let identity = || VehicleIdentity {
+            vin,
+            tesla_id: Some(1),
+            legacy_vehicle_id: None,
+            name: Some(vin),
+        };
+        let archive = super::Archive::new(
+            db.pool.clone(),
+            crate::geocode::Geocoder::disabled(),
+            tokio::sync::broadcast::channel(64).0,
+            crate::drive_gps::GpsBoard::default(),
+        );
+        let start = chrono::Utc::now();
+        let at = |secs: i64| start + chrono::Duration::seconds(secs);
+        let fix = |secs: i64, step: i32| {
+            let mut obs = crate::state::Observation::at(at(secs), Presence::Online);
+            obs.shift_state = Some("D".to_owned());
+            obs.speed_kmh = Some(50.0);
+            obs.odometer_km = Some(1_000.0 + f64::from(step) * 0.8);
+            obs.latitude = Some(10.0 + f64::from(step) * 0.001);
+            obs.longitude = Some(20.0);
+            obs
+        };
+        // Ten minutes of driving, one fix a minute; only the first carries temperatures.
+        for minute in 0..=10_i32 {
+            let mut obs = fix(i64::from(minute) * 60, minute);
+            if minute == 0 {
+                obs.inside_temp_c = Some(19.0);
+                obs.outside_temp_c = Some(8.0);
+            }
+            apply_telemetry_for_vin(&archive, vin, identity(), obs, true)
+                .await
+                .unwrap();
+            if minute == 5 {
+                // OutsideTemp alone at 5:30: the fold still holds the 5:00 fix.
+                let mut obs = fix(330, 5);
+                obs.outside_temp_c = Some(7.0);
+                apply_telemetry_for_vin(&archive, vin, identity(), obs, false)
+                    .await
+                    .unwrap();
+            }
+        }
+        for minute in 11..=40_i64 {
+            let mut obs = crate::state::Observation::at(at(minute * 60), Presence::Online);
+            obs.battery_level = Some(70.0);
+            obs.odometer_km = Some(1_008.0);
+            apply_telemetry_for_vin(&archive, vin, identity(), obs, false)
+                .await
+                .unwrap();
+        }
+        let points: Vec<(Option<f64>, Option<f64>)> = sqlx::query_as(
+            "SELECT p.outside_temp_c, p.inside_temp_c FROM positions p
+             JOIN drives d ON d.id = p.drive_id JOIN vehicles v ON v.id = d.vehicle_id
+             WHERE v.vin = $1 ORDER BY p.recorded_at",
+        )
+        .bind(vin)
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+        // One row a minute: the temperature-only message adds none.
+        let outside: Vec<Option<f64>> = points.iter().map(|point| point.0).collect();
+        let n = None;
+        let (c8, c7) = (Some(8.0), Some(7.0));
+        assert_eq!(outside, vec![c8, c8, c8, c8, n, n, c7, c7, c7, n, n]);
+        let inside: Vec<Option<f64>> = points.iter().map(|point| point.1).collect();
+        let c19 = Some(19.0);
+        assert_eq!(inside, vec![c19, c19, c19, c19, n, n, n, n, n, n, n]);
+        let (end_at, outside_avg, inside_avg): (
+            Option<chrono::DateTime<chrono::Utc>>,
+            Option<f64>,
+            Option<f64>,
+        ) = sqlx::query_as(
+            "SELECT d.end_at, d.outside_temp_avg_c, d.inside_temp_avg_c FROM drives d
+             JOIN vehicles v ON v.id = d.vehicle_id WHERE v.vin = $1",
+        )
+        .bind(vin)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert!(end_at.is_some(), "the drive is closed");
+        let outside_avg = outside_avg.expect("outside average");
+        assert!((outside_avg - (4.0 * 8.0 + 3.0 * 7.0) / 7.0).abs() < 1e-9);
+        assert_eq!(inside_avg, Some(19.0));
     }
 
     #[tokio::test]

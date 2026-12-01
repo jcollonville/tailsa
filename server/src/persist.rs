@@ -54,6 +54,8 @@ pub(crate) struct Runtime {
     pub drive_clock: Option<DriveClock>,
     /// Signal-loss and park windows for this process.
     pub drive_grace: DriveGrace,
+    /// Latest temperatures from polls and telemetry, for points that lack them.
+    pub recent_temps: crate::temps::RecentTemps,
 }
 
 /// Push payload for the read API websocket and the MQTT publisher.
@@ -419,6 +421,7 @@ pub(crate) async fn load_runtime(
             None => None,
         },
         drive_grace: DriveGrace::standard(),
+        recent_temps: crate::temps::RecentTemps::default(),
     })
 }
 

@@ -632,6 +632,19 @@ pub(crate) fn origin_allowed(method: &Method, headers: &HeaderMap, public_base: 
     origin.is_none_or(|_| matches)
 }
 
+/// A WebSocket handshake from a browser page of this origin.
+///
+/// Browsers always send `Origin` on a WebSocket upgrade, and `SameSite`
+/// cookies do not stop cross-site WebSocket hijacking, so a session-backed
+/// socket requires an explicit matching `Origin`.
+pub(crate) fn websocket_origin_allowed(headers: &HeaderMap, public_base: &str) -> bool {
+    headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.trim_end_matches('/'))
+        .is_some_and(|origin| origin != "null" && origin_matches(origin, headers, public_base))
+}
+
 fn origin_matches(origin: &str, headers: &HeaderMap, public_base: &str) -> bool {
     if origin == public_base.trim_end_matches('/') {
         return true;

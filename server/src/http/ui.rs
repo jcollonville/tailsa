@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::extract::{Form, Path, Query, State};
+use axum::extract::{Form, Path, Query, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -101,6 +101,9 @@ struct LoginForm {
     username: String,
     #[serde(default)]
     totp: String,
+    /// Where to go after signing in (Tailsa paths only, see `next::safe_next`).
+    #[serde(default)]
+    next: String,
 }
 
 #[derive(Deserialize)]
@@ -147,10 +150,23 @@ pub(crate) struct Page {
     pub(crate) username: String,
 }
 
-async fn home(State(app): State<AppState>, headers: HeaderMap) -> Response {
+async fn home(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let wanted = query.as_deref().and_then(|query| {
+        url::form_urlencoded::parse(query.as_bytes())
+            .find(|(key, _)| key == "next")
+            .map(|(_, value)| value.into_owned())
+    });
+    let next = wanted.as_deref().and_then(super::next::safe_next);
     let Some(page) = signed_page(&app, &headers).await else {
-        return login_page_response(&app, &headers, None);
+        return login_page_response(&app, &headers, None, next);
     };
+    if let Some(next) = next {
+        return Redirect::to(next).into_response();
+    }
     if page.vehicles.len() == 1 {
         return Redirect::to(&format!("/v/{}", page.vehicles[0].id)).into_response();
     }
@@ -323,6 +339,39 @@ pub(super) async fn render_connection(
             page.cookie,
         );
     }
+    if let Some(id) = vehicle_id {
+        remember_vehicle(app, &page.session_id, id).await;
+    }
+    let section = vehicle_id.map(|_| VehicleTab::Connection);
+    let chrome = chrome(&page, vehicle_id, section, GlobalTab::None, false);
+    let model = connection_model(app, &page, vehicle_id).await;
+    let view = ConnectionView {
+        admin: page.admin,
+        sudo: page.sudo,
+        shared_names: model.shared_names,
+        shared_ok: model.shared_ok,
+        csrf: &page.csrf,
+        vehicle_id,
+        error,
+        notice,
+        report: model.report,
+    };
+    html_page(connection_page(&chrome, &view), page.cookie)
+}
+
+/// What the connection guide shows, shared by the console and Tailsa.
+pub(super) struct ConnectionModel {
+    pub shared_names: Vec<String>,
+    pub shared_ok: bool,
+    pub report: crate::connection::Report,
+}
+
+/// Build the connection guide for one vehicle, or the main account.
+pub(super) async fn connection_model(
+    app: &AppState,
+    page: &Page,
+    vehicle_id: Option<i64>,
+) -> ConnectionModel {
     let account_id = vehicle_id
         .and_then(|id| {
             page.vehicles
@@ -352,24 +401,12 @@ pub(super) async fn render_connection(
             .map(|vehicle| vehicle.name.clone())
             .collect::<Vec<_>>()
     });
-    if let Some(id) = vehicle_id {
-        remember_vehicle(app, &page.session_id, id).await;
-    }
-    let section = vehicle_id.map(|_| VehicleTab::Connection);
-    let chrome = chrome(&page, vehicle_id, section, GlobalTab::None, false);
-    let view = ConnectionView {
-        admin: page.admin,
-        sudo: page.sudo,
+    ConnectionModel {
         shared_names: shared_names.clone().unwrap_or_default(),
         shared_ok: shared_names.is_ok(),
-        csrf: &page.csrf,
-        vehicle_id,
-        error,
-        notice,
-        report: connection_report(app, &page, account_id, &fleet_token, fleet_account.as_ref())
+        report: connection_report(app, page, account_id, &fleet_token, fleet_account.as_ref())
             .await,
-    };
-    html_page(connection_page(&chrome, &view), page.cookie)
+    }
 }
 
 async fn connection_report(
@@ -572,36 +609,32 @@ async fn register_partner(
     if !csrf_ok(&headers, &form.csrf) {
         return (StatusCode::BAD_REQUEST, "csrf mismatch").into_response();
     }
-    if !page.admin {
-        return render_connection(
-            &app,
-            &headers,
-            form.vehicle_id,
-            Some("Un administrateur doit enregistrer le domaine."),
-            None,
-        )
-        .await;
+    match partner_core(&app, page.admin).await {
+        Ok(()) => Redirect::to(&connection_location(form.vehicle_id)).into_response(),
+        Err(message) => {
+            render_connection(&app, &headers, form.vehicle_id, Some(message), None).await
+        }
+    }
+}
+
+/// Register the partner domain with Tesla (admin only).
+pub(super) async fn partner_core(app: &AppState, admin: bool) -> Result<(), &'static str> {
+    if !admin {
+        return Err("Un administrateur doit enregistrer le domaine.");
     }
     match crate::partner::register(&app.inner.config).await {
         Ok(()) => {
             let mut cache = app.inner.links.lock().await;
             cache.partner = crate::connection::PartnerState::Registered;
             cache.partner_at = Some(Instant::now());
-            Redirect::to(&connection_location(form.vehicle_id)).into_response()
+            Ok(())
         }
         Err(err) => {
             tracing::warn!(
                 error = %crate::logs::redact_line(&err.to_string(), &[]),
                 "partner domain was not registered"
             );
-            render_connection(
-                &app,
-                &headers,
-                form.vehicle_id,
-                Some("L'enregistrement du domaine a été refusé."),
-                None,
-            )
-            .await
+            Err("L'enregistrement du domaine a été refusé.")
         }
     }
 }
@@ -614,36 +647,27 @@ async fn resend_telemetry(
     if signed_page(&app, &headers).await.is_none() || !csrf_ok(&headers, &form.csrf) {
         return (StatusCode::BAD_REQUEST, "csrf mismatch").into_response();
     }
-    if !app.inner.config.telemetry_enabled {
-        return render_connection(
-            &app,
-            &headers,
-            form.vehicle_id,
-            Some("La télémétrie n'est pas activée."),
-            None,
-        )
-        .await;
+    match telemetry_core(&app).await {
+        Ok(()) => Redirect::to(&connection_location(form.vehicle_id)).into_response(),
+        Err(message) => {
+            render_connection(&app, &headers, form.vehicle_id, Some(message), None).await
+        }
     }
-    let gate = crate::budget::gate(&app.inner.db, super::api::budget_query(&app, Utc::now())).await;
+}
+
+/// Push the Fleet Telemetry configuration again (console and Tailsa).
+pub(super) async fn telemetry_core(app: &AppState) -> Result<(), &'static str> {
+    if !app.inner.config.telemetry_enabled {
+        return Err("La télémétrie n'est pas activée.");
+    }
+    let gate = crate::budget::gate(&app.inner.db, super::api::budget_query(app, Utc::now())).await;
     if gate.blocks_vehicle_data() || gate.cap_reached() {
-        return render_connection(
-            &app,
-            &headers,
-            form.vehicle_id,
-            Some("Le budget Fleet est en pause. La configuration sera renvoyée quand il reprend."),
-            None,
-        )
-        .await;
+        return Err(
+            "Le budget Fleet est en pause. La configuration sera renvoyée quand il reprend.",
+        );
     }
     let Some(target) = app.inner.archive.telemetry.as_ref() else {
-        return render_connection(
-            &app,
-            &headers,
-            form.vehicle_id,
-            Some("Le certificat de télémétrie n'est pas chargé."),
-            None,
-        )
-        .await;
+        return Err("Le certificat de télémétrie n'est pas chargé.");
     };
     target.force().await;
     let Ok(fleet) = crate::ingest::FleetPoll::connect(
@@ -652,14 +676,7 @@ async fn resend_telemetry(
         app.inner.debug.clone(),
     )
     .map(|poll| poll.with_signing(crate::app::signing_from(&app.inner.config))) else {
-        return render_connection(
-            &app,
-            &headers,
-            form.vehicle_id,
-            Some("Le client Fleet n'a pas pu être ouvert."),
-            None,
-        )
-        .await;
+        return Err("Le client Fleet n'a pas pu être ouvert.");
     };
     let rows = named_vins(&app.inner.db, app.inner.fleet_account_id).await;
     let vehicles = rows
@@ -674,16 +691,9 @@ async fn resend_telemetry(
         .collect::<Vec<_>>();
     crate::ingest::subscribe_telemetry(&fleet, &app.inner.archive, &vehicles, false).await;
     if target.last_error().await.is_some() {
-        return render_connection(
-            &app,
-            &headers,
-            form.vehicle_id,
-            Some("La configuration n'a pas été envoyée."),
-            None,
-        )
-        .await;
+        return Err("La configuration n'a pas été envoyée.");
     }
-    Redirect::to(&connection_location(form.vehicle_id)).into_response()
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -1047,11 +1057,25 @@ async fn settings(State(app): State<AppState>, headers: HeaderMap) -> Response {
     let Some(page) = signed_page(&app, &headers).await else {
         return Redirect::to("/").into_response();
     };
+    let rows = settings_rows(&app, page.admin)
+        .into_iter()
+        .map(|(_, row)| row)
+        .collect::<Vec<_>>();
+    let override_form = page.admin.then(|| settings_override_form(&page.csrf));
+    let body = settings_page(
+        &chrome(&page, None, None, GlobalTab::Settings, false),
+        &rows,
+        override_form.as_deref(),
+    );
+    html_page(body, page.cookie)
+}
+
+/// Effective settings with their editable key ("" when read-only).
+pub(super) fn settings_rows(app: &AppState, admin: bool) -> Vec<(&'static str, SettingRow)> {
     let snap = app.inner.runtime.snapshot();
-    let rows = app
-        .inner
+    app.inner
         .config
-        .public_settings(page.admin)
+        .public_settings(admin)
         .into_iter()
         .map(|row| {
             let key = setting_key_for_label(row.label).unwrap_or("");
@@ -1065,20 +1089,16 @@ async fn settings(State(app): State<AppState>, headers: HeaderMap) -> Response {
             } else {
                 crate::settings::effective_row(&app.inner.config, &snap, key, row.label, row.value)
             };
-            SettingRow {
-                label: effective.label,
-                value: effective.value,
-                source: effective.source,
-            }
+            (
+                key,
+                SettingRow {
+                    label: effective.label,
+                    value: effective.value,
+                    source: effective.source,
+                },
+            )
         })
-        .collect::<Vec<_>>();
-    let override_form = page.admin.then(|| settings_override_form(&page.csrf));
-    let body = settings_page(
-        &chrome(&page, None, None, GlobalTab::Settings, false),
-        &rows,
-        override_form.as_deref(),
-    );
-    html_page(body, page.cookie)
+        .collect()
 }
 
 fn setting_key_for_label(label: &str) -> Option<&'static str> {
@@ -1205,8 +1225,50 @@ async fn system(State(app): State<AppState>, headers: HeaderMap) -> Response {
     html_page(body, page.cookie)
 }
 
-#[allow(clippy::format_push_string)]
-async fn system_status(app: &AppState, csrf: &str, admin: bool) -> String {
+/// Facts the System screen shows, shared by the console and Tailsa.
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub(crate) struct SystemFacts {
+    pub database_size: String,
+    pub migrations: i64,
+    pub default_rows: i64,
+    pub storage_alert: Option<&'static str>,
+    pub auth_mode: String,
+    pub oidc_configured: bool,
+    pub proxy_allowlist: usize,
+    pub fleet: FleetFacts,
+    pub accounts: Vec<AccountFacts>,
+    pub cursors: Vec<CursorFacts>,
+}
+
+/// Fleet API budget, already formatted for display.
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub(crate) struct FleetFacts {
+    pub pause: Option<&'static str>,
+    pub billing_paused: bool,
+    pub today_calls: String,
+    pub today_cost_usd: String,
+    pub month_calls: String,
+    pub month_cost_usd: String,
+    pub daily_cap: String,
+    pub monthly_cap: String,
+    pub blocked_since: Option<String>,
+    pub next_probe: Option<String>,
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub(crate) struct AccountFacts {
+    pub id: i64,
+    pub label: String,
+    pub status: String,
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub(crate) struct CursorFacts {
+    pub source: String,
+    pub cursor: i64,
+}
+
+pub(super) async fn system_facts(app: &AppState) -> SystemFacts {
     let size: String =
         sqlx::query_scalar("SELECT pg_size_pretty(pg_database_size(current_database()))")
             .fetch_one(&app.inner.db)
@@ -1230,65 +1292,105 @@ async fn system_status(app: &AppState, csrf: &str, admin: bool) -> String {
             .fetch_all(&app.inner.db)
             .await
             .unwrap_or_default();
-    let alert = crate::system::storage_alert(default_rows, chrono::Utc::now().year());
     let gate = crate::budget::gate(
         &app.inner.db,
         super::api::budget_query(app, chrono::Utc::now()),
     )
     .await;
     app.inner.debug.set_budget_banner(gate.debug_line());
-    let mode = escape_html(&app.inner.config.auth_mode);
-    let oidc = if app.inner.config.oidc_issuer.is_some() {
+    let tz = app.inner.config.timezone.parse().unwrap_or(chrono_tz::UTC);
+    let count = |value| super::format::number(crate::budget::as_display_f64(value), 0);
+    SystemFacts {
+        database_size: size,
+        migrations,
+        default_rows,
+        storage_alert: crate::system::storage_alert(default_rows, chrono::Utc::now().year()),
+        auth_mode: app.inner.config.auth_mode.clone(),
+        oidc_configured: app.inner.config.oidc_issuer.is_some(),
+        proxy_allowlist: app.inner.config.proxy_allowlist.len(),
+        fleet: FleetFacts {
+            pause: gate.pause.map(crate::budget::PauseKind::system_banner),
+            billing_paused: gate.pause == Some(crate::budget::PauseKind::Billing),
+            today_calls: count(gate.today_calls),
+            today_cost_usd: super::format::number(gate.today_cost_usd(), 3),
+            month_calls: count(gate.month_calls),
+            month_cost_usd: super::format::number(gate.month_cost_usd(), 3),
+            daily_cap: count(gate.daily_cap),
+            monthly_cap: count(gate.monthly_cap),
+            blocked_since: gate
+                .block
+                .as_ref()
+                .map(|block| super::format::moment(block.since, tz)),
+            next_probe: gate
+                .block
+                .as_ref()
+                .map(|block| super::format::moment(block.next_probe, tz)),
+        },
+        accounts: accounts
+            .into_iter()
+            .map(|(id, label, status)| AccountFacts { id, label, status })
+            .collect(),
+        cursors: cursors
+            .into_iter()
+            .map(|(source, cursor)| CursorFacts { source, cursor })
+            .collect(),
+    }
+}
+
+#[allow(clippy::format_push_string)]
+async fn system_status(app: &AppState, csrf: &str, admin: bool) -> String {
+    let facts = system_facts(app).await;
+    let size = escape_html(&facts.database_size);
+    let migrations = facts.migrations;
+    let default_rows = facts.default_rows;
+    let mode = escape_html(&facts.auth_mode);
+    let oidc = if facts.oidc_configured {
         "configuré"
     } else {
         "absent"
     };
-    let allow = app.inner.config.proxy_allowlist.len();
+    let allow = facts.proxy_allowlist;
     let mut text = format!(
         "<section class=\"card\"><h2>Base</h2><p>Taille {size}. Migrations appliquées : {migrations}. Lignes dans positions_default : {default_rows}. Auth {mode}, OIDC {oidc}, allowlist {allow}.</p>"
     );
-    if let Some(alert) = alert {
+    if let Some(alert) = facts.storage_alert {
         text.push_str(&format!(
             "<p class=\"banner bad\" role=\"alert\">{alert}</p>"
         ));
     }
     text.push_str("<h2>Fleet API</h2>");
-    if let Some(kind) = gate.pause {
+    let fleet = &facts.fleet;
+    if let Some(pause) = fleet.pause {
         text.push_str(&format!(
             "<p class=\"banner bad\" role=\"alert\">{}</p>",
-            escape_html(kind.system_banner())
+            escape_html(pause)
         ));
     }
-    let today = super::format::number(crate::budget::as_display_f64(gate.today_calls), 0);
-    let month = super::format::number(crate::budget::as_display_f64(gate.month_calls), 0);
-    let today_cost = super::format::number(gate.today_cost_usd(), 3);
-    let month_cost = super::format::number(gate.month_cost_usd(), 3);
-    let daily_label = super::format::number(crate::budget::as_display_f64(gate.daily_cap), 0);
-    let monthly_label = super::format::number(crate::budget::as_display_f64(gate.monthly_cap), 0);
     text.push_str(&format!(
-        "<p>Aujourd'hui {today} appels ({today_cost} USD). Mois {month} appels ({month_cost} USD). Plafonds {daily_label} / jour et {monthly_label} / mois.</p>"
+        "<p>Aujourd'hui {} appels ({} USD). Mois {} appels ({} USD). Plafonds {} / jour et {} / mois.</p>",
+        fleet.today_calls, fleet.today_cost_usd, fleet.month_calls, fleet.month_cost_usd, fleet.daily_cap, fleet.monthly_cap
     ));
     text.push_str(
         "<p class=\"muted\">Estimation : 1 USD pour 500 appels vehicle_data, avant le crédit mensuel de 10 USD. Les réponses 408 comptent.</p>",
     );
-    if let Some(block) = gate.block {
-        let tz = app.inner.config.timezone.parse().unwrap_or(chrono_tz::UTC);
-        let since = escape_html(&super::format::moment(block.since, tz));
-        let next = escape_html(&super::format::moment(block.next_probe, tz));
+    if let (Some(since), Some(next)) = (&fleet.blocked_since, &fleet.next_probe) {
+        let since = escape_html(since);
+        let next = escape_html(next);
         text.push_str(&format!(
             "<p>Bloqué par Tesla depuis {since}, prochain test à {next}.</p>"
         ));
     }
-    if admin && gate.pause == Some(crate::budget::PauseKind::Billing) {
+    if admin && fleet.billing_paused {
         let csrf = escape_html(csrf);
         text.push_str(&format!(
             "<form method=\"post\" action=\"/system/fleet/resume\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\"><button type=\"submit\">Reprendre vehicle_data</button></form>"
         ));
     }
     text.push_str("<h2>Comptes Tesla</h2><ul class=\"list\">");
-    for (id, label, status) in &accounts {
-        let label = escape_html(label);
-        let status = escape_html(status);
+    for account in &facts.accounts {
+        let id = account.id;
+        let label = escape_html(&account.label);
+        let status = escape_html(&account.status);
         text.push_str(&format!("<li><span>{label} · {status}</span>"));
         if admin {
             let csrf = escape_html(csrf);
@@ -1312,8 +1414,9 @@ async fn system_status(app: &AppState, csrf: &str, admin: bool) -> String {
         ));
     }
     text.push_str("<h2>Curseurs d'import</h2><ul class=\"list\">");
-    for (source, cursor) in cursors {
-        let source = escape_html(&source);
+    for item in &facts.cursors {
+        let source = escape_html(&item.source);
+        let cursor = item.cursor;
         text.push_str(&format!("<li><span>{source} · {cursor}</span></li>"));
     }
     text.push_str(
@@ -1340,17 +1443,25 @@ async fn resume_fleet(
     if !csrf_ok(&headers, &form.csrf) || !principal.is_admin() {
         return (StatusCode::FORBIDDEN, "admin required").into_response();
     }
+    match resume_core(&app).await {
+        Ok(()) => Redirect::to("/system").into_response(),
+        Err(message) => (StatusCode::BAD_GATEWAY, message).into_response(),
+    }
+}
+
+/// Clear the Fleet billing pause. The caller checks admin.
+pub(super) async fn resume_core(app: &AppState) -> Result<(), &'static str> {
     if let Err(err) = crate::budget::resume_billing(&app.inner.db).await {
         tracing::warn!(error = %err, "fleet billing pause was not cleared");
-        return (StatusCode::BAD_GATEWAY, "resume failed").into_response();
+        return Err("resume failed");
     }
     let gate = crate::budget::gate(
         &app.inner.db,
-        super::api::budget_query(&app, chrono::Utc::now()),
+        super::api::budget_query(app, chrono::Utc::now()),
     )
     .await;
     app.inner.debug.set_budget_banner(gate.debug_line());
-    Redirect::to("/system").into_response()
+    Ok(())
 }
 
 async fn backup(State(app): State<AppState>, headers: HeaderMap) -> Response {
@@ -1437,15 +1548,30 @@ async fn add_account(
     if !csrf_ok(&headers, &form.csrf) || !principal.is_admin() || !principal.sudo_active() {
         return (StatusCode::FORBIDDEN, "sudo required").into_response();
     }
-    let label = form.label.trim();
-    if label.is_empty() {
-        return (StatusCode::BAD_REQUEST, "label required").into_response();
+    match add_account_core(&app, &form.label).await {
+        Ok(()) => Redirect::to("/system").into_response(),
+        Err(message) => (StatusCode::BAD_REQUEST, message).into_response(),
     }
-    let _ = sqlx::query("INSERT INTO tesla_accounts (label, kind) VALUES ($1, 'fleet')")
+}
+
+/// Add an empty Fleet account row. The caller checks admin and sudo.
+pub(super) async fn add_account_core(app: &AppState, label: &str) -> Result<(), &'static str> {
+    let label = label.trim();
+    if label.is_empty() {
+        return Err("label required");
+    }
+    if label.chars().count() > 80 {
+        return Err("label too long");
+    }
+    sqlx::query("INSERT INTO tesla_accounts (label, kind) VALUES ($1, 'fleet')")
         .bind(label)
         .execute(&app.inner.db)
-        .await;
-    Redirect::to("/system").into_response()
+        .await
+        .map(|_| ())
+        .map_err(|err| {
+            tracing::warn!(error = %crate::error::redact_secrets(&err.to_string()), "account was not added");
+            "account was not added"
+        })
 }
 
 async fn disconnect_account(
@@ -1460,13 +1586,24 @@ async fn disconnect_account(
     if !csrf_ok(&headers, &form.csrf) || !principal.is_admin() || !principal.sudo_active() {
         return (StatusCode::FORBIDDEN, "sudo required").into_response();
     }
-    let _ = sqlx::query(
+    let _ = disconnect_account_core(&app, id).await;
+    Redirect::to("/system").into_response()
+}
+
+/// Forget one account's tokens. Returns whether a row changed. The caller
+/// checks admin and sudo.
+pub(super) async fn disconnect_account_core(app: &AppState, id: i64) -> Result<bool, &'static str> {
+    sqlx::query(
         "UPDATE tesla_accounts SET tokens = NULL, status = 'disconnected', last_error = NULL WHERE id = $1",
     )
     .bind(id)
     .execute(&app.inner.db)
-    .await;
-    Redirect::to("/system").into_response()
+    .await
+    .map(|done| done.rows_affected() > 0)
+    .map_err(|err| {
+        tracing::warn!(error = %crate::error::redact_secrets(&err.to_string()), "account was not disconnected");
+        "account was not disconnected"
+    })
 }
 
 async fn security(State(app): State<AppState>, headers: HeaderMap) -> Response {
@@ -1585,13 +1722,24 @@ async fn login(
     let id = match outcome {
         crate::identity::LoginResult::Session(issued) => issued.id,
         crate::identity::LoginResult::Locked => {
-            return login_page_response(&app, &headers, Some("Compte temporairement bloqué"));
+            return login_page_response(
+                &app,
+                &headers,
+                Some("Compte temporairement bloqué"),
+                super::next::safe_next(&form.next),
+            );
         }
         crate::identity::LoginResult::Rejected => {
-            return login_page_response(&app, &headers, Some("Mot de passe incorrect"));
+            return login_page_response(
+                &app,
+                &headers,
+                Some("Mot de passe incorrect"),
+                super::next::safe_next(&form.next),
+            );
         }
     };
-    let mut response = Redirect::to("/").into_response();
+    let target = super::next::safe_next(&form.next).unwrap_or("/");
+    let mut response = Redirect::to(target).into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
         HeaderValue::from_str(&crate::identity::session_cookie(&id)).unwrap_or(
@@ -1846,20 +1994,23 @@ async fn disconnect(
     if ui_session(&app, &headers).await.is_none() || !csrf_ok(&headers, &form.csrf) {
         return (StatusCode::BAD_REQUEST, "csrf mismatch").into_response();
     }
-    if form.confirm != "disconnect" {
-        return render_connection(
-            &app,
-            &headers,
-            form.vehicle_id,
-            Some(
-                "Confirmez la déconnexion pour effacer les jetons. Les données des véhicules sont conservées.",
-            ),
-            None,
-        )
-        .await;
+    match disconnect_core(&app, &form.confirm).await {
+        Ok(()) => Redirect::to(&connection_location(form.vehicle_id)).into_response(),
+        Err(message) => {
+            render_connection(&app, &headers, form.vehicle_id, Some(message), None).await
+        }
+    }
+}
+
+/// Forget the Fleet tokens and stop telemetry; vehicle data stays.
+pub(super) async fn disconnect_core(app: &AppState, confirm: &str) -> Result<(), &'static str> {
+    if confirm != "disconnect" {
+        return Err(
+            "Confirmez la déconnexion pour effacer les jetons. Les données des véhicules sont conservées.",
+        );
     }
     let rows = named_vins(&app.inner.db, app.inner.fleet_account_id).await;
-    stop_telemetry(&app, &rows).await;
+    stop_telemetry(app, &rows).await;
     if let Some(target) = app.inner.archive.telemetry.as_ref() {
         let vins = rows.iter().map(|row| row.vin.clone()).collect::<Vec<_>>();
         target.forget(&vins).await;
@@ -1881,18 +2032,11 @@ async fn disconnect(
         cache.pairing_at = None;
     }
     if !fleet_cleared {
-        return render_connection(
-            &app,
-            &headers,
-            form.vehicle_id,
-            Some(
-                "Les jetons n'ont pas tous été effacés. Les données des véhicules sont toujours là.",
-            ),
-            None,
-        )
-        .await;
+        return Err(
+            "Les jetons n'ont pas tous été effacés. Les données des véhicules sont toujours là.",
+        );
     }
-    Redirect::to(&connection_location(form.vehicle_id)).into_response()
+    Ok(())
 }
 
 async fn stop_telemetry(app: &AppState, rows: &[NamedVin]) {
@@ -1952,7 +2096,31 @@ async fn delete_vehicle(
             page.cookie,
         );
     }
-    let typed = form.confirm.trim();
+    match delete_vehicle_core(&app, id, &form.confirm).await {
+        Ok(VehicleDeletion::Deleted) => Redirect::to("/connection").into_response(),
+        Ok(VehicleDeletion::Missing) => html_page(
+            missing_page(&chrome(&page, None, None, GlobalTab::None, false)),
+            page.cookie,
+        ),
+        Err(message) => render_connection(&app, &headers, Some(id), Some(message), None).await,
+    }
+}
+
+/// Result of a confirmed vehicle deletion.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum VehicleDeletion {
+    Deleted,
+    Missing,
+}
+
+/// Delete one vehicle's data once the typed name matches. The caller checks
+/// admin, sudo and visibility.
+pub(super) async fn delete_vehicle_core(
+    app: &AppState,
+    id: i64,
+    confirm: &str,
+) -> Result<VehicleDeletion, &'static str> {
+    let typed = confirm.trim();
     let stored: Option<(String,)> =
         sqlx::query_as("SELECT COALESCE(NULLIF(name, ''), 'Véhicule') FROM vehicles WHERE id = $1")
             .bind(id)
@@ -1961,40 +2129,20 @@ async fn delete_vehicle(
             .ok()
             .flatten();
     let Some((name,)) = stored else {
-        return html_page(
-            missing_page(&chrome(&page, None, None, GlobalTab::None, false)),
-            page.cookie,
-        );
+        return Ok(VehicleDeletion::Missing);
     };
     if typed.is_empty() || typed.len() > 120 || name.trim() != typed {
-        return render_connection(
-            &app,
-            &headers,
-            Some(id),
-            Some("Le nom ne correspond pas. Aucune donnée n'a été supprimée."),
-            None,
-        )
-        .await;
+        return Err("Le nom ne correspond pas. Aucune donnée n'a été supprimée.");
     }
     match crate::persist::delete_vehicle_data(&app.inner.db, id).await {
-        Ok(true) => Redirect::to("/connection").into_response(),
-        Ok(false) => html_page(
-            missing_page(&chrome(&page, None, None, GlobalTab::None, false)),
-            page.cookie,
-        ),
+        Ok(true) => Ok(VehicleDeletion::Deleted),
+        Ok(false) => Ok(VehicleDeletion::Missing),
         Err(err) => {
             tracing::warn!(
                 error = %crate::logs::redact_line(&err.to_string(), &[]),
                 "vehicle data was not deleted"
             );
-            render_connection(
-                &app,
-                &headers,
-                Some(id),
-                Some("La suppression a échoué. Les autres véhicules n'ont pas été touchés."),
-                None,
-            )
-            .await
+            Err("La suppression a échoué. Les autres véhicules n'ont pas été touchés.")
         }
     }
 }
@@ -2007,21 +2155,26 @@ async fn fleet_refresh(
     if ui_session(&app, &headers).await.is_none() || !csrf_ok(&headers, &form.csrf) {
         return (StatusCode::BAD_REQUEST, "csrf mismatch").into_response();
     }
-    let failed = |message: &str| message.to_owned();
-    let outcome = match app.inner.session.force_refresh().await {
-        Ok(_) => None,
+    match refresh_core(&app).await {
+        Ok(()) => Redirect::to(&connection_location(form.vehicle_id)).into_response(),
+        Err(message) => {
+            render_connection(&app, &headers, form.vehicle_id, Some(message), None).await
+        }
+    }
+}
+
+/// Force a Fleet token refresh.
+pub(super) async fn refresh_core(app: &AppState) -> Result<(), &'static str> {
+    match app.inner.session.force_refresh().await {
+        Ok(_) => Ok(()),
         Err(err) => {
             tracing::warn!(
                 error = %crate::logs::redact_line(&err.to_string(), &[]),
                 "fleet token refresh failed"
             );
-            Some(failed("Le rafraîchissement Fleet a été refusé."))
+            Err("Le rafraîchissement Fleet a été refusé.")
         }
-    };
-    if let Some(message) = outcome {
-        return render_connection(&app, &headers, form.vehicle_id, Some(&message), None).await;
     }
-    Redirect::to(&connection_location(form.vehicle_id)).into_response()
 }
 
 async fn create_token(
@@ -2158,7 +2311,12 @@ pub(super) fn ensure_csrf(app: &AppState, headers: &HeaderMap) -> Result<CsrfIss
     Ok(CsrfIssued(value, Some(header)))
 }
 
-fn login_page_response(app: &AppState, headers: &HeaderMap, error: Option<&str>) -> Response {
+fn login_page_response(
+    app: &AppState,
+    headers: &HeaderMap,
+    error: Option<&str>,
+    next: Option<&str>,
+) -> Response {
     let csrf = cookie(headers, "tl_csrf").unwrap_or("").to_owned();
     let mut set_cookie = None;
     let csrf = if csrf.is_empty() {
@@ -2174,7 +2332,7 @@ fn login_page_response(app: &AppState, headers: &HeaderMap, error: Option<&str>)
     } else {
         csrf
     };
-    html_page(login_page(&csrf, error), set_cookie)
+    html_page(login_page(&csrf, error, next), set_cookie)
 }
 
 pub(super) fn csrf_ok(headers: &HeaderMap, form: &str) -> bool {

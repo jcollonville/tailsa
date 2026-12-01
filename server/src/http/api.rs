@@ -753,7 +753,8 @@ pub(crate) fn drive_select(tail: &str) -> String {
                 end_addr.display_name AS end_address,
                 d.start_geofence_id, d.end_geofence_id,
                 start_fence.name AS start_geofence,
-                end_fence.name AS end_geofence
+                end_fence.name AS end_geofence,
+                d.note, d.tag, d.source
          FROM drives d
          LEFT JOIN addresses start_addr ON start_addr.id = d.start_address_id
          LEFT JOIN addresses end_addr ON end_addr.id = d.end_address_id
@@ -773,7 +774,8 @@ pub(crate) fn charge_select(tail: &str) -> String {
                 c.outside_temp_avg_c, c.address_id,
                 addr.display_name AS address,
                 c.geofence_id,
-                fence.name AS geofence
+                fence.name AS geofence,
+                c.note, c.source
          FROM charges c
          LEFT JOIN addresses addr ON addr.id = c.address_id
          LEFT JOIN geofences fence ON fence.id = c.geofence_id
@@ -1183,6 +1185,12 @@ pub(crate) struct DriveJson {
     pub end_geofence_id: Option<i64>,
     pub start_geofence: Option<String>,
     pub end_geofence: Option<String>,
+    /// Free text note set in the console or Tailsa.
+    pub note: Option<String>,
+    /// Short label set in the console or Tailsa.
+    pub tag: Option<String>,
+    /// Where the drive came from (`poll`, `stream`, `telemetry`, `teslamate`, `manual`…).
+    pub source: String,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -1263,6 +1271,10 @@ pub(crate) struct ChargeJson {
     pub address: Option<String>,
     pub geofence_id: Option<i64>,
     pub geofence: Option<String>,
+    /// Free text note set in the console or Tailsa.
+    pub note: Option<String>,
+    /// Where the charge came from (`poll`, `telemetry`, `teslamate`, `manual`…).
+    pub source: String,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]

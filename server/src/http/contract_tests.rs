@@ -16,9 +16,13 @@ use crate::crypto::sha256_hex;
 use crate::http::router;
 use crate::test_util::TestDb;
 
-const SESSION: &str = "__Host-tl_session";
+pub(super) const SESSION: &str = "__Host-tl_session";
 
-async fn call(state: &AppState, uri: &str, headers: &[(&str, &str)]) -> (StatusCode, Value) {
+pub(super) async fn call(
+    state: &AppState,
+    uri: &str,
+    headers: &[(&str, &str)],
+) -> (StatusCode, Value) {
     let mut builder = Request::builder().uri(uri);
     for (name, value) in headers {
         builder = builder.header(*name, *value);
@@ -33,7 +37,7 @@ async fn call(state: &AppState, uri: &str, headers: &[(&str, &str)]) -> (StatusC
     (status, json)
 }
 
-async fn user(db: &TestDb, name: &str, role: &str, ready: bool) -> i64 {
+pub(super) async fn user(db: &TestDb, name: &str, role: &str, ready: bool) -> i64 {
     sqlx::query_scalar(
         "INSERT INTO users (username, password_hash, role, must_change_password, totp_enabled)
          VALUES ($1, 'x', $2, $3, $4) RETURNING id",
@@ -47,7 +51,7 @@ async fn user(db: &TestDb, name: &str, role: &str, ready: bool) -> i64 {
     .unwrap()
 }
 
-async fn session(db: &TestDb, user_id: i64) -> String {
+pub(super) async fn session(db: &TestDb, user_id: i64) -> String {
     let raw = format!("session-{user_id}-{}", sha256_hex(&user_id.to_string()));
     sqlx::query(
         "INSERT INTO sessions (id_hash, user_id, expires_at, ip)
@@ -61,7 +65,7 @@ async fn session(db: &TestDb, user_id: i64) -> String {
     format!("{SESSION}={raw}")
 }
 
-async fn vehicle(db: &TestDb, vin: &str, name: &str) -> i64 {
+pub(super) async fn vehicle(db: &TestDb, vin: &str, name: &str) -> i64 {
     sqlx::query_scalar("INSERT INTO vehicles (vin, name) VALUES ($1, $2) RETURNING id")
         .bind(vin)
         .bind(name)

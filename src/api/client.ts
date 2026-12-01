@@ -35,7 +35,7 @@ export type VehicleListQuery = NonNullable<paths["/api/v1/vehicles/{id}/drives"]
 
 type ListQuery = NonNullable<paths["/api/v1/drives"]["get"]["parameters"]["query"]>;
 
-/** No signed-in session (or setup unfinished): send the user to the console login. */
+/** No signed-in session, and no remembered device to renew it: send the user to the console login. */
 export class AuthRequiredError extends Error {
   constructor() {
     super("Connexion requise");
@@ -94,12 +94,65 @@ export interface ApiOptions {
 
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/** Trades the remembered-device cookie (HttpOnly, never visible here) for a new session. */
+const REFRESH_PATH = "/api/v1/auth/refresh";
+
+/**
+ * Wraps `fetch`: a 401 triggers one refresh shared by every request refused
+ * meanwhile, then replays the request once. A second 401, or a failed refresh,
+ * is returned as is (the caller then shows the login). The refresh itself is
+ * never retried, so there is no loop.
+ */
+function withRefresh(
+  fetchImpl: typeof fetch,
+  baseUrl: string,
+  csrf: { get(): string | undefined; set(value: string): void },
+): (request: Request) => Promise<Response> {
+  let pending: Promise<boolean> | undefined;
+  const refresh = (): Promise<boolean> => {
+    pending ??= (async () => {
+      try {
+        const response = await fetchImpl(
+          new Request(`${baseUrl}${REFRESH_PATH}`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "x-tailsa-refresh": "1" },
+          }),
+        );
+        if (!response.ok) return false;
+        const body: unknown = await response.json().catch(() => undefined);
+        if (typeof body === "object" && body !== null && "csrf" in body && typeof body.csrf === "string") {
+          csrf.set(body.csrf);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    })().finally(() => {
+      pending = undefined;
+    });
+    return pending;
+  };
+  return async (request: Request) => {
+    const replay = request.clone();
+    const response = await fetchImpl(request);
+    if (response.status !== 401 || new URL(request.url, "http://local").pathname === REFRESH_PATH) return response;
+    if (!(await refresh())) return response;
+    const token = csrf.get();
+    if (!SAFE.has(replay.method) && token !== undefined) replay.headers.set("x-csrf-token", token);
+    return fetchImpl(replay);
+  };
+}
+
 function refused(error: unknown): never {
   if (error instanceof ApiError && error.status === 422) throw new ApiError(422, refusalMessage(error.message));
   throw error;
 }
 
-/** Same-origin JSON API client. The browser session cookie authenticates; no token is stored. */
+/**
+ * Same-origin JSON API client. The browser session cookie authenticates; no token is stored.
+ * An expired session is renewed once through the remembered-device cookie, if any.
+ */
 export function createApi(options: ApiOptions = {}) {
   let csrf: string | undefined;
   const csrfMiddleware: Middleware = {
@@ -108,9 +161,15 @@ export function createApi(options: ApiOptions = {}) {
       return request;
     },
   };
-  const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
+  const baseUrl = options.baseUrl ?? "";
+  const fetchImpl = withRefresh(options.fetch ?? globalThis.fetch.bind(globalThis), baseUrl, {
+    get: () => csrf,
+    set: (value) => {
+      csrf = value;
+    },
+  });
   const client = createClient<paths>({
-    baseUrl: options.baseUrl ?? "",
+    baseUrl,
     credentials: "same-origin",
     fetch: fetchImpl,
   });

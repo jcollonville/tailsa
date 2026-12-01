@@ -36,6 +36,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trade the remembered-device cookie for a new session.
+         * @description The `__Secure-tl_refresh` cookie (HttpOnly, `Path=/api/v1/auth/refresh`) is
+         *     rotated on every use; reusing a replaced one revokes the device. Requires a
+         *     same-origin `Origin` and `X-Tailsa-Refresh: 1`.
+         */
+        post: operations["refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/charges": {
         parameters: {
             query?: never;
@@ -1378,6 +1400,10 @@ export interface components {
             /** Format: int64 */
             drives: number;
         };
+        RefreshJson: {
+            /** @description Anti-CSRF token to send as `X-CSRF-Token` on state-changing requests. */
+            csrf: string;
+        };
         RoutePoint: {
             /** Format: double */
             latitude: number;
@@ -1781,6 +1807,47 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    refresh: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Must be `1` */
+                "X-Tailsa-Refresh": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description New session cookie (and rotated refresh cookie) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshJson"];
+                };
+            };
+            /** @description No valid remembered device; the cookie is cleared */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a same-origin request from the app */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

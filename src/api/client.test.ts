@@ -123,3 +123,117 @@ describe("compatibility", () => {
     expect(result.ok ? "" : result.message).toContain("version 2");
   });
 });
+
+type Reply = [number, unknown];
+
+/** Each path answers its replies in order; the last one repeats. */
+function scriptedFetch(script: Record<string, Reply[]>) {
+  const calls: Call[] = [];
+  const seen: Record<string, number> = {};
+  const impl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const request = input instanceof Request ? input : new Request(String(input), init);
+    const url = new URL(request.url);
+    calls.push({ url: url.pathname + url.search, init, request });
+    const replies = script[url.pathname] ?? [[404, { error: "not found" }]];
+    const index = Math.min(seen[url.pathname] ?? 0, replies.length - 1);
+    seen[url.pathname] = (seen[url.pathname] ?? 0) + 1;
+    const [status, body] = replies[index] ?? [404, { error: "not found" }];
+    await Promise.resolve();
+    if (status === 204) return new Response(null, { status });
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  };
+  const count = (path: string) => calls.filter((call) => call.url.split("?")[0] === path).length;
+  return { impl, calls, count };
+}
+
+const REFRESH = "/api/v1/auth/refresh";
+const vehicle = { id: 1, vin: "X", car_render: false };
+
+describe("remembered device", () => {
+  it("refreshes the session once on 401 and replays the request", async () => {
+    const { impl, calls, count } = scriptedFetch({
+      "/api/v1/vehicles": [[401, { error: "unauthorized" }], [200, [vehicle]]],
+      [REFRESH]: [[200, { csrf: "fresh" }]],
+    });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    expect((await api.vehicles()).map((v) => v.id)).toEqual([1]);
+    expect(count(REFRESH)).toBe(1);
+    expect(count("/api/v1/vehicles")).toBe(2);
+    const refresh = calls.find((call) => call.url === REFRESH)?.request;
+    expect(refresh?.method).toBe("POST");
+    expect(refresh?.headers.get("x-tailsa-refresh")).toBe("1");
+    expect(refresh?.credentials).toBe("same-origin");
+  });
+
+  it("goes to the login when the device is not remembered", async () => {
+    const { impl, count } = scriptedFetch({
+      "/api/v1/me": [[401, { error: "unauthorized" }]],
+      [REFRESH]: [[401, { error: "unauthorized" }]],
+    });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    await expect(api.me()).rejects.toBeInstanceOf(AuthRequiredError);
+    expect(count(REFRESH)).toBe(1);
+    expect(count("/api/v1/me")).toBe(1);
+  });
+
+  it("does not loop when the replayed request is still refused", async () => {
+    const { impl, count } = scriptedFetch({
+      "/api/v1/vehicles": [[401, { error: "unauthorized" }]],
+      [REFRESH]: [[200, { csrf: "fresh" }]],
+    });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    await expect(api.vehicles()).rejects.toBeInstanceOf(AuthRequiredError);
+    expect(count(REFRESH)).toBe(1);
+    expect(count("/api/v1/vehicles")).toBe(2);
+  });
+
+  it("shares one refresh between requests refused together", async () => {
+    const { impl, count } = scriptedFetch({
+      "/api/v1/vehicles": [[401, { error: "unauthorized" }], [401, { error: "unauthorized" }], [200, [vehicle]]],
+      [REFRESH]: [[200, { csrf: "fresh" }]],
+    });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    const [first, second] = await Promise.all([api.vehicles(), api.vehicles()]);
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+    expect(count(REFRESH)).toBe(1);
+  });
+
+  it("replays a write with its body and the new CSRF token", async () => {
+    const { impl, calls } = scriptedFetch({
+      "/api/v1/me": [[200, { username: "jean", admin: true, sudo: false, last_vehicle: null, csrf: "old" }]],
+      "/api/v1/vehicles/1/charges/7": [[401, { error: "unauthorized" }], [204, null]],
+      [REFRESH]: [[200, { csrf: "fresh" }]],
+    });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    await api.me();
+    await api.editCharge(1, 7, { cost: 6.3, note: null });
+    const patches = calls.filter((call) => call.request.method === "PATCH");
+    expect(patches).toHaveLength(2);
+    expect(patches[0]?.request.headers.get("x-csrf-token")).toBe("old");
+    expect(patches[1]?.request.headers.get("x-csrf-token")).toBe("fresh");
+    expect(await patches[1]?.request.json()).toEqual({ cost: 6.3, note: null });
+  });
+
+  it("also refreshes for raw requests", async () => {
+    const { impl, count } = scriptedFetch({
+      "/api/v1/anything": [[401, { error: "unauthorized" }], [200, {}]],
+      [REFRESH]: [[200, { csrf: "fresh" }]],
+    });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    const response = await api.raw.fetch(new Request(`${base}/api/v1/anything`));
+    expect(response.status).toBe(200);
+    expect(count(REFRESH)).toBe(1);
+  });
+
+  it("tries again on a later expiry", async () => {
+    const { impl, count } = scriptedFetch({
+      "/api/v1/vehicles": [[401, { error: "unauthorized" }], [200, [vehicle]], [401, { error: "unauthorized" }], [200, [vehicle]]],
+      [REFRESH]: [[200, { csrf: "fresh" }]],
+    });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    await api.vehicles();
+    await api.vehicles();
+    expect(count(REFRESH)).toBe(2);
+  });
+});

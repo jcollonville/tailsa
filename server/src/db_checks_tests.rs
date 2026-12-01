@@ -118,3 +118,97 @@ async fn existing_rows_never_block_the_migration() {
         ]
     );
 }
+
+#[tokio::test]
+async fn a_held_lock_makes_the_migration_fail_cleanly_instead_of_waiting() {
+    let Some(db) = TestDb::create("db_checks_lock").await else {
+        return;
+    };
+    let full = sqlx::migrate!("./migrations");
+    let migration = full
+        .migrations
+        .iter()
+        .find(|migration| migration.version == 18)
+        .unwrap();
+    // `SET LOCAL` only lasts inside a transaction: sqlx wraps each migration in
+    // one unless the file opts out with `-- no-transaction`.
+    assert!(!migration.no_tx);
+    assert!(
+        migration
+            .sql
+            .trim_start()
+            .lines()
+            .any(|line| line.trim() == "SET LOCAL lock_timeout = '5s';")
+    );
+    let mut before = sqlx::migrate!("./migrations");
+    before.migrations = Cow::Owned(
+        full.migrations
+            .iter()
+            .filter(|migration| migration.version < 18)
+            .cloned()
+            .collect(),
+    );
+    let guard = crate::test_util::MIGRATION.lock().await;
+    before.run(&db.pool).await.unwrap();
+    drop(guard);
+
+    // A logger transaction that has read `charges` and is still open.
+    let mut logger = db.pool.begin().await.unwrap();
+    sqlx::query("SELECT count(*) FROM charges")
+        .execute(&mut *logger)
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    let guard = crate::test_util::MIGRATION.lock().await;
+    let failed = full.run(&db.pool).await.unwrap_err();
+    drop(guard);
+    let waited = started.elapsed();
+    assert!(failed.to_string().contains("lock timeout"), "{failed}");
+    assert!(waited < std::time::Duration::from_secs(15), "{waited:?}");
+    // Nothing half-applied: no constraint, version 18 not recorded.
+    let constraints: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_constraint WHERE conname IN
+         ('charges_cost_check', 'charges_period_check', 'drives_period_check')",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(constraints, 0);
+    let recorded: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations WHERE version = 18")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(recorded, 0);
+    // The session setting did not leak: a later statement can wait as usual.
+    let timeout: String = sqlx::query_scalar("SHOW lock_timeout")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(timeout, "0");
+
+    logger.rollback().await.unwrap();
+    let guard = crate::test_util::MIGRATION.lock().await;
+    full.run(&db.pool).await.unwrap();
+    drop(guard);
+}
+
+#[tokio::test]
+async fn the_rollback_sql_undoes_0018() {
+    let Some(db) = TestDb::migrated("db_checks_rollback").await else {
+        return;
+    };
+    // The manual rollback in the pull request description, verbatim.
+    let mut tx = db.pool.begin().await.unwrap();
+    for statement in [
+        "ALTER TABLE charges DROP CONSTRAINT charges_cost_check, DROP CONSTRAINT charges_period_check",
+        "ALTER TABLE drives DROP CONSTRAINT drives_period_check",
+        "DELETE FROM _sqlx_migrations WHERE version = 18",
+    ] {
+        sqlx::query(statement).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let guard = crate::test_util::MIGRATION.lock().await;
+    sqlx::migrate!("./migrations").run(&db.pool).await.unwrap();
+    drop(guard);
+}

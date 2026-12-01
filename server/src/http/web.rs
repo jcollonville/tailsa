@@ -9,7 +9,8 @@
 //! symlinks are skipped, and sizes are capped, so a request path can only
 //! select one of those files and never touches the file system. Unknown
 //! extension-less paths fall back to `index.html` for client-side routing.
-//! The usual security headers (CSP with nonce, `nosniff`, frame denial) apply.
+//! The usual security headers apply, with a stricter CSP than the console
+//! (no nonce, no inline style attribute, explicit WebSocket origin).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -187,6 +188,11 @@ fn content_type(path: &str) -> Option<&'static str> {
         "txt" => "text/plain; charset=utf-8",
         _ => return None,
     })
+}
+
+/// `/app` and everything under it.
+pub(super) fn is_tailsa_path(path: &str) -> bool {
+    path == "/app" || path.starts_with("/app/")
 }
 
 pub(super) fn routes() -> Router<AppState> {
@@ -434,7 +440,7 @@ mod tests {
                 &response,
                 header::HeaderName::from_static("content-security-policy")
             )
-            .contains("script-src 'self' 'nonce-")
+            .contains("frame-ancestors 'none'")
         );
         assert!(body(response).await.contains("Tailsa n'est pas installé"));
     }

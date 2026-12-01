@@ -1,0 +1,697 @@
+// Copyright (C) 2026 Jean Collonvillé
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Tailsa parity: `?next=` after sign-in, the session WebSocket, list
+//! filters through the API and the session-only JSON writes.
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+use super::contract_tests::{call, session, user, vehicle};
+use crate::app::{AppState, test_state};
+use crate::test_util::TestDb;
+
+const ORIGIN: &str = "http://127.0.0.1:4000";
+const CSRF: &str = "csrf-parity-token";
+
+struct Reply {
+    status: StatusCode,
+    location: Option<String>,
+    body: String,
+}
+
+async fn send(
+    state: &AppState,
+    method: Method,
+    uri: &str,
+    headers: &[(&str, &str)],
+    body: Option<String>,
+) -> Reply {
+    let mut builder = Request::builder().method(method).uri(uri);
+    for (name, value) in headers {
+        builder = builder.header(*name, *value);
+    }
+    let request = builder
+        .body(body.map_or_else(Body::empty, Body::from))
+        .unwrap();
+    let response = super::router(state.clone()).oneshot(request).await.unwrap();
+    let status = response.status();
+    let location = response
+        .headers()
+        .get(header::LOCATION)
+        .map(|value| value.to_str().unwrap().to_owned());
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    Reply {
+        status,
+        location,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+    }
+}
+
+/// A same-origin JSON write from a signed-in page, with the CSRF echo.
+async fn write(state: &AppState, method: Method, uri: &str, cookie: &str, body: Value) -> Reply {
+    let cookies = format!("{cookie}; tl_csrf={CSRF}");
+    send(
+        state,
+        method,
+        uri,
+        &[
+            ("cookie", &cookies),
+            ("x-csrf-token", CSRF),
+            ("origin", ORIGIN),
+            ("sec-fetch-site", "same-origin"),
+            ("content-type", "application/json"),
+        ],
+        Some(body.to_string()),
+    )
+    .await
+}
+
+async fn drive(db: &TestDb, vehicle_id: i64, start: &str, minutes: i32, km: f64) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO drives (vehicle_id, start_at, end_at, distance_km, duration_s, energy_used_kwh, source)
+         VALUES ($1, $2::timestamptz, $2::timestamptz + make_interval(mins => $3), $4, $3 * 60, $4 * 0.15, 'poll')
+         RETURNING id",
+    )
+    .bind(vehicle_id)
+    .bind(start)
+    .bind(minutes)
+    .bind(km)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn sign_in_returns_to_a_tailsa_path_only() {
+    let Some(db) = TestDb::migrated("parity_next").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let actor = user(&db, "root", "admin", true).await;
+    crate::identity::create_user(&db.pool, actor, "demo", "correct horse battery", "user")
+        .await
+        .unwrap();
+    let login = |next: &str| {
+        format!(
+            "csrf={CSRF}&username=demo&password=correct+horse+battery&totp=&next={}",
+            url::form_urlencoded::byte_serialize(next.as_bytes()).collect::<String>()
+        )
+    };
+    let cookies = format!("tl_csrf={CSRF}");
+    let headers = [
+        ("cookie", cookies.as_str()),
+        ("origin", ORIGIN),
+        ("content-type", "application/x-www-form-urlencoded"),
+    ];
+    let ok = send(
+        &state,
+        Method::POST,
+        "/",
+        &headers,
+        Some(login("/app/v/3/drives?page=2")),
+    )
+    .await;
+    assert!(ok.status.is_redirection(), "{}", ok.body);
+    assert_eq!(ok.location.as_deref(), Some("/app/v/3/drives?page=2"));
+    for bad in [
+        "//evil.example/",
+        "https://evil.example/app/",
+        "/app/../security",
+        "/v/3",
+    ] {
+        let reply = send(&state, Method::POST, "/", &headers, Some(login(bad))).await;
+        assert_eq!(reply.location.as_deref(), Some("/"), "{bad}");
+    }
+
+    let page = send(&state, Method::GET, "/?next=%2Fapp%2Fv%2F3", &[], None).await;
+    assert!(
+        page.body.contains(r#"name="next" value="/app/v/3""#),
+        "{}",
+        page.body
+    );
+    let page = send(&state, Method::GET, "/?next=%2F%2Fevil.example", &[], None).await;
+    assert!(!page.body.contains(r#"name="next""#));
+
+    let cookie = session(&db, actor).await;
+    let signed = send(
+        &state,
+        Method::GET,
+        "/?next=%2Fapp%2F",
+        &[("cookie", &cookie)],
+        None,
+    )
+    .await;
+    assert_eq!(signed.location.as_deref(), Some("/app/"));
+}
+
+#[tokio::test]
+async fn the_websocket_accepts_a_session_only_from_this_origin() {
+    let Some(db) = TestDb::migrated("parity_ws").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let admin = user(&db, "jean", "admin", true).await;
+    let cookie = session(&db, admin).await;
+    let upgrade = [
+        ("connection", "upgrade"),
+        ("upgrade", "websocket"),
+        ("sec-websocket-version", "13"),
+        ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+    ];
+    let with = |extra: &[(&'static str, &'static str)]| {
+        let mut headers: Vec<(&str, String)> =
+            upgrade.iter().map(|(k, v)| (*k, (*v).to_owned())).collect();
+        headers.push(("cookie", cookie.clone()));
+        for (k, v) in extra {
+            headers.push((k, (*v).to_owned()));
+        }
+        headers
+    };
+    for (extra, expected) in [
+        (vec![], StatusCode::FORBIDDEN),
+        (
+            vec![("origin", "https://evil.example")],
+            StatusCode::FORBIDDEN,
+        ),
+        (vec![("origin", "null")], StatusCode::FORBIDDEN),
+    ] {
+        let headers = with(&extra);
+        let borrowed: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let reply = send(&state, Method::GET, "/api/v1/ws", &borrowed, None).await;
+        assert_eq!(reply.status, expected, "{extra:?}");
+    }
+    let headers = with(&[("origin", ORIGIN)]);
+    let borrowed: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let reply = send(&state, Method::GET, "/api/v1/ws", &borrowed, None).await;
+    assert_ne!(reply.status, StatusCode::FORBIDDEN);
+    assert_ne!(reply.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn lists_filter_sort_and_page_like_the_console() {
+    let Some(db) = TestDb::migrated("parity_lists").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let car = vehicle(&db, "TESTVIN0000000201", "Essai").await;
+    let admin = user(&db, "jean", "admin", true).await;
+    let cookie = session(&db, admin).await;
+    for day in 1..=55 {
+        drive(
+            &db,
+            car,
+            &format!("2026-10-{:02}T08:00:00Z", (day % 28) + 1),
+            20,
+            f64::from(day),
+        )
+        .await;
+    }
+    let (status, body) = call(
+        &state,
+        &format!("/api/v1/vehicles/{car}/drives?min_km=50&sort=distance"),
+        &[("cookie", &cookie)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 6);
+    assert_eq!(items[0]["distance_km"], 55.0);
+    assert!(body["next"].is_null());
+    assert_eq!(body["totals"][0]["label"], "Trajets");
+
+    let (_, first) = call(
+        &state,
+        &format!("/api/v1/vehicles/{car}/drives"),
+        &[("cookie", &cookie)],
+    )
+    .await;
+    assert_eq!(first["items"].as_array().unwrap().len(), 50);
+    let next = &first["next"];
+    let before = url::form_urlencoded::byte_serialize(next["before"].as_str().unwrap().as_bytes())
+        .collect::<String>();
+    let (_, second) = call(
+        &state,
+        &format!(
+            "/api/v1/vehicles/{car}/drives?before={before}&before_id={}",
+            next["before_id"]
+        ),
+        &[("cookie", &cookie)],
+    )
+    .await;
+    assert_eq!(second["items"].as_array().unwrap().len(), 5);
+
+    let (status, _) = call(
+        &state,
+        &format!("/api/v1/vehicles/{car}/drives/split-candidates"),
+        &[("cookie", &cookie)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = call(
+        &state,
+        &format!("/api/v1/vehicles/{car}/stats/quality"),
+        &[("cookie", &cookie)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["drives_without_energy"], 0);
+}
+
+#[tokio::test]
+async fn writes_need_a_session_csrf_and_a_visible_vehicle() {
+    let Some(db) = TestDb::migrated("parity_writes").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let mine = vehicle(&db, "TESTVIN0000000301", "Mienne").await;
+    let other = vehicle(&db, "TESTVIN0000000302", "Autre").await;
+    let owner = user(&db, "demo", "user", true).await;
+    sqlx::query("INSERT INTO vehicle_access (user_id, vehicle_id, role) VALUES ($1, $2, 'owner')")
+        .bind(owner)
+        .bind(mine)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let cookie = session(&db, owner).await;
+    let id = drive(&db, mine, "2026-11-02T08:00:00Z", 30, 20.0).await;
+    let theirs = drive(&db, other, "2026-11-02T09:00:00Z", 30, 20.0).await;
+    let uri = format!("/api/v1/vehicles/{mine}/drives/{id}");
+
+    // No CSRF echo.
+    let cookies = format!("{cookie}; tl_csrf={CSRF}");
+    let reply = send(
+        &state,
+        Method::PATCH,
+        &uri,
+        &[
+            ("cookie", &cookies),
+            ("origin", ORIGIN),
+            ("content-type", "application/json"),
+        ],
+        Some(json!({"note": "x"}).to_string()),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+
+    // A read token cannot write.
+    let raw = "tl_parity-token";
+    sqlx::query("INSERT INTO api_tokens (name, token_hash) VALUES ('parity', $1)")
+        .bind(crate::crypto::sha256_hex(raw))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let bearer = format!("Bearer {raw}");
+    let reply = send(
+        &state,
+        Method::PATCH,
+        &uri,
+        &[
+            ("authorization", &bearer),
+            ("origin", ORIGIN),
+            ("content-type", "application/json"),
+        ],
+        Some(json!({"note": "x"}).to_string()),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+
+    // The session edits its own drive.
+    let reply = write(
+        &state,
+        Method::PATCH,
+        &uri,
+        &cookie,
+        json!({"note": "Vers le bureau", "tag": "travail"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let (_, detail) = call(
+        &state,
+        &format!("/api/v1/drives/{id}"),
+        &[("cookie", &cookie)],
+    )
+    .await;
+    assert_eq!(detail["note"], "Vers le bureau");
+    assert_eq!(detail["tag"], "travail");
+    assert_eq!(detail["source"], "poll");
+
+    // Not someone else's.
+    let reply = write(
+        &state,
+        Method::PATCH,
+        &format!("/api/v1/vehicles/{other}/drives/{theirs}"),
+        &cookie,
+        json!({"note": "x"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+
+    // Domain refusals come back as 422 with the reason.
+    let reply = write(
+        &state,
+        Method::POST,
+        &format!("{uri}/split"),
+        &cookie,
+        json!({"at": "2020-01-01T00:00:00Z"}),
+    )
+    .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    assert!(reply.body.contains("split"), "{}", reply.body);
+
+    // Purge needs admin + sudo.
+    let reply = write(
+        &state,
+        Method::POST,
+        &format!("{uri}/purge"),
+        &cookie,
+        json!({"confirm_id": id, "positions": "detach"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+
+    // Trash then restore.
+    let reply = write(
+        &state,
+        Method::POST,
+        &format!("{uri}/trash"),
+        &cookie,
+        json!({}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let reply = write(
+        &state,
+        Method::POST,
+        &format!("{uri}/restore"),
+        &cookie,
+        json!({}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+
+    // Manual charge, then edit and trash it.
+    let reply = write(
+        &state,
+        Method::POST,
+        &format!("/api/v1/vehicles/{mine}/charges"),
+        &cookie,
+        json!({"start": "2026-11-03T20:00:00Z", "end": "2026-11-03T22:00:00Z", "cost": 4.5, "note": "borne"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    let charge: Value = serde_json::from_str(&reply.body).unwrap();
+    let charge_id = charge["id"].as_i64().unwrap();
+    let reply = write(
+        &state,
+        Method::PATCH,
+        &format!("/api/v1/vehicles/{mine}/charges/{charge_id}"),
+        &cookie,
+        json!({"cost": -1}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    let reply = write(
+        &state,
+        Method::PATCH,
+        &format!("/api/v1/vehicles/{mine}/charges/{charge_id}"),
+        &cookie,
+        json!({"cost": 5.0, "is_dc": false}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let reply = write(
+        &state,
+        Method::POST,
+        &format!("/api/v1/vehicles/{mine}/charges/{charge_id}/trash"),
+        &cookie,
+        json!({}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let (status, _) = call(
+        &state,
+        &format!("/api/v1/charges/{charge_id}"),
+        &[("cookie", &cookie)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let reply = write(
+        &state,
+        Method::POST,
+        &format!("/api/v1/vehicles/{mine}/recompute"),
+        &cookie,
+        json!({}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+}
+
+#[tokio::test]
+async fn admin_screens_keep_the_console_permissions() {
+    let Some(db) = TestDb::migrated("parity_admin").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let car = vehicle(&db, "TESTVIN0000000401", "Essai").await;
+    let plain = user(&db, "lecteur", "user", true).await;
+    sqlx::query("INSERT INTO vehicle_access (user_id, vehicle_id, role) VALUES ($1, $2, 'viewer')")
+        .bind(plain)
+        .bind(car)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let boss = user(&db, "patron", "admin", true).await;
+    let reader = session(&db, plain).await;
+    let admin = session(&db, boss).await;
+
+    // Anyone signed in reads the three screens; a token does not.
+    let (status, settings) = call(&state, "/api/v1/settings", &[("cookie", &reader)]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        settings["rows"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+    );
+    assert_eq!(settings["editable"], json!([]));
+    let (status, system) = call(&state, "/api/v1/system", &[("cookie", &reader)]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(system["admin"], false);
+    assert!(system["fleet"]["daily_cap"].is_string());
+    let (status, connection) = call(
+        &state,
+        &format!("/api/v1/connection?vehicle_id={car}"),
+        &[("cookie", &reader)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        connection["steps"]
+            .as_array()
+            .is_some_and(|steps| !steps.is_empty())
+    );
+    let raw = "tl_parity-admin";
+    sqlx::query("INSERT INTO api_tokens (name, token_hash) VALUES ('admin', $1)")
+        .bind(crate::crypto::sha256_hex(raw))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let bearer = format!("Bearer {raw}");
+    let (status, _) = call(&state, "/api/v1/settings", &[("authorization", &bearer)]).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Changing a setting needs an admin; bad values come back as 422.
+    let uri = "/api/v1/settings/POLL_PARKED_SECS";
+    let reply = write(&state, Method::PUT, uri, &reader, json!({"value": "120"})).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+    let reply = write(&state, Method::PUT, uri, &admin, json!({"value": "abc"})).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    let reply = write(&state, Method::PUT, uri, &admin, json!({"value": "120"})).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let reply = write(
+        &state,
+        Method::PUT,
+        "/api/v1/settings/DATABASE_URL",
+        &admin,
+        json!({"value": "x"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+    let (_, settings) = call(&state, "/api/v1/settings", &[("cookie", &admin)]).await;
+    assert!(settings["editable"].as_array().is_some_and(|rows| {
+        rows.iter()
+            .any(|row| row["key"] == "POLL_PARKED_SECS" && row["kind"] == "integer")
+    }));
+
+    // Accounts and vehicle deletion need sudo, like the console.
+    let reply = write(
+        &state,
+        Method::POST,
+        "/api/v1/accounts",
+        &admin,
+        json!({"label": "Second"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+    let reply = write(
+        &state,
+        Method::POST,
+        &format!("/api/v1/vehicles/{car}/delete"),
+        &admin,
+        json!({"confirm": "Essai"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+    sqlx::query("UPDATE sessions SET sudo_until = now() + interval '5 minutes' WHERE user_id = $1")
+        .bind(boss)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let reply = write(
+        &state,
+        Method::POST,
+        "/api/v1/accounts",
+        &admin,
+        json!({"label": "Second"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+
+    // The typed name must match before anything is deleted.
+    let reply = write(
+        &state,
+        Method::POST,
+        &format!("/api/v1/vehicles/{car}/delete"),
+        &admin,
+        json!({"confirm": "Autre"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(reply.body.contains("ne correspond pas"), "{}", reply.body);
+    let reply = write(
+        &state,
+        Method::POST,
+        &format!("/api/v1/vehicles/{car}/delete"),
+        &admin,
+        json!({"confirm": "Essai"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+
+    // Fleet disconnect asks for the typed word first.
+    let reply = write(
+        &state,
+        Method::POST,
+        "/api/v1/connection/disconnect",
+        &reader,
+        json!({"confirm": "oui"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn a_patch_keeps_the_fields_it_does_not_name() {
+    let Some(db) = TestDb::migrated("parity_patch").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let car = vehicle(&db, "TESTVIN0000000501", "Essai").await;
+    let owner = user(&db, "patcher", "admin", true).await;
+    let cookie = session(&db, owner).await;
+    let place: i64 = sqlx::query_scalar(
+        "INSERT INTO geofences (name, latitude, longitude, radius_m) VALUES ('Lieu test', 0.5, 0.5, 50) RETURNING id",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let id = drive(&db, car, "2026-11-03T08:00:00Z", 20, 10.0).await;
+    sqlx::query("UPDATE drives SET start_geofence_id = $2, tag = 'perso' WHERE id = $1")
+        .bind(id)
+        .bind(place)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let uri = format!("/api/v1/vehicles/{car}/drives/{id}");
+    let reply = write(
+        &state,
+        Method::PATCH,
+        &uri,
+        &cookie,
+        json!({"note": "Seulement la note"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let kept: (Option<i64>, Option<String>, Option<String>) =
+        sqlx::query_as("SELECT start_geofence_id, tag, note FROM drives WHERE id = $1")
+            .bind(id)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        kept,
+        (
+            Some(place),
+            Some("perso".to_owned()),
+            Some("Seulement la note".to_owned())
+        )
+    );
+    // null clears a field.
+    let reply = write(&state, Method::PATCH, &uri, &cookie, json!({"tag": null})).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let tag: Option<String> = sqlx::query_scalar("SELECT tag FROM drives WHERE id = $1")
+        .bind(id)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(tag, None);
+
+    let charge: i64 = sqlx::query_scalar(
+        "INSERT INTO charges (vehicle_id, start_at, end_at, source, cost, is_dc, geofence_id)
+         VALUES ($1, '2026-11-03T20:00:00Z', '2026-11-03T22:00:00Z', 'poll', 4.5, true, $2) RETURNING id",
+    )
+    .bind(car)
+    .bind(place)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let uri = format!("/api/v1/vehicles/{car}/charges/{charge}");
+    let reply = write(
+        &state,
+        Method::PATCH,
+        &uri,
+        &cookie,
+        json!({"note": "Borne lente"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let kept: (Option<f64>, Option<bool>, Option<i64>) =
+        sqlx::query_as("SELECT cost, is_dc, geofence_id FROM charges WHERE id = $1")
+            .bind(charge)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, (Some(4.5), Some(true), Some(place)));
+    let reply = write(&state, Method::PATCH, &uri, &cookie, json!({"cost": null})).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let cost: Option<f64> = sqlx::query_scalar("SELECT cost FROM charges WHERE id = $1")
+        .bind(charge)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(cost, None);
+}

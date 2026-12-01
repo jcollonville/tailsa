@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Jean Collonvillé
 // SPDX-License-Identifier: AGPL-3.0-only
 
+mod admin;
 pub(crate) mod api;
 mod assets;
 mod car;
@@ -10,7 +11,10 @@ mod contract_tests;
 mod edits;
 mod format;
 mod markup;
+mod next;
 mod overview;
+#[cfg(test)]
+mod parity_tests;
 mod render;
 pub(crate) mod stats;
 mod tiles;
@@ -19,10 +23,13 @@ mod ui;
 mod viz;
 mod web;
 mod widget;
+mod writes;
 
 pub(crate) use render::CarRenders;
 pub(crate) use tiles::Basemap;
 pub(crate) use web::WebBundle;
+
+use std::borrow::Cow;
 
 use axum::body::Body;
 use axum::extract::State;
@@ -58,6 +65,18 @@ pub(crate) fn router(state: AppState) -> Router {
         .route("/api/v1/ws", get(api::ws))
         .route("/api/v1/info", get(contract::info))
         .route("/api/v1/vehicles/{id}/summary", get(contract::summary))
+        .route("/api/v1/vehicles/{id}/drives", get(trips::api_drives))
+        .route(
+            "/api/v1/vehicles/{id}/drives/split-candidates",
+            get(trips::api_split_candidates),
+        )
+        .route("/api/v1/vehicles/{id}/charges", get(trips::api_charges))
+        .route(
+            "/api/v1/vehicles/{id}/stats/quality",
+            get(stats::api_quality),
+        )
+        .merge(writes::routes())
+        .merge(admin::routes())
         .route_layer(from_fn_with_state(state.clone(), require_bearer));
     Router::new()
         .route("/healthz", get(health))
@@ -176,9 +195,14 @@ async fn security_headers(
         );
     }
     headers.insert("x-frame-options", HeaderValue::from_static("DENY"));
-    if let Ok(csp) = HeaderValue::from_str(&format!(
-        "default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
-    )) {
+    let csp = if web::is_tailsa_path(&path) {
+        tailsa_csp(&app.inner.config.public_base_url)
+    } else {
+        format!(
+            "default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
+        )
+    };
+    if let Ok(csp) = HeaderValue::from_str(&csp) {
         headers.insert("content-security-policy", csp);
     }
     headers.insert(
@@ -202,6 +226,35 @@ async fn security_headers(
         tracing::info!(%method, %path, status = %response.status(), "request");
     }
     response
+}
+
+/// CSP of Tailsa (`/app`): no inline script or style at all (Lit uses
+/// constructable style sheets, MapLibre its bundled worker), same-origin data,
+/// and the live WebSocket of the public origin named explicitly.
+fn tailsa_csp(public_base_url: &str) -> String {
+    let socket = websocket_source(public_base_url)
+        .map(|source| format!(" {source}"))
+        .unwrap_or_default();
+    format!(
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
+         connect-src 'self'{socket}; font-src 'self'; worker-src 'self'; manifest-src 'self'; \
+         base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
+    )
+}
+
+/// `wss://host[:port]` (or `ws://` over plain HTTP) for the public base URL.
+fn websocket_source(public_base_url: &str) -> Option<String> {
+    let url = url::Url::parse(public_base_url).ok()?;
+    let scheme = match url.scheme() {
+        "https" => "wss",
+        "http" => "ws",
+        _ => return None,
+    };
+    let host = url.host_str()?;
+    Some(match url.port() {
+        Some(port) => format!("{scheme}://{host}:{port}"),
+        None => format!("{scheme}://{host}"),
+    })
 }
 
 async fn needs_setup(app: &AppState, headers: &HeaderMap, path: &str) -> bool {
@@ -297,6 +350,7 @@ async fn require_bearer(
     let grant = ApiGrant {
         user_id: record.user_id,
         vehicles,
+        session: None,
     };
     Ok(API_GRANT.scope(grant, next.run(request)).await)
 }
@@ -306,7 +360,9 @@ async fn require_bearer(
 /// The session cookie is `__Host-`, `HttpOnly` and `SameSite=Strict`, and
 /// `security_headers` already rejects cross-origin state-changing requests.
 /// Anything but GET and HEAD must also echo the CSRF cookie in `X-CSRF-Token`
-/// (from `/api/v1/me`). The WebSocket stays token-only.
+/// (from `/api/v1/me`). The WebSocket also accepts the session, but only
+/// with an `Origin` header matching this server (cross-site WebSocket
+/// hijacking is not covered by `SameSite`).
 /// Vehicle visibility matches the console: the user's granted vehicles, or
 /// all of them for an admin when `ADMIN_SEES_ALL_TRIPS` is on.
 async fn session_grant(
@@ -315,8 +371,10 @@ async fn session_grant(
     headers: &HeaderMap,
     path: &str,
 ) -> Result<ApiGrant, ApiError> {
-    if path == "/api/v1/ws" {
-        return Err(ApiError::Unauthorized);
+    if path == "/api/v1/ws"
+        && !crate::identity::websocket_origin_allowed(headers, &app.inner.config.public_base_url)
+    {
+        return Err(ApiError::Forbidden);
     }
     let safe = matches!(*method, axum::http::Method::GET | axum::http::Method::HEAD);
     let echoed = headers
@@ -341,6 +399,11 @@ async fn session_grant(
     Ok(ApiGrant {
         user_id: Some(principal.user_id),
         vehicles,
+        session: Some(SessionGrant {
+            user_id: principal.user_id,
+            admin: principal.is_admin(),
+            sudo: principal.sudo_active(),
+        }),
     })
 }
 
@@ -391,6 +454,21 @@ tokio::task_local! {
 struct ApiGrant {
     user_id: Option<i64>,
     vehicles: Option<Vec<i64>>,
+    /// Set when the caller is a signed-in browser session (CSRF already checked
+    /// for writes); API tokens stay read-only.
+    session: Option<SessionGrant>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SessionGrant {
+    pub(crate) user_id: i64,
+    pub(crate) admin: bool,
+    pub(crate) sudo: bool,
+}
+
+/// The browser session behind this API call, if any.
+pub(crate) fn api_session() -> Option<SessionGrant> {
+    API_GRANT.try_with(|grant| grant.session).ok().flatten()
 }
 
 pub(crate) fn api_user_id() -> Option<i64> {
@@ -431,17 +509,20 @@ pub(crate) enum ApiError {
     Forbidden,
     NotFound,
     BadRequest(&'static str),
+    /// A write the domain rules refused; the text is a validation message.
+    Rejected(String),
     Internal,
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (status, error) = match self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
-            Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
-            Self::NotFound => (StatusCode::NOT_FOUND, "not found"),
-            Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
-            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+        let (status, error): (StatusCode, Cow<'static, str>) = match self {
+            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized".into()),
+            Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden".into()),
+            Self::NotFound => (StatusCode::NOT_FOUND, "not found".into()),
+            Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message.into()),
+            Self::Rejected(message) => (StatusCode::UNPROCESSABLE_ENTITY, message.into()),
+            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal".into()),
         };
         (status, Json(ErrorBody { error })).into_response()
     }
@@ -450,7 +531,8 @@ impl IntoResponse for ApiError {
 /// Error payload of every JSON API route.
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct ErrorBody {
-    error: &'static str,
+    #[schema(value_type = String)]
+    error: Cow<'static, str>,
 }
 
 pub(crate) const OPENAPI: &str = include_str!("../../openapi.yaml");
@@ -466,6 +548,75 @@ mod tests {
 
     use super::router;
     use crate::app::test_state;
+
+    #[tokio::test]
+    async fn tailsa_gets_a_strict_csp_without_inline_code() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://localhost/unused")
+            .unwrap();
+        let state = test_state(pool).await;
+        for uri in ["/app/", "/app/v/1/drives", "/app/assets/missing.js"] {
+            let response = router(state.clone())
+                .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let csp = response
+                .headers()
+                .get("content-security-policy")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned();
+            assert!(!csp.contains("unsafe-"), "{uri}: {csp}");
+            assert!(!csp.contains("nonce-"), "{uri}: {csp}");
+            for directive in [
+                "default-src 'self'",
+                "script-src 'self'",
+                "style-src 'self'",
+                "worker-src 'self'",
+                "frame-ancestors 'none'",
+                "object-src 'none'",
+                "base-uri 'none'",
+            ] {
+                assert!(
+                    csp.contains(directive),
+                    "{uri}: {directive} missing in {csp}"
+                );
+            }
+            let connect = csp
+                .split(';')
+                .map(str::trim)
+                .find(|d| d.starts_with("connect-src"))
+                .unwrap();
+            assert!(connect.starts_with("connect-src 'self' ws"), "{connect}");
+            assert!(!connect.contains('*'), "{connect}");
+        }
+        let console = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/application")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let csp = console.headers().get("content-security-policy").unwrap();
+        assert!(csp.to_str().unwrap().contains("'nonce-"));
+    }
+
+    #[test]
+    fn the_websocket_source_follows_the_public_origin() {
+        assert_eq!(
+            super::websocket_source("https://tesla.example.org/").as_deref(),
+            Some("wss://tesla.example.org")
+        );
+        assert_eq!(
+            super::websocket_source("http://localhost:8080").as_deref(),
+            Some("ws://localhost:8080")
+        );
+        assert_eq!(super::websocket_source("not a url"), None);
+        assert_eq!(super::websocket_source("ftp://example.org"), None);
+    }
 
     #[tokio::test]
     async fn csp_uses_a_nonce_and_hsts_follows_https() {

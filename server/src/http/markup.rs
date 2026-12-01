@@ -244,7 +244,7 @@ pub(super) struct AuditLine {
     pub outcome: String,
 }
 
-pub(super) fn login_page(csrf: &str, error: Option<&str>) -> String {
+pub(super) fn login_page(csrf: &str, error: Option<&str>, next: Option<&str>) -> String {
     document(
         false,
         html! {
@@ -257,6 +257,9 @@ pub(super) fn login_page(csrf: &str, error: Option<&str>) -> String {
                 }
                 form class="stack" method="post" action="/" {
                     input type="hidden" name="csrf" value=(csrf);
+                    @if let Some(next) = next {
+                        input type="hidden" name="next" value=(next);
+                    }
                     label class="field" for="username" {
                         "Nom"
                         input id="username" name="username" value="admin" autocomplete="username" required;
@@ -1459,7 +1462,7 @@ mod tests {
 
     #[test]
     fn pages_link_same_origin_icons_and_show_the_mark_by_the_title() {
-        let html = login_page("csrf-token", None);
+        let html = login_page("csrf-token", None, None);
         let head = html.split("</head>").next().expect("head");
         for href in [
             "/favicon.ico",
@@ -1545,7 +1548,7 @@ mod tests {
 
     #[test]
     fn login_form_posts_the_password() {
-        let html = login_page("csrf-token", Some("Mot de passe incorrect"));
+        let html = login_page("csrf-token", Some("Mot de passe incorrect"), None);
         assert!(html.contains("action=\"/\""));
         assert!(html.contains("name=\"password\""));
         assert!(html.contains("name=\"csrf\" value=\"csrf-token\""));
@@ -1885,7 +1888,7 @@ mod tests {
             ..vehicle_chrome.clone()
         };
         let pages = [
-            ("login", login_page("csrf-token", None)),
+            ("login", login_page("csrf-token", None, None)),
             ("fleet", fleet_page(&chrome(), &[], "0")),
             (
                 "overview",

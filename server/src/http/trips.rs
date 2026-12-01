@@ -32,7 +32,8 @@ enum Sort {
     Duration,
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub(crate) struct ListQuery {
     #[serde(default)]
     from: Option<String>,
@@ -54,8 +55,9 @@ pub(crate) struct ListQuery {
     before_id: Option<i64>,
 }
 
-#[derive(Clone, sqlx::FromRow)]
-struct DriveRow {
+#[derive(Clone, sqlx::FromRow, Serialize, utoipa::ToSchema)]
+#[schema(as = DriveListRow)]
+pub(crate) struct DriveRow {
     id: i64,
     start_at: DateTime<Utc>,
     end_at: Option<DateTime<Utc>>,
@@ -72,8 +74,9 @@ struct DriveRow {
     end_geofence: Option<String>,
 }
 
-#[derive(Clone, sqlx::FromRow)]
-struct ChargeRow {
+#[derive(Clone, sqlx::FromRow, Serialize, utoipa::ToSchema)]
+#[schema(as = ChargeListRow)]
+pub(crate) struct ChargeRow {
     id: i64,
     start_at: DateTime<Utc>,
     end_at: Option<DateTime<Utc>>,
@@ -2325,4 +2328,167 @@ mod tests {
             .to_bytes();
         String::from_utf8_lossy(&bytes).into_owned()
     }
+}
+
+/// Keyset cursor for the next page of a filtered list.
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct ListCursorJson {
+    pub before: String,
+    pub before_id: i64,
+}
+
+/// One page of the console list (same filters, sort and cursor as `/v/{id}/drives`).
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct DriveListJson {
+    pub items: Vec<DriveRow>,
+    /// Totals over the whole filtered range, formatted in French.
+    pub totals: Vec<super::contract::FactJson>,
+    pub next: Option<ListCursorJson>,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct ChargeListJson {
+    pub items: Vec<ChargeRow>,
+    pub totals: Vec<super::contract::FactJson>,
+    pub next: Option<ListCursorJson>,
+}
+
+/// A pair of drives that look split by a short moving gap.
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct SplitCandidateJson {
+    pub earlier_id: i64,
+    pub later_id: i64,
+    pub earlier_start: DateTime<Utc>,
+    pub earlier_end: DateTime<Utc>,
+    pub later_start: DateTime<Utc>,
+    pub later_end: DateTime<Utc>,
+    pub gap_secs: i64,
+    /// Distance between the two endpoints, formatted ("120 m").
+    pub gap: String,
+    /// Odometer difference, formatted.
+    pub odometer_delta: String,
+}
+
+fn facts(totals: Vec<(&'static str, String)>) -> Vec<super::contract::FactJson> {
+    totals
+        .into_iter()
+        .map(|(label, value)| super::contract::FactJson {
+            label: label.to_owned(),
+            value,
+        })
+        .collect()
+}
+
+fn api_vehicle(id: i64) -> Result<(), super::ApiError> {
+    if super::vehicle_visible(id) {
+        Ok(())
+    } else {
+        Err(super::ApiError::NotFound)
+    }
+}
+
+#[utoipa::path(get, path = "/api/v1/vehicles/{id}/drives", tag = "read",
+    params(("id" = i64, Path), ListQuery),
+    responses((status = 200, body = DriveListJson), (status = 404, body = super::ErrorBody)))]
+pub(crate) async fn api_drives(
+    State(app): State<AppState>,
+    Path(id): Path<i64>,
+    Query(query): Query<ListQuery>,
+) -> Result<axum::Json<DriveListJson>, super::ApiError> {
+    api_vehicle(id)?;
+    let bounds = bounds_from(&query);
+    let mut rows = drive_page(&app, id, &bounds, i64::try_from(PAGE).unwrap_or(50) + 1)
+        .await
+        .map_err(|err| {
+            tracing::warn!(error = %err, "drive list failed");
+            super::ApiError::Internal
+        })?;
+    let next = (rows.len() > PAGE).then(|| {
+        let last = &rows[PAGE - 1];
+        let before = match bounds.sort {
+            Sort::Start => last.start_at.to_rfc3339(),
+            Sort::Distance => fmt_num(last.distance_km),
+            Sort::Duration => last.duration_s.unwrap_or(0).to_string(),
+        };
+        ListCursorJson {
+            before,
+            before_id: last.id,
+        }
+    });
+    rows.truncate(PAGE);
+    let totals = facts(drive_totals(&app, id, &bounds).await);
+    Ok(axum::Json(DriveListJson {
+        items: rows,
+        totals,
+        next,
+    }))
+}
+
+#[utoipa::path(get, path = "/api/v1/vehicles/{id}/charges", tag = "read",
+    params(("id" = i64, Path), ListQuery),
+    responses((status = 200, body = ChargeListJson), (status = 404, body = super::ErrorBody)))]
+pub(crate) async fn api_charges(
+    State(app): State<AppState>,
+    Path(id): Path<i64>,
+    Query(query): Query<ListQuery>,
+) -> Result<axum::Json<ChargeListJson>, super::ApiError> {
+    api_vehicle(id)?;
+    let bounds = bounds_from(&query);
+    let mut rows = charge_page(&app, id, &bounds, i64::try_from(PAGE).unwrap_or(50) + 1)
+        .await
+        .map_err(|err| {
+            tracing::warn!(error = %err, "charge list failed");
+            super::ApiError::Internal
+        })?;
+    let next = (rows.len() > PAGE).then(|| {
+        let last = &rows[PAGE - 1];
+        let before = match bounds.sort {
+            Sort::Start => last.start_at.to_rfc3339(),
+            Sort::Distance => fmt_num(last.energy_added_kwh),
+            Sort::Duration => last.duration_s.unwrap_or(0).to_string(),
+        };
+        ListCursorJson {
+            before,
+            before_id: last.id,
+        }
+    });
+    rows.truncate(PAGE);
+    let totals = facts(charge_totals(&app, id, &bounds).await);
+    Ok(axum::Json(ChargeListJson {
+        items: rows,
+        totals,
+        next,
+    }))
+}
+
+#[utoipa::path(get, path = "/api/v1/vehicles/{id}/drives/split-candidates", tag = "read",
+    params(("id" = i64, Path)),
+    responses((status = 200, body = Vec<SplitCandidateJson>), (status = 404, body = super::ErrorBody)))]
+pub(crate) async fn api_split_candidates(
+    State(app): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<axum::Json<Vec<SplitCandidateJson>>, super::ApiError> {
+    api_vehicle(id)?;
+    let grace_secs = i64::try_from(app.inner.config.drive_end_grace.as_secs()).unwrap_or(300);
+    let rows = crate::persist::split_candidates(&app.inner.db, id, grace_secs)
+        .await
+        .map_err(|err| {
+            tracing::warn!(error = %err, "split candidate list failed");
+            super::ApiError::Internal
+        })?;
+    Ok(axum::Json(
+        rows.into_iter()
+            .map(|row| SplitCandidateJson {
+                earlier_id: row.earlier_id,
+                later_id: row.later_id,
+                earlier_start: row.earlier_start,
+                earlier_end: row.earlier_end,
+                later_start: row.later_start,
+                later_end: row.later_end,
+                gap_secs: row.gap_secs,
+                gap: gap_distance_label(row.gap_m),
+                odometer_delta: odometer_delta_label(row.odometer_delta_km),
+            })
+            .collect(),
+    ))
 }

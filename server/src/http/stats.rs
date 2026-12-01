@@ -880,6 +880,46 @@ struct Quality {
     points: Vec<(String, i64)>,
 }
 
+/// Data quality counters shown under the statistics.
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct QualityJson {
+    pub drives_without_energy: i64,
+    pub charges_without_energy: i64,
+    /// Days without any GPS point over the last 30 days.
+    pub gap_days: i64,
+    /// GPS points per source over the last 30 days.
+    pub points: Vec<QualityPointsJson>,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct QualityPointsJson {
+    pub source: String,
+    pub count: i64,
+}
+
+#[utoipa::path(get, path = "/api/v1/vehicles/{id}/stats/quality", tag = "read",
+    params(("id" = i64, Path)),
+    responses((status = 200, body = QualityJson), (status = 404, body = super::ErrorBody)))]
+pub(crate) async fn api_quality(
+    State(app): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<QualityJson>, ApiError> {
+    if !super::vehicle_visible(id) {
+        return Err(ApiError::NotFound);
+    }
+    let quality = quality(&app, id).await;
+    Ok(Json(QualityJson {
+        drives_without_energy: quality.drives_without_energy,
+        charges_without_energy: quality.charges_without_energy,
+        gap_days: quality.gap_days,
+        points: quality
+            .points
+            .into_iter()
+            .map(|(source, count)| QualityPointsJson { source, count })
+            .collect(),
+    }))
+}
+
 async fn quality(app: &AppState, id: i64) -> Quality {
     let drives_without_energy: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM drives WHERE vehicle_id = $1 AND deleted_at IS NULL AND end_at IS NOT NULL AND energy_used_kwh IS NULL",

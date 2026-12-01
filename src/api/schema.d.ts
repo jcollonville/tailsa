@@ -870,6 +870,7 @@ export interface components {
         DriveDetail: components["schemas"]["DriveJson"] & {
             route: components["schemas"]["RoutePoint"][];
             series: components["schemas"]["SeriesPoint"][];
+            temperatures: components["schemas"]["DriveTemperatures"];
         };
         /**
          * @description Notes and places of a drive. A field left out keeps its value; `null`,
@@ -977,6 +978,11 @@ export interface components {
             energy_used_kwh?: number | null;
             /** Format: int64 */
             id: number;
+            /**
+             * Format: double
+             * @description Mean outside temperature over the drive points, in °C; `null` when not measured.
+             */
+            outside_temp_avg_c?: number | null;
             source: string;
             start_address?: string | null;
             /** Format: date-time */
@@ -984,6 +990,22 @@ export interface components {
             /** Format: double */
             start_battery_level?: number | null;
             start_geofence?: string | null;
+        };
+        /**
+         * @description Coldest and warmest readings over every point of the drive, in °C.
+         *
+         *     The averages are `inside_temp_avg_c` and `outside_temp_avg_c` on the drive.
+         *     `null` when no point of the drive carries that temperature.
+         */
+        DriveTemperatures: {
+            /** Format: double */
+            inside_max_c?: number | null;
+            /** Format: double */
+            inside_min_c?: number | null;
+            /** Format: double */
+            outside_max_c?: number | null;
+            /** Format: double */
+            outside_min_c?: number | null;
         };
         /** @description A setting an admin may change without a restart. */
         EditableSettingJson: {
@@ -1352,8 +1374,18 @@ export interface components {
             battery_level?: number | null;
             /** Format: double */
             elevation_m?: number | null;
+            /**
+             * Format: double
+             * @description Cabin temperature in °C; `null` when the car did not report one.
+             */
+            inside_temp_c?: number | null;
             /** Format: double */
             odometer_km?: number | null;
+            /**
+             * Format: double
+             * @description Outside temperature in °C; `null` when the car did not report one.
+             */
+            outside_temp_c?: number | null;
             /** Format: double */
             power_kw?: number | null;
             /** Format: double */

@@ -98,6 +98,12 @@ async function smallTargets(page) {
   await ready(page);
   const firstRow = await page.locator("ts-drive-row").first().evaluate((el) => el.shadowRoot?.textContent ?? "");
   check("liste : le plus long trajet en tête", /40/.test(firstRow ?? ""), (firstRow ?? "").replace(/\s+/g, " ").slice(0, 80));
+  await page.goto(`${BASE}/app/v/1/drives`);
+  await ready(page);
+  const rowTexts = await page.locator("ts-drive-row").evaluateAll((rows) => rows.map((el) => (el.shadowRoot?.textContent ?? "").replace(/\s+/g, " ")));
+  check("liste : température extérieure moyenne (« 4 °C »)", rowTexts.some((t) => /Temp\. ext\.-?\d+ °C/.test(t)), rowTexts[0]?.slice(0, 160));
+  check("liste : « non mesurée » quand absente", rowTexts.some((t) => /Temp\. ext\.non mesurée/.test(t)), rowTexts.length);
+  check("liste : jamais « 0 °C » inventé", !rowTexts.some((t) => /Temp\. ext\.0 °C/.test(t)));
   await axe(page, "liste des trajets (clair)");
 
   // Drive detail: keyboard cursor. The basemap (style, vector tiles, glyphs, sprites) must
@@ -136,7 +142,43 @@ async function smallTargets(page) {
   check("curseur : flèche = un point (30 s)", v0 !== v1 && Number(await cursor.inputValue()) >= 1, `${v0} → ${v1}`);
   check("curseur : Page suiv./préc. = une minute", v2 !== v1, `${v1} → ${v2}`);
   check("curseur : valeur en texte à côté", out === v2, `${out}`);
-  check("curseur : format « 14 h 32, 87 km/h, 62 % »", /^\d{1,2} h \d{2}, \d+ km\/h, \d+ %$/.test(v2 ?? ""), v2);
+  check(
+    "curseur : format « 14 h 32, 87 km/h, 62 %, extérieur 4 °C, habitacle 19 °C »",
+    /^\d{1,2} h \d{2}, \d+ km\/h, \d+ %, extérieur (-?\d+ °C|non mesurée), habitacle (-?\d+ °C|non mesurée)$/.test(v2 ?? ""),
+    v2,
+  );
+  const tempChart = await page.locator("ts-chart").evaluateAll((charts) => {
+    const chart = charts.find((el) => el.shadowRoot?.querySelector("h3")?.textContent === "Température");
+    const root = chart?.shadowRoot;
+    return root
+      ? {
+          summary: root.querySelector(".summary")?.textContent ?? "",
+          dashes: [...root.querySelectorAll("path.line")].map((p) => p.getAttribute("stroke-dasharray") ?? ""),
+          hatched: root.querySelectorAll("rect.missing").length,
+          legend: root.querySelector(".legend")?.textContent?.replace(/\s+/g, " ") ?? "",
+          cells: [...root.querySelectorAll("tbody td")].map((td) => td.textContent ?? ""),
+        }
+      : null;
+  });
+  check("température : graphique séparé, extérieur plein, habitacle en tirets", tempChart?.dashes[0] === "" && (tempChart?.dashes[1] ?? "") !== "", JSON.stringify(tempChart?.dashes));
+  check("température : le résumé dit « Non mesurée sur 3 points »", /Extérieur : .*Non mesurée sur 3 points sur 40/.test(tempChart?.summary ?? ""), tempChart?.summary);
+  check("température : hachure seulement là où les deux mesures manquent", tempChart?.hatched === 1 && /Aucune mesure sur 1 point sur 40 \(\d{2}:\d{2}\) : zone hachurée\./.test(tempChart?.summary ?? ""), `${tempChart?.hatched} ${tempChart?.summary.slice(-90)}`);
+  check("température : légende « Hachures : aucune mesure »", /Hachures : aucune mesure/.test(tempChart?.legend ?? ""), tempChart?.legend);
+  check("température : tableau « non mesurée », ni « — » ni 0", (tempChart?.cells ?? []).includes("non mesurée") && !(tempChart?.cells ?? []).includes("—"), "");
+  const figures = await page.locator("ts-summary-strip").evaluate((el) => (el.shadowRoot?.textContent ?? "").replace(/\s+/g, " "));
+  check("chiffres : extérieur et habitacle, moy./min./max.", /Température extérieure moy\. [\d,]+ °C ?min\. [\d,]+ °C, max\. [\d,]+ °C/.test(figures) && /Température habitacle moy\./.test(figures), figures.slice(-200));
+  await page.goto(`${BASE}/app/v/1/drives/2`);
+  await ready(page);
+  const bare = await page.locator("screen-drive").evaluate((el) => (el.shadowRoot?.textContent ?? "").replace(/\s+/g, " "));
+  const bareFigures = await page.locator("ts-summary-strip").evaluate((el) => (el.shadowRoot?.textContent ?? "").replace(/\s+/g, " "));
+  const bareCharts = await page.locator("ts-chart").evaluateAll((charts) => charts.map((el) => el.shadowRoot?.querySelector("h3")?.textContent ?? ""));
+  check(
+    "trajet sans mesure : « non mesurée », pas de courbe à 0 °C",
+    /Température extérieure ?non mesurée/.test(bareFigures) && /Température : non mesurée sur ce trajet/.test(bare) && !bareCharts.includes("Température"),
+    bareFigures.slice(-120),
+  );
+  await page.goto(`${BASE}/app/v/1/drives/3`);
+  await ready(page);
   await page.waitForTimeout(1500);
   await axe(page, "détail d'un trajet");
 

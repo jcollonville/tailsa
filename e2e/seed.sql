@@ -18,10 +18,18 @@ select g, 1, date_trunc('hour', now()) - (g * interval '7 hours'), date_trunc('h
        10 + g, 1200, 80 - g % 20, 74 - g % 20, 10000 + g * 30, 10010 + g * 31, 1.5 + g * 0.1, 110, 45,
        0.10, 0.20, 0.10 + 0.039 * 0.01 * 40, 0.20 + 0.01 * 0.01 * 40, case when g % 5 = 0 then 'teslamate' else 'poll' end
 from generate_series(1, 30) g on conflict do nothing;
-insert into positions (vehicle_id, recorded_at, latitude, longitude, speed_kmh, power_kw, odometer_km, elevation_m, battery_level, drive_id, source)
+-- Temperatures: none on drive 2 (« non mesurée »); on the others a 3-point outside gap whose
+-- middle point also lacks the cabin value (the only stretch hatched on the curve).
+insert into positions (vehicle_id, recorded_at, latitude, longitude, speed_kmh, power_kw, odometer_km, elevation_m, battery_level, drive_id, source,
+                       outside_temp_c, inside_temp_c)
 select 1, d.start_at + (p * interval '30 seconds'), 0.10 + p * 0.00039, 0.20 + p * 0.0001, 40 + (p % 10) * 5, 15 + p % 7, d.start_odometer_km + p * 0.25,
-       20 + p % 5, d.start_battery_level - p * 0.15, d.id, 'poll'
+       20 + p % 5, d.start_battery_level - p * 0.15, d.id, 'poll',
+       case when d.id = 2 or p between 10 and 12 then null else 3 + (p % 4) * 0.5 end,
+       case when d.id = 2 or p = 11 then null else 18 + (p % 6) * 0.5 end
 from drives d, generate_series(0, 39) p where d.vehicle_id = 1;
+update drives d set outside_temp_avg_c = t.outside, inside_temp_avg_c = t.inside
+from (select drive_id, avg(outside_temp_c) as outside, avg(inside_temp_c) as inside from positions group by drive_id) t
+where t.drive_id = d.id;
 insert into charges (id, vehicle_id, start_at, end_at, energy_added_kwh, start_battery_level, end_battery_level, duration_s, cost, is_dc, source,
                      latitude, longitude) overriding system value
 select g, 1, date_trunc('hour', now()) - (g * interval '1 day') - interval '3 hours', date_trunc('hour', now()) - (g * interval '1 day') - interval '1 hour',

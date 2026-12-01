@@ -17,12 +17,19 @@ export function spokenClock(instant: string, timeZone: string): string {
   return `${String(Number(hour))} h ${minute}`;
 }
 
-/** Cursor text, read by screen readers and shown next to the slider: « 14 h 32, 87 km/h, 62 % ». */
-export function cursorText(sample: Sample | undefined, timeZone: string): string {
+const degrees = (celsius: number | null | undefined) =>
+  typeof celsius === "number" && Number.isFinite(celsius) ? `${number(celsius, 0)} °C` : "non mesurée";
+
+/**
+ * Cursor text, read by screen readers and shown next to the slider:
+ * « 14 h 32, 87 km/h, 62 % », then « extérieur 4 °C, habitacle 19 °C » when the drive measured temperatures.
+ */
+export function cursorText(sample: Sample | undefined, timeZone: string, temperatures = false): string {
   if (sample === undefined) return "";
   const parts = [spokenClock(sample.recorded_at, timeZone)];
   if (typeof sample.speed_kmh === "number") parts.push(`${number(sample.speed_kmh, 0)} km/h`);
   if (typeof sample.battery_level === "number") parts.push(`${number(sample.battery_level, 0)} %`);
+  if (temperatures) parts.push(`extérieur ${degrees(sample.outside_temp_c)}`, `habitacle ${degrees(sample.inside_temp_c)}`);
   return parts.join(", ");
 }
 

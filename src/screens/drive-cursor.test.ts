@@ -16,6 +16,15 @@ describe("drive cursor", () => {
     expect(cursorText(undefined, "Europe/Paris")).toBe("");
   });
 
+  it("adds the temperatures when the drive measured them", () => {
+    const sample = { recorded_at: at(32), speed_kmh: 87.4, battery_level: 62.2, outside_temp_c: 4.2, inside_temp_c: 19.4 };
+    expect(cursorText(sample, "Europe/Paris", true)).toBe("14 h 32, 87 km/h, 62 %, extérieur 4 °C, habitacle 19 °C");
+    expect(cursorText({ recorded_at: at(32), outside_temp_c: -0.4, inside_temp_c: null }, "Europe/Paris", true)).toBe(
+      "14 h 32, extérieur 0 °C, habitacle non mesurée",
+    );
+    expect(cursorText(sample, "Europe/Paris", false)).toBe("14 h 32, 87 km/h, 62 %");
+  });
+
   it("moves one minute with PageUp/PageDown and stops at the ends", () => {
     expect(minuteStep(samples, 0, 1)).toBe(3);
     expect(minuteStep(samples, 3, 1)).toBe(6);

@@ -102,6 +102,11 @@ function batterySpan(start: number | null | undefined, end: number | null | unde
   return "—";
 }
 
+/** Mean outside temperature, whole degrees and no colour: « 4 °C » or « non mesurée ». */
+function outsideTemp(celsius: number | null | undefined): string {
+  return typeof celsius === "number" && Number.isFinite(celsius) ? unit(celsius, 0, "°C") : "non mesurée";
+}
+
 function times(startAt: string, endAt: string | null | undefined, timeZone: string) {
   return html`<span class="times">
     <time datetime=${startAt}>${clock(startAt, timeZone)}</time>
@@ -141,6 +146,7 @@ export class TsDriveRow extends LitElement {
       <span class="stats">
         <span><span class="label">Énergie</span>${fmt.energy(drive.energy_used_kwh)}</span>
         <span><span class="label">Conso.</span>${wh === null ? "—" : unit(wh, 0, "Wh/km")}</span>
+        <span><span class="label">Temp. ext.</span><span class="temp muted">${outsideTemp(drive.outside_temp_avg_c)}</span></span>
         <span><span class="label">Batterie</span>${batterySpan(drive.start_battery_level, drive.end_battery_level)}</span>
       </span>
     </a>`;

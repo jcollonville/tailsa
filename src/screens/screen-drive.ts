@@ -7,12 +7,24 @@ import "../components/ts-chart.js";
 import "../components/ts-route-map.js";
 import type { LngLat } from "../components/ts-route-map.js";
 import "../components/ts-summary-strip.js";
+import type { Fact } from "../components/ts-summary-strip.js";
 import { clock, dayLabel, duration, efficiency, fmt, number, place, unit } from "../lib/format.js";
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 import { cursorText, minuteStep, positionAt } from "./drive-cursor.js";
 import { hasData, timeChart } from "./series.js";
 
 const MAX_TEXT = 2000;
+
+const NOT_MEASURED = "non mesurée";
+
+/** « moy. 6,5 °C » with « min. 2,5 °C, max. 8,0 °C » underneath, or « non mesurée » (never 0 °C). */
+function temperatureFact(label: string, avg?: number | null, min?: number | null, max?: number | null): Fact {
+  const known = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value);
+  if (!known(avg)) return { label, value: NOT_MEASURED };
+  const fact: Fact = { label, value: `moy. ${fmt.temperature(avg)}` };
+  if (known(min) && known(max)) fact.detail = `min. ${fmt.temperature(min)}, max. ${fmt.temperature(max)}`;
+  return fact;
+}
 
 /** One drive: figures, route map and curves with a shared keyboard cursor, and the console's edits. */
 export class ScreenDrive extends Screen {
@@ -116,8 +128,8 @@ export class ScreenDrive extends Screen {
         { label: "Autonomie utilisée", value: fmt.distance(rangeUsed) },
         { label: "Dénivelé", value: `+${unit(drive.elevation_gain_m, 0, "m")} / −${unit(drive.elevation_loss_m, 0, "m")}` },
         { label: "Puissance max.", value: fmt.power(drive.max_power_kw) },
-        { label: "Température ext.", value: fmt.temperature(drive.outside_temp_avg_c) },
-        { label: "Température int.", value: fmt.temperature(drive.inside_temp_avg_c) },
+        temperatureFact("Température extérieure", drive.outside_temp_avg_c, drive.temperatures.outside_min_c, drive.temperatures.outside_max_c),
+        temperatureFact("Température habitacle", drive.inside_temp_avg_c, drive.temperatures.inside_min_c, drive.temperatures.inside_max_c),
       ];
       const route: LngLat[] = drive.route.map((point) => [point.longitude, point.latitude]);
       const charts = [
@@ -126,6 +138,18 @@ export class ScreenDrive extends Screen {
         timeChart("Puissance", drive.series, [{ label: "Puissance", unit: "kW", decimals: 0, pick: (s) => s.power_kw }], timeZone),
         timeChart("Batterie", drive.series, [{ label: "Batterie", unit: "%", decimals: 0, pick: (s) => s.battery_level }], timeZone),
       ].filter(hasData);
+      // Separate chart (no second axis): outside solid (series 0), cabin dashed (series 1).
+      const temperatures = timeChart(
+        "Température",
+        drive.series,
+        [
+          { label: "Extérieur", unit: "°C", decimals: 1, missing: "non mesurée", pick: (s) => s.outside_temp_c },
+          { label: "Habitacle", unit: "°C", decimals: 1, missing: "non mesurée", pick: (s) => s.inside_temp_c },
+        ],
+        timeZone,
+      );
+      const measured = hasData(temperatures);
+      if (measured) charts.push(temperatures);
       const sample = drive.series[this.cursor];
       const cursorPoint = sample ? positionAt(drive.route, sample.recorded_at) : null;
       return html`<div class="stack">
@@ -141,13 +165,14 @@ export class ScreenDrive extends Screen {
           ? html`<p class="notice">${drive.tag ? html`<strong>Étiquette :</strong> ${drive.tag}<br />` : nothing}${drive.note ? html`<strong>Note :</strong> ${drive.note}` : nothing}</p>`
           : nothing}
         <section class="card" aria-labelledby="figures"><h2 id="figures">Chiffres</h2><ts-summary-strip .facts=${facts}></ts-summary-strip></section>
-        ${drive.series.length > 1 ? this.cursorControl(drive, timeZone) : nothing}
+        ${drive.series.length > 1 ? this.cursorControl(drive, timeZone, measured) : nothing}
         <ts-route-map .route=${route} .cursor=${cursorPoint} label="Carte du trajet"></ts-route-map>
         ${charts.length > 0
           ? html`<section aria-labelledby="curves"><h2 id="curves">Courbes</h2>
               <div class="grid-2">${charts.map((chart) => html`<div class="card"><ts-chart .data=${chart} .cursor=${this.cursor}></ts-chart></div>`)}</div>
             </section>`
           : html`<p class="muted">Pas de mesures détaillées pour ce trajet.</p>`}
+        ${charts.length > 0 && !measured ? html`<p class="muted" id="no-temps">Température : non mesurée sur ce trajet.</p>` : nothing}
         ${drive.end_at ? this.editing_(drive, timeZone) : html`<p class="notice">Ce trajet est en cours : il pourra être modifié une fois terminé.</p>`}
         ${confirmDialog(this, this.busy)}
       </div>`;
@@ -155,9 +180,9 @@ export class ScreenDrive extends Screen {
   }
 
   /** Shared cursor: a native range input; the value is also printed next to it. */
-  private cursorControl(drive: DriveDetail, timeZone: string) {
+  private cursorControl(drive: DriveDetail, timeZone: string, temperatures: boolean) {
     const sample = drive.series[this.cursor];
-    const valueText = cursorText(sample, timeZone);
+    const valueText = cursorText(sample, timeZone, temperatures);
     return html`<section class="card" aria-labelledby="cursor-title">
       <h2 id="cursor-title">Curseur carte et courbes</h2>
       <div class="field">

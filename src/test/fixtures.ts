@@ -41,18 +41,21 @@ export const drive: Drive = {
   source: "poll",
   note: null,
   tag: null,
+  outside_temp_avg_c: 4.2,
+  inside_temp_avg_c: 19.4,
 };
 
 export const driveDetail: DriveDetail = {
   ...drive,
+  temperatures: { outside_min_c: 3.5, outside_max_c: 5, inside_min_c: 18, inside_max_c: 21 },
   route: [
     { latitude: 10, longitude: 20, recorded_at: "2026-11-30T08:00:00Z" },
     { latitude: 10.01, longitude: 20.01, recorded_at: "2026-11-30T08:30:00Z" },
   ],
   series: [
-    { recorded_at: "2026-11-30T08:00:00Z", speed_kmh: 0, battery_level: 80, power_kw: 0, elevation_m: 100 },
-    { recorded_at: "2026-11-30T08:15:00Z", speed_kmh: 90, battery_level: 78, power_kw: 20, elevation_m: 120 },
-    { recorded_at: "2026-11-30T08:30:00Z", speed_kmh: 0, battery_level: 75, power_kw: 0, elevation_m: 110 },
+    { recorded_at: "2026-11-30T08:00:00Z", speed_kmh: 0, battery_level: 80, power_kw: 0, elevation_m: 100, outside_temp_c: 3.5, inside_temp_c: 18 },
+    { recorded_at: "2026-11-30T08:15:00Z", speed_kmh: 90, battery_level: 78, power_kw: 20, elevation_m: 120, outside_temp_c: null, inside_temp_c: 21 },
+    { recorded_at: "2026-11-30T08:30:00Z", speed_kmh: 0, battery_level: 75, power_kw: 0, elevation_m: 110, outside_temp_c: 5, inside_temp_c: 20 },
   ],
 };
 

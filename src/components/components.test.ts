@@ -52,6 +52,35 @@ describe("<ts-chart>", () => {
     expect(new Set(dashes).size).toBeGreaterThan(1);
     expect(root.querySelectorAll(".legend li")).toHaveLength(2);
   });
+
+  const temps = (outside: (number | null)[], inside: (number | null)[]): ChartData => ({
+    kind: "line",
+    title: "Température",
+    x: [0, 1, 2],
+    xLabels: ["14:30", "14:31", "14:32"],
+    xTitle: "Heure",
+    series: [
+      { label: "Extérieur", unit: "°C", decimals: 1, missing: "non mesurée", values: outside },
+      { label: "Habitacle", unit: "°C", decimals: 1, missing: "non mesurée", values: inside },
+    ],
+  });
+
+  it("only breaks the line when one measurement is missing, and names it", async () => {
+    const { root } = await mount("ts-chart", { data: temps([4, null, 5], [19, 19.5, 20]) });
+    expect(root.querySelectorAll("rect.missing")).toHaveLength(0);
+    expect(root.querySelector(".legend")?.textContent).not.toContain("Hachures");
+    expect(root.querySelector("path.line.s0")?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+    expect(root.querySelector(".summary")?.textContent).toContain("Non mesurée sur 1 point sur 3 (14:31).");
+    expect([...root.querySelectorAll("tbody td")].map((cell) => cell.textContent)).toContain("non mesurée");
+    expect(root.querySelector("tbody")?.textContent).not.toContain("—");
+  });
+
+  it("hatches the full height only where both measurements are missing", async () => {
+    const { root } = await mount("ts-chart", { data: temps([4, null, 5], [19, null, 20]) });
+    expect(root.querySelectorAll("rect.missing")).toHaveLength(1);
+    expect(root.querySelector(".legend")?.textContent).toContain("Hachures : aucune mesure");
+    expect(root.querySelector(".summary")?.textContent).toContain("Aucune mesure sur 1 point sur 3 (14:31) : zone hachurée.");
+  });
 });
 
 describe("<ts-battery>", () => {
@@ -85,6 +114,15 @@ describe("rows and cards", () => {
     expect(link?.textContent).toContain("Avenue Fictive");
     expect(link?.textContent).toContain("23,4");
     expect(root.querySelectorAll("a")).toHaveLength(1);
+  });
+
+  it("shows the mean outside temperature after the consumption, muted, or says it was not measured", async () => {
+    const { root } = await mount("ts-drive-row", { drive, href: "/app/v/1/drives/41", timeZone: "UTC" });
+    const stats = [...root.querySelectorAll(".stats > span")].map((span) => span.textContent.replace(/\s+/g, " ").trim());
+    expect(stats.indexOf("Temp. ext.4 °C")).toBe(stats.findIndex((text) => text.startsWith("Conso.")) + 1);
+    expect(root.querySelector(".stats .temp")?.classList.contains("muted")).toBe(true);
+    const { root: bare } = await mount("ts-drive-row", { drive: { ...drive, outside_temp_avg_c: null }, href: "/x", timeZone: "UTC" });
+    expect(bare.querySelector(".stats .temp")?.textContent).toBe("non mesurée");
   });
 
   it("renders a charge with energy added, power and cost", async () => {

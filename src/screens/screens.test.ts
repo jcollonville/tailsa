@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { AuthRequiredError } from "../api/client.js";
-import { a11yProblems, fakeApi, settle } from "../test/fixtures.js";
+import { NNBSP } from "../lib/format.js";
+import { a11yProblems, driveDetail, fakeApi, settle } from "../test/fixtures.js";
 import "./screen-charge.js";
 import "./screen-drive.js";
 import "./screen-fleet.js";
@@ -84,10 +85,36 @@ describe("details", () => {
     const { root } = await mount("screen-drive", { api: fakeApi(), vehicle: 1, drive: 41 });
     expect(root.querySelector("h1")?.textContent).toContain("Trajet du");
     expect(root.querySelector("ts-route-map")).not.toBeNull();
-    expect(root.querySelectorAll("ts-chart")).toHaveLength(4);
+    expect(root.querySelectorAll("ts-chart")).toHaveLength(5);
+    const temps = [...root.querySelectorAll("ts-chart")].map((chart) => chart.data).find((data) => data?.title === "Température");
+    expect(temps?.series.map((series) => series.label)).toEqual(["Extérieur", "Habitacle"]);
+    const facts = root.querySelector("ts-summary-strip")?.facts ?? [];
+    expect(facts.find((fact) => fact.label === "Température extérieure")).toEqual({
+      label: "Température extérieure",
+      value: `moy. 4,2${NNBSP}°C`,
+      detail: `min. 3,5${NNBSP}°C, max. 5,0${NNBSP}°C`,
+    });
+    expect(facts.find((fact) => fact.label === "Température habitacle")?.value).toBe(`moy. 19,4${NNBSP}°C`);
+    expect(root.querySelector<HTMLInputElement>("input#cursor")?.getAttribute("aria-valuetext")).toContain("extérieur 4 °C, habitacle 18 °C");
     expect(root.querySelector<HTMLInputElement>("input#cursor[type=range]")).not.toBeNull();
     expect(root.querySelector("form#edit-form")).not.toBeNull();
     expect(a11yProblems(root)).toEqual([]);
+  });
+
+  it("says when a drive has no temperature, never 0 °C", async () => {
+    const bare = {
+      ...driveDetail,
+      outside_temp_avg_c: null,
+      inside_temp_avg_c: null,
+      temperatures: {},
+      series: driveDetail.series.map((sample) => ({ ...sample, outside_temp_c: null, inside_temp_c: null })),
+    };
+    const { root } = await mount("screen-drive", { api: fakeApi({ drive: () => Promise.resolve(bare) }), vehicle: 1, drive: 41 });
+    expect(root.querySelectorAll("ts-chart")).toHaveLength(4);
+    const facts = root.querySelector("ts-summary-strip")?.facts ?? [];
+    expect(facts.filter((fact) => fact.label.startsWith("Température")).map((fact) => fact.value)).toEqual(["non mesurée", "non mesurée"]);
+    expect(root.querySelector("#no-temps")?.textContent).toContain("Température : non mesurée sur ce trajet.");
+    expect(root.querySelector<HTMLInputElement>("input#cursor")?.getAttribute("aria-valuetext")).not.toContain("°C");
   });
 
   it("shows a charge with its curves", async () => {

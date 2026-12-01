@@ -1,7 +1,6 @@
 import { LitElement, css, html, nothing, svg } from "lit";
-import { unit } from "../lib/format.js";
 import { shared } from "../theme/shared.js";
-import { linePath, niceTicks, summarize, tickLabel, type ChartData } from "./chart-model.js";
+import { cellText, jointGaps, linePath, niceTicks, summarize, tickLabel, type ChartData } from "./chart-model.js";
 
 const WIDTH = 640;
 const HEIGHT = 240;
@@ -9,6 +8,9 @@ const PAD = { top: 12, right: 12, bottom: 28, left: 52 };
 const DASHES = ["", "7 5", "2 4", "10 4 2 4"];
 
 let nextId = 0;
+
+/** True when some stretch has no measurement at all: it is hatched over the full height. */
+const hatched = (data: ChartData) => jointGaps(data).length > 0;
 
 /**
  * Accessible chart: an SVG drawing with a text summary, a legend that does not rely on colour
@@ -83,6 +85,16 @@ export class TsChart extends LitElement {
         fill: none;
         stroke: var(--c);
         stroke-width: 2;
+      }
+      .gap-hatch {
+        stroke: var(--ts-muted);
+        stroke-width: 1.5;
+      }
+      .missing,
+      .missing-key {
+        stroke: var(--ts-muted);
+        stroke-width: 1;
+        stroke-dasharray: 2 2;
       }
       .hatch {
         stroke: var(--c);
@@ -162,7 +174,7 @@ export class TsChart extends LitElement {
         <svg viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-labelledby=${titleId} aria-describedby=${summaryId}>
           ${this.drawing(data)}
         </svg>
-        ${data.series.length > 1 ? this.legend(data) : nothing}
+        ${data.series.length > 1 || hatched(data) ? this.legend(data) : nothing}
         <details>
           <summary>Afficher les données (tableau)</summary>
           <div class="table-wrap" tabindex="0" role="region" aria-label=${`Données : ${data.title}`}>
@@ -178,7 +190,7 @@ export class TsChart extends LitElement {
                 ${data.xLabels.map(
                   (label, index) => html`<tr>
                     <th scope="row">${label}</th>
-                    ${data.series.map((series) => html`<td>${unit(series.values[index], series.decimals, series.unit)}</td>`)}
+                    ${data.series.map((series) => html`<td>${cellText(series, index)}</td>`)}
                   </tr>`,
                 )}
               </tbody>
@@ -204,6 +216,12 @@ export class TsChart extends LitElement {
           ${series.label}
         </li>`,
       )}
+      ${!hatched(data)
+        ? nothing
+        : html`<li>
+            <svg viewBox="0 0 28 12"><rect fill=${`url(#${this.uid}-gap)`} class="missing-key" x="4" y="1" width="20" height="10"></rect></svg>
+            Hachures : aucune mesure
+          </li>`}
     </ul>`;
   }
 
@@ -237,7 +255,10 @@ export class TsChart extends LitElement {
             width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <line class="hatch" x1="0" y1="0" x2="0" y2="6"></line></pattern>`,
         )}
+        <pattern id=${`${this.uid}-gap`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+          <line class="gap-hatch" x1="0" y1="0" x2="0" y2="8"></line></pattern>
       </defs>
+      ${data.kind === "line" ? this.gaps(data, sx) : nothing}
       ${ticks.map(
         (tick) => svg`<line class="grid" x1=${PAD.left} x2=${WIDTH - PAD.right} y1=${sy(tick)} y2=${sy(tick)}></line>
           <text class="axis" x=${PAD.left - 6} y=${sy(tick) + 4} text-anchor="end">${tickLabel(tick, step)}</text>`,
@@ -264,6 +285,16 @@ export class TsChart extends LitElement {
           : nothing;
       })}
     </g>`;
+  }
+
+  /** Full-height hatched bands where no series measured anything (see `jointGaps`). */
+  private gaps(data: ChartData, sx: (x: number) => number) {
+    return jointGaps(data).map(([from, to]) => {
+      const left = sx(from);
+      const span = sx(to) - left;
+      return svg`<rect class="missing" fill=${`url(#${this.uid}-gap)`} x=${span < 4 ? left - 2 : left}
+        y=${PAD.top} width=${Math.max(4, span)} height=${HEIGHT - PAD.top - PAD.bottom}></rect>`;
+    });
   }
 
   private lines(data: ChartData, sx: (x: number) => number, sy: (y: number) => number) {

@@ -84,6 +84,7 @@ pub(crate) fn router(state: AppState) -> Router {
             "/.well-known/appspecific/com.tesla.3p.public-key.pem",
             get(public_key),
         )
+        .route("/.well-known/assetlinks.json", get(assetlinks))
         .route("/api/openapi.yaml", get(openapi))
         .route("/api/openapi.json", get(openapi_json))
         .route("/api/v1/me", get(contract::me))
@@ -118,6 +119,24 @@ async fn public_key(State(app): State<AppState>) -> Response {
             ),
         ],
         app.inner.public_key_pem.clone(),
+    )
+        .into_response()
+}
+
+/// Digital Asset Links for the Tailsa Android app (`crate::twa`): public, short cache.
+async fn assetlinks() -> Response {
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=300"),
+            ),
+        ],
+        crate::twa::assetlinks().to_string(),
     )
         .into_response()
 }
@@ -548,6 +567,36 @@ mod tests {
 
     use super::router;
     use crate::app::test_state;
+
+    #[tokio::test]
+    async fn assetlinks_is_public_json_with_a_short_cache() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://localhost/unused")
+            .unwrap();
+        let state = test_state(pool).await;
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/.well-known/assetlinks.json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "public, max-age=300"
+        );
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let doc: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(doc[0]["target"]["package_name"], "fr.b612.tailsa");
+        assert_eq!(
+            doc[0]["target"]["sha256_cert_fingerprints"][0],
+            "E6:C5:0B:97:E5:24:4F:EF:CB:1B:E5:78:E7:A5:E4:00:BD:80:70:C9:B6:DB:54:21:0D:92:FD:7E:45:53:0B:B8"
+        );
+    }
 
     #[tokio::test]
     async fn tailsa_gets_a_strict_csp_without_inline_code() {

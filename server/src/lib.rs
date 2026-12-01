@@ -42,6 +42,7 @@ mod telemetry;
 mod telemetry_config;
 mod telemetry_health;
 mod temps;
+mod twa;
 mod units;
 
 #[cfg(test)]

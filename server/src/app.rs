@@ -59,6 +59,8 @@ pub(crate) struct Inner {
     pub logs: LogBuffer,
     pub debug: DebugBoard,
     pub car_renders: CarRenders,
+    /// Tailsa web build served under `/app`, loaded once at startup.
+    pub web: crate::http::WebBundle,
     pub basemap: Basemap,
     pub links: Mutex<crate::connection::LinkCache>,
 }
@@ -243,6 +245,10 @@ pub(crate) async fn build(config: Config, logs: LogBuffer) -> Result<AppState, A
     }
     let archive = Arc::new(archive);
     let car_renders = CarRenders::from_config(&boot);
+    let web_dir = boot.tailsa_web_dir.clone();
+    let web = tokio::task::spawn_blocking(move || crate::http::WebBundle::load(&web_dir))
+        .await
+        .unwrap_or_default();
     let basemap = Basemap::from_config(&boot);
     Ok(AppState {
         inner: Arc::new(Inner {
@@ -260,6 +266,7 @@ pub(crate) async fn build(config: Config, logs: LogBuffer) -> Result<AppState, A
             logs,
             debug,
             car_renders,
+            web,
             basemap,
             links: Mutex::new(crate::connection::LinkCache::unknown()),
         }),
@@ -458,6 +465,7 @@ async fn test_state_full(
             logs,
             debug,
             car_renders: renders.unwrap_or_else(|| CarRenders::new(false, String::new(), None)),
+            web: crate::http::WebBundle::default(),
             basemap: Basemap::disabled(),
             links: Mutex::new(crate::connection::LinkCache::unknown()),
         }),

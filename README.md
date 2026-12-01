@@ -417,6 +417,13 @@ cargo run -p tesla-logger -- prune-empty-positions
 cargo run -p tesla-logger -- prune-empty-positions --apply
 ```
 
+Fill the missing temperature averages (`outside_temp_avg_c`, `inside_temp_avg_c`) of closed drives from their points, with the same mean as the drive close. Only drives whose points carry a temperature get one: drives recorded by the retired Owner stream, or by Fleet Telemetry before `InsideTemp` and `OutsideTemp` were subscribed, have none and stay empty. An existing average (for example one imported from TeslaMate) is never replaced, and open drives are left to the logger. Drives are written in batches of `--batch` (default 200), each in its own transaction with a 5 s lock timeout. Without `--apply` it runs in a read-only transaction and only prints counts. A second `--apply` writes nothing.
+
+```bash
+cargo run -p tesla-logger -- fill-drive-temps
+cargo run -p tesla-logger -- fill-drive-temps --apply
+```
+
 ### Check the setup
 
 These checks assume the listener is on port 4000, as in the example file and Compose.

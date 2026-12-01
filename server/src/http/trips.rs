@@ -67,6 +67,8 @@ pub(crate) struct DriveRow {
     energy_kwh: Option<f64>,
     start_battery_level: Option<f64>,
     end_battery_level: Option<f64>,
+    /// Mean outside temperature over the drive points, in °C; `null` when not measured.
+    outside_temp_avg_c: Option<f64>,
     source: String,
     start_address: Option<String>,
     end_address: Option<String>,
@@ -1521,6 +1523,7 @@ fn drive_sql(cursor: &str, order: &str) -> String {
     format!(
         "SELECT d.id, d.start_at, d.end_at, d.distance_km, d.duration_s, d.energy_used_kwh, d.source,
                 {energy} AS energy_kwh, d.start_battery_level, d.end_battery_level,
+                d.outside_temp_avg_c,
                 start_addr.display_name AS start_address,
                 end_addr.display_name AS end_address,
                 start_fence.name AS start_geofence,

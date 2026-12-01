@@ -2852,6 +2852,7 @@
           {
             "type": "object",
             "required": [
+              "temperatures",
               "route",
               "series"
             ],
@@ -2867,6 +2868,9 @@
                 "items": {
                   "$ref": "#/components/schemas/SeriesPoint"
                 }
+              },
+              "temperatures": {
+                "$ref": "#/components/schemas/DriveTemperatures"
               }
             }
           }
@@ -3250,6 +3254,14 @@
             "type": "integer",
             "format": "int64"
           },
+          "outside_temp_avg_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Mean outside temperature over the drive points, in °C; `null` when not measured."
+          },
           "source": {
             "type": "string"
           },
@@ -3275,6 +3287,40 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "DriveTemperatures": {
+        "type": "object",
+        "description": "Coldest and warmest readings over every point of the drive, in °C.\n\nThe averages are `inside_temp_avg_c` and `outside_temp_avg_c` on the drive.\n`null` when no point of the drive carries that temperature.",
+        "properties": {
+          "inside_max_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "inside_min_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "outside_max_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "outside_min_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
           }
         }
       },
@@ -4480,12 +4526,28 @@
             ],
             "format": "double"
           },
+          "inside_temp_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Cabin temperature in °C; `null` when the car did not report one."
+          },
           "odometer_km": {
             "type": [
               "number",
               "null"
             ],
             "format": "double"
+          },
+          "outside_temp_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Outside temperature in °C; `null` when the car did not report one."
           },
           "power_kw": {
             "type": [

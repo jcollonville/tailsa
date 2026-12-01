@@ -8,12 +8,17 @@ ACCENT = (47, 86, 198, 255)
 WHITE = (255, 255, 255, 255)
 
 
-def icon(size: int, maskable: bool) -> Image.Image:
+def icon(size: int, maskable: bool, monochrome: bool = False) -> Image.Image:
+    """`maskable`: full bleed, the glyph inside the central 60 % (Android safe zone is 80 %).
+    `monochrome`: the same glyph alone, white on transparent; Android 13 themed icons
+    only use its alpha channel."""
     scale = 4
     s = size * scale
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    if maskable:
+    if monochrome:
+        pad = s * 0.2
+    elif maskable:
         d.rectangle([0, 0, s, s], fill=ACCENT)
         pad = s * 0.2
     else:
@@ -37,5 +42,6 @@ def icon(size: int, maskable: bool) -> Image.Image:
 for size in (192, 512):
     icon(size, False).save(f"public/icons/icon-{size}.png")
 icon(512, True).save("public/icons/maskable-512.png")
+icon(512, True, monochrome=True).save("public/icons/monochrome-512.png")
 icon(180, True).convert("RGB").save("public/icons/apple-touch-icon.png")
 icon(32, False).save("public/icons/favicon-32.png")

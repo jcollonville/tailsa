@@ -59,12 +59,15 @@ export class TsRouteMap extends LitElement {
   static override properties = {
     route: { attribute: false },
     point: { attribute: false },
+    cursor: { attribute: false },
     label: {},
     failed: { state: true },
   };
 
   declare route: LngLat[];
   declare point: LngLat | null;
+  /** Position of the shared map/curves cursor. Moving it never re-fits the map. */
+  declare cursor: LngLat | null;
   declare label: string;
   declare failed: boolean;
 
@@ -75,6 +78,7 @@ export class TsRouteMap extends LitElement {
     super();
     this.route = [];
     this.point = null;
+    this.cursor = null;
     this.label = "Carte";
     this.failed = false;
   }
@@ -93,7 +97,10 @@ export class TsRouteMap extends LitElement {
   }
 
   override updated(changed: PropertyValues<this>) {
-    if ((changed.has("route") || changed.has("point")) && this.map !== null) this.paint(this.map, true);
+    // Before the style has loaded, the "load" handler paints the latest route.
+    if (this.map === null || !this.map.isStyleLoaded()) return;
+    if (changed.has("route") || changed.has("point")) this.paint(this.map, true);
+    else if (changed.has("cursor")) this.paintCursor(this.map);
   }
 
   override disconnectedCallback() {
@@ -162,9 +169,38 @@ export class TsRouteMap extends LitElement {
     });
   };
 
+  /** The cursor is a square-ish ring with a thick dark border: distinct from the round ends. */
+  private paintCursor(map: MapLibreMap) {
+    if (!map.isStyleLoaded()) return;
+    const data = {
+      type: "FeatureCollection" as const,
+      features:
+        this.cursor === null
+          ? []
+          : [{ type: "Feature" as const, properties: {}, geometry: { type: "Point" as const, coordinates: this.cursor } }],
+    };
+    const source = map.getSource("cursor");
+    if (source !== undefined && "setData" in source && typeof source.setData === "function") {
+      (source as unknown as { setData(value: typeof data): void }).setData(data);
+      return;
+    }
+    map.addSource("cursor", { type: "geojson", data });
+    map.addLayer({
+      id: "cursor",
+      type: "circle",
+      source: "cursor",
+      paint: {
+        "circle-radius": 9,
+        "circle-color": token(this, "--ts-surface", "#ffffff"),
+        "circle-stroke-width": 5,
+        "circle-stroke-color": token(this, "--ts-text", "#16181d"),
+      },
+    });
+  }
+
   private paint(map: MapLibreMap, fit: boolean) {
-    for (const id of ["route-casing", "route-line", "ends"]) if (map.getLayer(id)) map.removeLayer(id);
-    for (const id of ["route", "ends"]) if (map.getSource(id)) map.removeSource(id);
+    for (const id of ["route-casing", "route-line", "ends", "cursor"]) if (map.getLayer(id)) map.removeLayer(id);
+    for (const id of ["route", "ends", "cursor"]) if (map.getSource(id)) map.removeSource(id);
     const accent = token(this, "--ts-accent", "#2f5fd0");
     const text = token(this, "--ts-text", "#16181d");
     const surface = token(this, "--ts-surface", "#ffffff");
@@ -223,6 +259,7 @@ export class TsRouteMap extends LitElement {
         "circle-stroke-color": ["match", ["get", "kind"], "end", surface, text],
       },
     });
+    this.paintCursor(map);
     if (!fit) return;
     if (line.length >= 2 && first !== undefined) {
       let west = first[0];

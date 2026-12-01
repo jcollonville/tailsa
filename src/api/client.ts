@@ -15,6 +15,23 @@ export type Bucket = Schemas["Bucket"];
 export type TempBin = Schemas["TempBin"];
 export type Stats = Schemas["StatsJson"];
 export type Period = "week" | "month" | "year";
+export type DriveRow = Schemas["DriveListRow"];
+export type ChargeRow = Schemas["ChargeListRow"];
+export type DriveList = Schemas["DriveListJson"];
+export type ChargeList = Schemas["ChargeListJson"];
+export type ListCursor = Schemas["ListCursorJson"];
+export type Fact = Schemas["FactJson"];
+export type SplitCandidate = Schemas["SplitCandidateJson"];
+export type Quality = Schemas["QualityJson"];
+export type Settings = Schemas["SettingsJson"];
+export type EditableSetting = Schemas["EditableSettingJson"];
+export type SystemInfo = Schemas["SystemJson"];
+export type Connection = Schemas["ConnectionJson"];
+export type GuideStep = Schemas["GuideStepJson"];
+export type DriveEdit = Schemas["DriveEditJson"];
+export type ChargeEdit = Schemas["ChargeEditJson"];
+export type ManualCharge = Schemas["ManualChargeJson"];
+export type VehicleListQuery = NonNullable<paths["/api/v1/vehicles/{id}/drives"]["get"]["parameters"]["query"]>;
 
 type ListQuery = NonNullable<paths["/api/v1/drives"]["get"]["parameters"]["query"]>;
 
@@ -35,12 +52,52 @@ export class ApiError extends Error {
   }
 }
 
+/** Server refusals (422) are short English sentences; show them in French. */
+const REFUSALS: [RegExp, string][] = [
+  [/^an open drive cannot be edited$/, "Un trajet en cours ne peut pas être modifié."],
+  [/^drive cannot be edited$/, "Ce trajet ne peut plus être modifié."],
+  [/^drive cannot be split$/, "Ce trajet ne peut pas être découpé."],
+  [/^split time must be inside the drive$/, "L'heure de découpe doit être comprise entre le début et la fin du trajet."],
+  [/^choose two drives$/, "Choisissez deux trajets différents."],
+  [/^drives are not consecutive$/, "Ces deux trajets ne se suivent pas : rien n'a été fusionné."],
+  [/^only closed drives can be merged$/, "Seuls des trajets terminés peuvent être fusionnés."],
+  [/^drive can no longer be restored$/, "Ce trajet ne peut plus être restauré."],
+  [/^drive cannot be deleted$/, "Ce trajet ne peut pas être supprimé."],
+  [/^drive could not be recomputed$/, "Ce trajet n'a pas pu être recalculé."],
+  [/^drive was not found$/, "Ce trajet n'existe plus."],
+  [/^charge end must be after the start$/, "La fin de la charge doit être après son début."],
+  [/^charge cannot be edited$/, "Cette charge ne peut plus être modifiée."],
+  [/^charge cannot be deleted$/, "Cette charge ne peut pas être supprimée."],
+  [/^this setting cannot be changed here$/, "Ce réglage ne se modifie pas ici."],
+  [/^\S+ must be true or false$/, "Indiquez true ou false."],
+  [/^\S+ must be an integer$/, "Indiquez un nombre entier."],
+  [/^\S+ must be between (\d+) and (\d+)$/, "Indiquez une valeur entre $1 et $2."],
+  [/^\S+ must be a number$/, "Indiquez un nombre."],
+  [/^NOMINATIM_URL must be https$/, "L'adresse doit commencer par https://."],
+  [/^NOMINATIM_URL is invalid$/, "Cette adresse n'est pas valide."],
+];
+
+/** French text for a refused write; French server messages pass through unchanged. */
+export function refusalMessage(text: string): string {
+  for (const [pattern, french] of REFUSALS) {
+    if (pattern.test(text)) return text.replace(pattern, french);
+  }
+  return /^[\p{Lu}][^]*[.!]$/u.test(text) && /[àâçéèêëîïôûùüÿœ]|\b(le|la|les|un|une|des|du)\b/i.test(text)
+    ? text
+    : "Le serveur a refusé cette modification.";
+}
+
 export interface ApiOptions {
   fetch?: typeof fetch;
   baseUrl?: string;
 }
 
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
+
+function refused(error: unknown): never {
+  if (error instanceof ApiError && error.status === 422) throw new ApiError(422, refusalMessage(error.message));
+  throw error;
+}
 
 /** Same-origin JSON API client. The browser session cookie authenticates; no token is stored. */
 export function createApi(options: ApiOptions = {}) {
@@ -70,7 +127,20 @@ export function createApi(options: ApiOptions = {}) {
     return data;
   }
 
+  /** For writes that answer 204 or 201: only the status matters. */
+  async function done(promise: Promise<{ error?: unknown; response: Response }>): Promise<void> {
+    const { error, response } = await promise;
+    if (response.status === 401) throw new AuthRequiredError();
+    if (!response.ok) {
+      const text =
+        typeof error === "object" && error !== null && "error" in error ? String(error.error) : response.statusText;
+      throw new ApiError(response.status, response.status === 422 ? refusalMessage(text) : text);
+    }
+  }
+
   const id = (value: number) => ({ params: { path: { id: value } } });
+  const ofDrive = (vehicle: number, drive: number) => ({ params: { path: { id: vehicle, drive } } });
+  const ofCharge = (vehicle: number, charge: number) => ({ params: { path: { id: vehicle, charge } } });
 
   return {
     /** Lower-level access for routes added later (mutations go through the CSRF middleware). */
@@ -109,6 +179,64 @@ export function createApi(options: ApiOptions = {}) {
       ),
     stats: (query: { vehicle_id: number; from?: string; to?: string }) =>
       unwrap(client.GET("/api/v1/stats", { params: { query } })),
+
+    driveList: (vehicle: number, query: VehicleListQuery) =>
+      unwrap(client.GET("/api/v1/vehicles/{id}/drives", { params: { path: { id: vehicle }, query } })),
+    chargeList: (vehicle: number, query: VehicleListQuery) =>
+      unwrap(client.GET("/api/v1/vehicles/{id}/charges", { params: { path: { id: vehicle }, query } })),
+    splitCandidates: (vehicle: number) => unwrap(client.GET("/api/v1/vehicles/{id}/drives/split-candidates", id(vehicle))),
+    quality: (vehicle: number) => unwrap(client.GET("/api/v1/vehicles/{id}/stats/quality", id(vehicle))),
+
+    editDrive: (vehicle: number, drive: number, body: DriveEdit) =>
+      done(client.PATCH("/api/v1/vehicles/{id}/drives/{drive}", { ...ofDrive(vehicle, drive), body })),
+    recomputeDrive: (vehicle: number, drive: number) =>
+      done(client.POST("/api/v1/vehicles/{id}/drives/{drive}/recompute", ofDrive(vehicle, drive))),
+    splitDrive: (vehicle: number, drive: number, at: string) =>
+      unwrap(
+        client.POST("/api/v1/vehicles/{id}/drives/{drive}/split", { ...ofDrive(vehicle, drive), body: { at } }),
+      ).catch(refused) as Promise<Schemas["CreatedJson"]>,
+    mergeDrives: (vehicle: number, drive: number, other: number) =>
+      done(client.POST("/api/v1/vehicles/{id}/drives/{drive}/merge", { ...ofDrive(vehicle, drive), body: { other } })),
+    trashDrive: (vehicle: number, drive: number) =>
+      done(client.POST("/api/v1/vehicles/{id}/drives/{drive}/trash", ofDrive(vehicle, drive))),
+    restoreDrive: (vehicle: number, drive: number) =>
+      done(client.POST("/api/v1/vehicles/{id}/drives/{drive}/restore", ofDrive(vehicle, drive))),
+    purgeDrive: (vehicle: number, drive: number, positions: "detach" | "delete") =>
+      done(
+        client.POST("/api/v1/vehicles/{id}/drives/{drive}/purge", {
+          ...ofDrive(vehicle, drive),
+          body: { confirm_id: drive, positions },
+        }),
+      ),
+    addCharge: (vehicle: number, body: ManualCharge) =>
+      unwrap(client.POST("/api/v1/vehicles/{id}/charges", { ...id(vehicle), body })).catch(refused),
+    editCharge: (vehicle: number, charge: number, body: ChargeEdit) =>
+      done(client.PATCH("/api/v1/vehicles/{id}/charges/{charge}", { ...ofCharge(vehicle, charge), body })),
+    trashCharge: (vehicle: number, charge: number) =>
+      done(client.POST("/api/v1/vehicles/{id}/charges/{charge}/trash", ofCharge(vehicle, charge))),
+    recomputeVehicle: (vehicle: number) =>
+      unwrap(client.POST("/api/v1/vehicles/{id}/recompute", id(vehicle))).catch(refused),
+
+    settings: () => unwrap(client.GET("/api/v1/settings")),
+    saveSetting: (key: string, value: string, vehicle: number | null) =>
+      done(
+        client.PUT("/api/v1/settings/{key}", {
+          params: { path: { key } },
+          body: vehicle === null ? { value } : { value, vehicle_id: vehicle },
+        }),
+      ),
+    system: () => unwrap(client.GET("/api/v1/system")),
+    resumeFleet: () => done(client.POST("/api/v1/system/fleet/resume")),
+    addAccount: (label: string) => done(client.POST("/api/v1/accounts", { body: { label } })),
+    disconnectAccount: (account: number) => done(client.POST("/api/v1/accounts/{id}/disconnect", id(account))),
+    connection: (vehicle: number | null) =>
+      unwrap(client.GET("/api/v1/connection", { params: { query: vehicle === null ? {} : { vehicle_id: vehicle } } })),
+    registerPartner: () => done(client.POST("/api/v1/connection/partner")),
+    resendTelemetry: () => done(client.POST("/api/v1/connection/telemetry")),
+    refreshFleet: () => done(client.POST("/api/v1/connection/refresh")),
+    disconnectFleet: (confirm: string) => done(client.POST("/api/v1/connection/disconnect", { body: { confirm } })),
+    deleteVehicle: (vehicle: number, confirm: string) =>
+      done(client.POST("/api/v1/vehicles/{id}/delete", { ...id(vehicle), body: { confirm } })),
   };
 }
 

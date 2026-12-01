@@ -4,6 +4,38 @@
  */
 
 export interface paths {
+    "/api/v1/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["add_account"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{id}/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["disconnect_account"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/charges": {
         parameters: {
             query?: never;
@@ -30,6 +62,86 @@ export interface paths {
         get: operations["charge_detail"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["connection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connection/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["disconnect_fleet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connection/partner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["register_partner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connection/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["refresh_fleet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connection/telemetry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resend_telemetry"];
         delete?: never;
         options?: never;
         head?: never;
@@ -133,6 +245,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["save_setting"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stats": {
         parameters: {
             query?: never;
@@ -143,6 +287,38 @@ export interface paths {
         get: operations["stats"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["system"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/fleet/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resume_fleet"];
         delete?: never;
         options?: never;
         head?: never;
@@ -181,6 +357,230 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/{id}/charges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["api_charges"];
+        put?: never;
+        post: operations["manual_charge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/charges/{charge}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["edit_charge"];
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/charges/{charge}/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["trash_charge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["delete_vehicle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/drives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["api_drives"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/drives/split-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["api_split_candidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/drives/{drive}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["edit_drive"];
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/drives/{drive}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["merge_drives"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/drives/{drive}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["purge_drive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/drives/{drive}/recompute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recompute_drive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/drives/{drive}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restore_drive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/drives/{drive}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["split_drive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/drives/{drive}/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["trash_drive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/recompute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recompute_all"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/{id}/state": {
         parameters: {
             query?: never;
@@ -205,6 +605,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["consumption_by_temp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/stats/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["api_quality"];
         put?: never;
         post?: never;
         delete?: never;
@@ -249,6 +665,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccountFacts: {
+            /** Format: int64 */
+            id: number;
+            label: string;
+            status: string;
+        };
+        AccountJson: {
+            label: string;
+        };
         Bucket: {
             /** Format: double */
             ac_energy_kwh: number;
@@ -281,8 +706,32 @@ export interface components {
             /** Format: double */
             wh_per_km?: number | null;
         };
+        CarLineJson: {
+            config: string;
+            health: string;
+            health_tone: string;
+            key: string;
+            name: string;
+            stream: string;
+        };
         ChargeDetail: components["schemas"]["ChargeJson"] & {
             samples: components["schemas"]["ChargeSampleJson"][];
+        };
+        /**
+         * @description Editable fields of a charge. A field left out keeps its value; `null`
+         *     clears it.
+         */
+        ChargeEditJson: {
+            charger_type?: string | null;
+            /**
+             * Format: double
+             * @description Cost in the configured currency, `0..=100000`.
+             */
+            cost?: number | null;
+            /** Format: int64 */
+            geofence_id?: number | null;
+            is_dc?: boolean | null;
+            note?: string | null;
         };
         ChargeJson: {
             address?: string | null;
@@ -315,8 +764,12 @@ export interface components {
             longitude?: number | null;
             /** Format: double */
             max_power_kw?: number | null;
+            /** @description Free text note set in the console or Tailsa. */
+            note?: string | null;
             /** Format: double */
             outside_temp_avg_c?: number | null;
+            /** @description Where the charge came from (`poll`, `telemetry`, `teslamate`, `manual`…). */
+            source: string;
             /** Format: date-time */
             start_at: string;
             /** Format: double */
@@ -325,6 +778,36 @@ export interface components {
             start_rated_range_km?: number | null;
             /** Format: int64 */
             vehicle_id: number;
+        };
+        ChargeListJson: {
+            items: components["schemas"]["ChargeListRow"][];
+            next?: components["schemas"]["ListCursorJson"] | null;
+            totals: components["schemas"]["FactJson"][];
+        };
+        ChargeListRow: {
+            address?: string | null;
+            charger_type?: string | null;
+            /** Format: double */
+            cost?: number | null;
+            /** Format: int32 */
+            duration_s?: number | null;
+            /** Format: date-time */
+            end_at?: string | null;
+            /** Format: double */
+            end_battery_level?: number | null;
+            /** Format: double */
+            energy_added_kwh?: number | null;
+            geofence?: string | null;
+            /** Format: int64 */
+            id: number;
+            is_dc?: boolean | null;
+            /** Format: double */
+            max_power_kw?: number | null;
+            source: string;
+            /** Format: date-time */
+            start_at: string;
+            /** Format: double */
+            start_battery_level?: number | null;
         };
         ChargeSampleJson: {
             /** Format: double */
@@ -346,9 +829,63 @@ export interface components {
             /** Format: date-time */
             recorded_at: string;
         };
+        /** @description Typed confirmation for a destructive action. */
+        ConfirmJson: {
+            /** @description `disconnect` for the Fleet tokens, the vehicle name for a deletion. */
+            confirm?: string;
+        };
+        /** @description The Connexion Tesla screen. */
+        ConnectionJson: {
+            admin: boolean;
+            deletions: components["schemas"]["DeletableVehicleJson"][];
+            progress: string;
+            revoke_url?: string | null;
+            /** @description Other vehicles that share the Tesla account. */
+            shared_names: string[];
+            shared_ok: boolean;
+            show_disconnect: boolean;
+            steps: components["schemas"]["GuideStepJson"][];
+            sudo: boolean;
+        };
+        CopyJson: {
+            label: string;
+            value: string;
+        };
+        /** @description Id of a row a write created. */
+        CreatedJson: {
+            /** Format: int64 */
+            id: number;
+        };
+        CursorFacts: {
+            /** Format: int64 */
+            cursor: number;
+            source: string;
+        };
+        DeletableVehicleJson: {
+            /** Format: int64 */
+            id: number;
+            /** @description Name to type back to confirm the deletion. */
+            name: string;
+        };
         DriveDetail: components["schemas"]["DriveJson"] & {
             route: components["schemas"]["RoutePoint"][];
             series: components["schemas"]["SeriesPoint"][];
+        };
+        /**
+         * @description Notes and places of a drive. A field left out keeps its value; `null`,
+         *     blank text or an id of 0 clears it.
+         */
+        DriveEditJson: {
+            /** Format: int64 */
+            end_address_id?: number | null;
+            /** Format: int64 */
+            end_geofence_id?: number | null;
+            note?: string | null;
+            /** Format: int64 */
+            start_address_id?: number | null;
+            /** Format: int64 */
+            start_geofence_id?: number | null;
+            tag?: string | null;
         };
         DriveJson: {
             /** Format: double */
@@ -389,8 +926,12 @@ export interface components {
             max_speed_kmh?: number | null;
             /** Format: double */
             min_power_kw?: number | null;
+            /** @description Free text note set in the console or Tailsa. */
+            note?: string | null;
             /** Format: double */
             outside_temp_avg_c?: number | null;
+            /** @description Where the drive came from (`poll`, `stream`, `telemetry`, `teslamate`, `manual`…). */
+            source: string;
             start_address?: string | null;
             /** Format: int64 */
             start_address_id?: number | null;
@@ -407,8 +948,54 @@ export interface components {
             start_longitude?: number | null;
             /** Format: double */
             start_rated_range_km?: number | null;
+            /** @description Short label set in the console or Tailsa. */
+            tag?: string | null;
             /** Format: int64 */
             vehicle_id: number;
+        };
+        /** @description One page of the console list (same filters, sort and cursor as `/v/{id}/drives`). */
+        DriveListJson: {
+            items: components["schemas"]["DriveListRow"][];
+            next?: components["schemas"]["ListCursorJson"] | null;
+            /** @description Totals over the whole filtered range, formatted in French. */
+            totals: components["schemas"]["FactJson"][];
+        };
+        DriveListRow: {
+            /** Format: double */
+            distance_km?: number | null;
+            /** Format: int32 */
+            duration_s?: number | null;
+            end_address?: string | null;
+            /** Format: date-time */
+            end_at?: string | null;
+            /** Format: double */
+            end_battery_level?: number | null;
+            end_geofence?: string | null;
+            /** Format: double */
+            energy_kwh?: number | null;
+            /** Format: double */
+            energy_used_kwh?: number | null;
+            /** Format: int64 */
+            id: number;
+            source: string;
+            start_address?: string | null;
+            /** Format: date-time */
+            start_at: string;
+            /** Format: double */
+            start_battery_level?: number | null;
+            start_geofence?: string | null;
+        };
+        /** @description A setting an admin may change without a restart. */
+        EditableSettingJson: {
+            group: string;
+            key: string;
+            /** @description `bool`, `integer`, `number` or `text`. */
+            kind: string;
+            label: string;
+            /** Format: int64 */
+            max?: number | null;
+            /** Format: int64 */
+            min?: number | null;
         };
         /** @description Error payload of every JSON API route. */
         ErrorBody: {
@@ -418,6 +1005,19 @@ export interface components {
         FactJson: {
             label: string;
             value: string;
+        };
+        /** @description Fleet API budget, already formatted for display. */
+        FleetFacts: {
+            billing_paused: boolean;
+            blocked_since?: string | null;
+            daily_cap: string;
+            month_calls: string;
+            month_cost_usd: string;
+            monthly_cap: string;
+            next_probe?: string | null;
+            pause?: string | null;
+            today_calls: string;
+            today_cost_usd: string;
         };
         FleetUsageJson: {
             /** Format: date-time */
@@ -466,6 +1066,28 @@ export interface components {
             /** Format: double */
             session_fee?: number | null;
         };
+        /** @description One step of the Tesla connection guide. */
+        GuideStepJson: {
+            /** @description `register_partner`, `connect`, `pair` or `resend_telemetry`. */
+            action?: string | null;
+            cars: components["schemas"]["CarLineJson"][];
+            detail: string;
+            help: string;
+            /** Format: int32 */
+            index: number;
+            /** @description Status word shown next to the title. */
+            label: string;
+            manual?: components["schemas"]["ManualJson"] | null;
+            optional: boolean;
+            /** @description QR code of `pair_url` as an SVG data URL, for an `<img>`. */
+            pair_qr?: string | null;
+            /** @description Link to open on the phone for `pair`. */
+            pair_url?: string | null;
+            show_refresh: boolean;
+            title: string;
+            /** @description `ok`, `warn`, `bad` or `muted`; always paired with `label`. */
+            tone: string;
+        };
         InfoJson: {
             /**
              * Format: int32
@@ -475,6 +1097,26 @@ export interface components {
             server_revision: string;
             server_version: string;
             web?: components["schemas"]["WebBuildJson"] | null;
+        };
+        /** @description Keyset cursor for the next page of a filtered list. */
+        ListCursorJson: {
+            before: string;
+            /** Format: int64 */
+            before_id: number;
+        };
+        /** @description A charge typed by hand (no measurements). */
+        ManualChargeJson: {
+            /** Format: double */
+            cost?: number | null;
+            /** Format: date-time */
+            end: string;
+            note?: string | null;
+            /** Format: date-time */
+            start: string;
+        };
+        ManualJson: {
+            copies: components["schemas"]["CopyJson"][];
+            text: string;
         };
         MeJson: {
             admin: boolean;
@@ -488,6 +1130,13 @@ export interface components {
             /** @description Elevated ("sudo") mode is active for sensitive settings. */
             sudo: boolean;
             username: string;
+        };
+        MergeJson: {
+            /**
+             * Format: int64
+             * @description The other drive: the one right before or right after.
+             */
+            other: number;
         };
         /** @description Projected mini-map. Screen units only: latitude and longitude never leave `Frame`. */
         MiniMapModel: {
@@ -543,8 +1192,12 @@ export interface components {
                 longitude?: number | null;
                 /** Format: double */
                 max_power_kw?: number | null;
+                /** @description Free text note set in the console or Tailsa. */
+                note?: string | null;
                 /** Format: double */
                 outside_temp_avg_c?: number | null;
+                /** @description Where the charge came from (`poll`, `telemetry`, `teslamate`, `manual`…). */
+                source: string;
                 /** Format: date-time */
                 start_at: string;
                 /** Format: double */
@@ -601,8 +1254,12 @@ export interface components {
                 max_speed_kmh?: number | null;
                 /** Format: double */
                 min_power_kw?: number | null;
+                /** @description Free text note set in the console or Tailsa. */
+                note?: string | null;
                 /** Format: double */
                 outside_temp_avg_c?: number | null;
+                /** @description Where the drive came from (`poll`, `stream`, `telemetry`, `teslamate`, `manual`…). */
+                source: string;
                 start_address?: string | null;
                 /** Format: int64 */
                 start_address_id?: number | null;
@@ -619,6 +1276,8 @@ export interface components {
                 start_longitude?: number | null;
                 /** Format: double */
                 start_rated_range_km?: number | null;
+                /** @description Short label set in the console or Tailsa. */
+                tag?: string | null;
                 /** Format: int64 */
                 vehicle_id: number;
             }[];
@@ -633,6 +1292,36 @@ export interface components {
             detail?: string | null;
             name: string;
         };
+        PurgeJson: {
+            /**
+             * Format: int64
+             * @description The drive id typed back by the user.
+             */
+            confirm_id: number;
+            /** @description `detach` keeps the positions without a drive; `delete` removes them. */
+            positions: components["schemas"]["PurgeMode"];
+        };
+        /** @enum {string} */
+        PurgeMode: "detach" | "delete";
+        /** @description Data quality counters shown under the statistics. */
+        QualityJson: {
+            /** Format: int64 */
+            charges_without_energy: number;
+            /** Format: int64 */
+            drives_without_energy: number;
+            /**
+             * Format: int64
+             * @description Days without any GPS point over the last 30 days.
+             */
+            gap_days: number;
+            /** @description GPS points per source over the last 30 days. */
+            points: components["schemas"]["QualityPointsJson"][];
+        };
+        QualityPointsJson: {
+            /** Format: int64 */
+            count: number;
+            source: string;
+        };
         RecentJson: {
             from?: string | null;
             /** Format: int64 */
@@ -644,6 +1333,11 @@ export interface components {
             to: string;
             /** @description Local day and time, e.g. « Aujourd'hui · 10:27 ». */
             when: string;
+        };
+        /** @description Count of drives a bulk recompute touched. */
+        RecomputedJson: {
+            /** Format: int64 */
+            drives: number;
         };
         RoutePoint: {
             /** Format: double */
@@ -672,6 +1366,57 @@ export interface components {
         SeriesResponse: {
             buckets: components["schemas"]["Bucket"][];
             period: string;
+        };
+        /** @description One row of the effective settings table. */
+        SettingJson: {
+            /** @description Key to send to `PUT /api/v1/settings/{key}`, empty when read-only. */
+            key: string;
+            label: string;
+            /** @description Where the value comes from: environment, default or réglage. */
+            source: string;
+            value: string;
+        };
+        /** @description New value for one setting. Blank goes back to the environment. */
+        SettingValueJson: {
+            value?: string;
+            /**
+             * Format: int64
+             * @description Limit the change to one vehicle; absent for all vehicles.
+             */
+            vehicle_id?: number | null;
+        };
+        SettingsJson: {
+            /** @description Empty unless the session is an admin. */
+            editable: components["schemas"]["EditableSettingJson"][];
+            rows: components["schemas"]["SettingJson"][];
+        };
+        /** @description A pair of drives that look split by a short moving gap. */
+        SplitCandidateJson: {
+            /** Format: date-time */
+            earlier_end: string;
+            /** Format: int64 */
+            earlier_id: number;
+            /** Format: date-time */
+            earlier_start: string;
+            /** @description Distance between the two endpoints, formatted ("120 m"). */
+            gap: string;
+            /** Format: int64 */
+            gap_secs: number;
+            /** Format: date-time */
+            later_end: string;
+            /** Format: int64 */
+            later_id: number;
+            /** Format: date-time */
+            later_start: string;
+            /** @description Odometer difference, formatted. */
+            odometer_delta: string;
+        };
+        SplitJson: {
+            /**
+             * Format: date-time
+             * @description Cut instant, strictly inside the drive.
+             */
+            at: string;
         };
         StateJson: {
             activity: string;
@@ -846,6 +1591,26 @@ export interface components {
             updated: string;
             updated_at?: string | null;
         };
+        /** @description Facts the System screen shows, shared by the console and Tailsa. */
+        SystemFacts: {
+            accounts: components["schemas"]["AccountFacts"][];
+            auth_mode: string;
+            cursors: components["schemas"]["CursorFacts"][];
+            database_size: string;
+            /** Format: int64 */
+            default_rows: number;
+            fleet: components["schemas"]["FleetFacts"];
+            /** Format: int64 */
+            migrations: number;
+            oidc_configured: boolean;
+            proxy_allowlist: number;
+            storage_alert?: string | null;
+        };
+        /** @description The System screen, with what this session may do. */
+        SystemJson: components["schemas"]["SystemFacts"] & {
+            admin: boolean;
+            sudo: boolean;
+        };
         TempBin: {
             /** Format: double */
             distance_km: number;
@@ -904,6 +1669,78 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    add_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountJson"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    disconnect_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_charges: {
         parameters: {
             query?: {
@@ -978,6 +1815,179 @@ export interface operations {
             };
             /** @description Unknown or inaccessible vehicle or record */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    connection: {
+        parameters: {
+            query?: {
+                vehicle_id?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionJson"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    disconnect_fleet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmJson"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    register_partner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    refresh_fleet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    resend_telemetry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1193,6 +2203,80 @@ export interface operations {
             };
         };
     };
+    settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsJson"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    save_setting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingValueJson"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     stats: {
         parameters: {
             query?: {
@@ -1234,6 +2318,66 @@ export interface operations {
             };
             /** @description Unknown or inaccessible vehicle or record */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    system: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemJson"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    resume_fleet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1302,6 +2446,512 @@ export interface operations {
             };
             /** @description Unknown or inaccessible vehicle or record */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    api_charges: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                source?: string;
+                min_km?: number;
+                min_s?: number;
+                suspect?: string;
+                sort?: string;
+                before?: string;
+                before_id?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargeListJson"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    manual_charge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualChargeJson"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedJson"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    edit_charge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                charge: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChargeEditJson"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    trash_charge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                charge: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_vehicle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmJson"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    api_drives: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                source?: string;
+                min_km?: number;
+                min_s?: number;
+                suspect?: string;
+                sort?: string;
+                before?: string;
+                before_id?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriveListJson"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    api_split_candidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitCandidateJson"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    edit_drive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                drive: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DriveEditJson"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    merge_drives: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                drive: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeJson"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    purge_drive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                drive: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurgeJson"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    recompute_drive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                drive: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    restore_drive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                drive: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    split_drive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                drive: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SplitJson"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedJson"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    trash_drive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                drive: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    recompute_all: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecomputedJson"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1393,6 +3043,35 @@ export interface operations {
                 };
             };
             /** @description Unknown or inaccessible vehicle or record */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    api_quality: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityJson"];
+                };
+            };
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -5,7 +5,7 @@ import litA11y from "eslint-plugin-lit-a11y";
 import globals from "globals";
 
 export default tseslint.config(
-  { ignores: ["dist/", "coverage/", "node_modules/", "src/api/schema.d.ts"] },
+  { ignores: ["dist/", "coverage/", "node_modules/", "src/api/schema.d.ts", "e2e/"] },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   lit.configs["flat/recommended"],

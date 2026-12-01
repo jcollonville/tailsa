@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { AuthRequiredError } from "../api/client.js";
-import { a11yProblems, fakeApi, info, settle, vehicles } from "../test/fixtures.js";
+import { a11yProblems, fakeApi, info, me, settle, vehicles } from "../test/fixtures.js";
 import "./tailsa-app.js";
 import type { TailsaApp } from "./tailsa-app.js";
 
@@ -43,17 +43,67 @@ describe("<tailsa-app> with an API", () => {
   async function start(path: string, api = fakeApi()): Promise<TailsaApp> {
     history.replaceState(null, "", path);
     const el = document.createElement("tailsa-app");
+    el.liveFeed = () => ({ start: () => undefined, stop: () => undefined });
     el.api = api;
     document.body.append(el);
     await settle(el);
     return el;
   }
 
-  it("asks to sign in through the console when there is no session", async () => {
-    const el = await start("/app/", fakeApi({ info: () => Promise.reject(new AuthRequiredError()) }));
+  it("asks to sign in through the console, then comes back to the same page", async () => {
+    const el = await start("/app/v/1/drives?from=2026-11-01", fakeApi({ info: () => Promise.reject(new AuthRequiredError()) }));
     const link = el.shadowRoot?.querySelector<HTMLAnchorElement>("main a.button");
     expect(el.shadowRoot?.querySelector("h1")?.textContent).toBe("Connexion requise");
-    expect(link?.getAttribute("href")).toBe("/");
+    expect(link?.getAttribute("href")).toBe("/?next=%2Fapp%2Fv%2F1%2Fdrives%3Ffrom%3D2026-11-01");
+  });
+
+  it("lists the ported admin screens in the menu and keeps Debug in the console", async () => {
+    const el = await start("/app/v/1", fakeApi({ me: () => Promise.resolve({ ...me, admin: true }) }));
+    const links = [...(el.shadowRoot?.querySelectorAll("details.menu a") ?? [])].map((a) => [a.textContent.trim(), a.getAttribute("href")]);
+    expect(links).toContainEqual(["Connexion Tesla", "/app/v/1/connection"]);
+    expect(links).toContainEqual(["Réglages", "/app/settings"]);
+    expect(links).toContainEqual(["Système", "/app/system"]);
+    expect(links).toContainEqual(["Debug (console)", "/debug"]);
+  });
+
+  it("starts live updates once ready and refreshes the shown screen quietly", async () => {
+    history.replaceState(null, "", "/app/v/1");
+    const feed: { signal?: (vehicle: number | null) => void } = {};
+    let started = 0;
+    let summaries = 0;
+    const el = document.createElement("tailsa-app");
+    el.liveFeed = (onChange) => {
+      feed.signal = onChange;
+      return { start: () => (started += 1), stop: () => undefined };
+    };
+    el.api = fakeApi({
+      summary: (id: number) => {
+        summaries += 1;
+        return fakeApi().summary(id);
+      },
+    });
+    const titles: string[] = [];
+    el.addEventListener("ts-title", (event) => titles.push(String((event as CustomEvent).detail)));
+    document.body.append(el);
+    await settle(el);
+    expect(started).toBe(1);
+    const before = summaries;
+    feed.signal?.(2);
+    await settle(el);
+    expect(summaries).toBe(before);
+    feed.signal?.(1);
+    await settle(el);
+    expect(summaries).toBe(before + 1);
+    expect(titles).toEqual(["Voiture A"]);
+    expect(el.shadowRoot?.querySelector("main [role=status]")).toBeNull();
+  });
+
+  it("shows the message an action leaves for the next screen", async () => {
+    const el = await start("/app/v/1/charges/7");
+    el.dispatchEvent(new CustomEvent("ts-navigate", { detail: { href: "/app/v/1/charges", flash: "La charge a été supprimée." } }));
+    await settle(el);
+    expect(location.pathname).toBe("/app/v/1/charges");
+    expect(el.shadowRoot?.querySelector("main .flash[role=status]")?.textContent).toBe("La charge a été supprimée.");
   });
 
   it("stops with a clear message when the server API is newer", async () => {

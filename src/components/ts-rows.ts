@@ -1,5 +1,5 @@
 import { LitElement, css, html, nothing, svg } from "lit";
-import type { Charge, Drive, Schemas } from "../api/client.js";
+import type { Charge, ChargeRow, Drive, DriveRow, Schemas } from "../api/client.js";
 import { clock, dayLabel, duration, efficiency, fmt, number, place, unit } from "../lib/format.js";
 import { shared } from "../theme/shared.js";
 
@@ -114,7 +114,7 @@ export class TsDriveRow extends LitElement {
   static override styles = [shared, rowStyles];
   static override properties = { drive: { attribute: false }, href: {}, timeZone: { attribute: "time-zone" } };
 
-  declare drive: Drive | null;
+  declare drive: Drive | DriveRow | null;
   declare href: string;
   declare timeZone: string;
 
@@ -152,7 +152,7 @@ export class TsChargeRow extends LitElement {
   static override styles = [shared, rowStyles];
   static override properties = { charge: { attribute: false }, href: {}, timeZone: { attribute: "time-zone" } };
 
-  declare charge: Charge | null;
+  declare charge: Charge | ChargeRow | null;
   declare href: string;
   declare timeZone: string;
 

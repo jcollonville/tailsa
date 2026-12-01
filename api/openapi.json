@@ -12,6 +12,85 @@
     "version": "1.0.0"
   },
   "paths": {
+    "/api/v1/accounts": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "add_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/accounts/{id}/disconnect": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "disconnect_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/charges": {
       "get": {
         "tags": [
@@ -138,6 +217,180 @@
           },
           "404": {
             "description": "Unknown or inaccessible vehicle or record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connection": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "connection",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionJson"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connection/disconnect": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "disconnect_fleet",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connection/partner": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "register_partner",
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connection/refresh": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "refresh_fleet",
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connection/telemetry": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "resend_telemetry",
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -430,6 +683,92 @@
         ]
       }
     },
+    "/api/v1/settings": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsJson"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/{key}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "save_setting",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingValueJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stats": {
       "get": {
         "tags": [
@@ -497,6 +836,63 @@
           },
           "404": {
             "description": "Unknown or inaccessible vehicle or record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "system",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemJson"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/fleet/resume": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "resume_fleet",
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -580,6 +976,857 @@
           },
           "404": {
             "description": "Unknown or inaccessible vehicle or record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/charges": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "api_charges",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "min_km",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "min_s",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "suspect",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChargeListJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "manual_charge",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualChargeJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedJson"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/charges/{charge}": {
+      "patch": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "edit_charge",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "charge",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChargeEditJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/charges/{charge}/trash": {
+      "post": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "trash_charge",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "charge",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/delete": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "delete_vehicle",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/drives": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "api_drives",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "min_km",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "min_s",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "suspect",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveListJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/drives/split-candidates": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "api_split_candidates",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SplitCandidateJson"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/drives/{drive}": {
+      "patch": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "edit_drive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "drive",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveEditJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/drives/{drive}/merge": {
+      "post": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "merge_drives",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "drive",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/drives/{drive}/purge": {
+      "post": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "purge_drive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "drive",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/drives/{drive}/recompute": {
+      "post": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "recompute_drive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "drive",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/drives/{drive}/restore": {
+      "post": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "restore_drive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "drive",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/drives/{drive}/split": {
+      "post": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "split_drive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "drive",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedJson"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/drives/{drive}/trash": {
+      "post": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "trash_drive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "drive",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/recompute": {
+      "post": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "recompute_all",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecomputedJson"
+                }
+              }
+            }
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -723,6 +1970,45 @@
         }
       }
     },
+    "/api/v1/vehicles/{id}/stats/quality": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "api_quality",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/{id}/stats/series": {
       "get": {
         "tags": [
@@ -855,6 +2141,37 @@
   },
   "components": {
     "schemas": {
+      "AccountFacts": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "label": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "AccountJson": {
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          }
+        }
+      },
       "Bucket": {
         "type": "object",
         "required": [
@@ -953,6 +2270,37 @@
           }
         }
       },
+      "CarLineJson": {
+        "type": "object",
+        "required": [
+          "name",
+          "key",
+          "config",
+          "stream",
+          "health",
+          "health_tone"
+        ],
+        "properties": {
+          "config": {
+            "type": "string"
+          },
+          "health": {
+            "type": "string"
+          },
+          "health_tone": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "stream": {
+            "type": "string"
+          }
+        }
+      },
       "ChargeDetail": {
         "allOf": [
           {
@@ -974,12 +2322,52 @@
           }
         ]
       },
+      "ChargeEditJson": {
+        "type": "object",
+        "description": "Editable fields of a charge. A field left out keeps its value; `null`\nclears it.",
+        "properties": {
+          "charger_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Cost in the configured currency, `0..=100000`."
+          },
+          "geofence_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "is_dc": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "ChargeJson": {
         "type": "object",
         "required": [
           "id",
           "vehicle_id",
-          "start_at"
+          "start_at",
+          "source"
         ],
         "properties": {
           "address": {
@@ -1094,12 +2482,23 @@
             ],
             "format": "double"
           },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Free text note set in the console or Tailsa."
+          },
           "outside_temp_avg_c": {
             "type": [
               "number",
               "null"
             ],
             "format": "double"
+          },
+          "source": {
+            "type": "string",
+            "description": "Where the charge came from (`poll`, `telemetry`, `teslamate`, `manual`…)."
           },
           "start_at": {
             "type": "string",
@@ -1122,6 +2521,131 @@
           "vehicle_id": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ChargeListJson": {
+        "type": "object",
+        "required": [
+          "items",
+          "totals"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargeListRow"
+            }
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListCursorJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FactJson"
+            }
+          }
+        }
+      },
+      "ChargeListRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "start_at",
+          "source"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "charger_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "duration_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "end_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "end_battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "energy_added_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "geofence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "is_dc": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "max_power_kw": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "source": {
+            "type": "string"
+          },
+          "start_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "start_battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
           }
         }
       },
@@ -1193,6 +2717,133 @@
           }
         }
       },
+      "ConfirmJson": {
+        "type": "object",
+        "description": "Typed confirmation for a destructive action.",
+        "properties": {
+          "confirm": {
+            "type": "string",
+            "description": "`disconnect` for the Fleet tokens, the vehicle name for a deletion."
+          }
+        }
+      },
+      "ConnectionJson": {
+        "type": "object",
+        "description": "The Connexion Tesla screen.",
+        "required": [
+          "admin",
+          "sudo",
+          "progress",
+          "steps",
+          "shared_names",
+          "shared_ok",
+          "show_disconnect",
+          "deletions"
+        ],
+        "properties": {
+          "admin": {
+            "type": "boolean"
+          },
+          "deletions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeletableVehicleJson"
+            }
+          },
+          "progress": {
+            "type": "string"
+          },
+          "revoke_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shared_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other vehicles that share the Tesla account."
+          },
+          "shared_ok": {
+            "type": "boolean"
+          },
+          "show_disconnect": {
+            "type": "boolean"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuideStepJson"
+            }
+          },
+          "sudo": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CopyJson": {
+        "type": "object",
+        "required": [
+          "label",
+          "value"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "CreatedJson": {
+        "type": "object",
+        "description": "Id of a row a write created.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "CursorFacts": {
+        "type": "object",
+        "required": [
+          "source",
+          "cursor"
+        ],
+        "properties": {
+          "cursor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
+      "DeletableVehicleJson": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "description": "Name to type back to confirm the deletion."
+          }
+        }
+      },
       "DriveDetail": {
         "allOf": [
           {
@@ -1221,12 +2872,59 @@
           }
         ]
       },
+      "DriveEditJson": {
+        "type": "object",
+        "description": "Notes and places of a drive. A field left out keeps its value; `null`,\nblank text or an id of 0 clears it.",
+        "properties": {
+          "end_address_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "end_geofence_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_address_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "start_geofence_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "tag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "DriveJson": {
         "type": "object",
         "required": [
           "id",
           "vehicle_id",
-          "start_at"
+          "start_at",
+          "source"
         ],
         "properties": {
           "avg_speed_kmh": {
@@ -1364,12 +3062,23 @@
             ],
             "format": "double"
           },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Free text note set in the console or Tailsa."
+          },
           "outside_temp_avg_c": {
             "type": [
               "number",
               "null"
             ],
             "format": "double"
+          },
+          "source": {
+            "type": "string",
+            "description": "Where the drive came from (`poll`, `stream`, `telemetry`, `teslamate`, `manual`…)."
           },
           "start_address": {
             "type": [
@@ -1429,9 +3138,184 @@
             ],
             "format": "double"
           },
+          "tag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short label set in the console or Tailsa."
+          },
           "vehicle_id": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "DriveListJson": {
+        "type": "object",
+        "description": "One page of the console list (same filters, sort and cursor as `/v/{id}/drives`).",
+        "required": [
+          "items",
+          "totals"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriveListRow"
+            }
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListCursorJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FactJson"
+            },
+            "description": "Totals over the whole filtered range, formatted in French."
+          }
+        }
+      },
+      "DriveListRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "start_at",
+          "source"
+        ],
+        "properties": {
+          "distance_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "duration_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "end_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "end_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "end_battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "end_geofence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "energy_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "energy_used_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "source": {
+            "type": "string"
+          },
+          "start_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "start_battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "start_geofence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "EditableSettingJson": {
+        "type": "object",
+        "description": "A setting an admin may change without a restart.",
+        "required": [
+          "key",
+          "label",
+          "group",
+          "kind"
+        ],
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`bool`, `integer`, `number` or `text`."
+          },
+          "label": {
+            "type": "string"
+          },
+          "max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "min": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -1459,6 +3343,60 @@
             "type": "string"
           },
           "value": {
+            "type": "string"
+          }
+        }
+      },
+      "FleetFacts": {
+        "type": "object",
+        "description": "Fleet API budget, already formatted for display.",
+        "required": [
+          "billing_paused",
+          "today_calls",
+          "today_cost_usd",
+          "month_calls",
+          "month_cost_usd",
+          "daily_cap",
+          "monthly_cap"
+        ],
+        "properties": {
+          "billing_paused": {
+            "type": "boolean"
+          },
+          "blocked_since": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "daily_cap": {
+            "type": "string"
+          },
+          "month_calls": {
+            "type": "string"
+          },
+          "month_cost_usd": {
+            "type": "string"
+          },
+          "monthly_cap": {
+            "type": "string"
+          },
+          "next_probe": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pause": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "today_calls": {
+            "type": "string"
+          },
+          "today_cost_usd": {
             "type": "string"
           }
         }
@@ -1608,6 +3546,88 @@
           }
         }
       },
+      "GuideStepJson": {
+        "type": "object",
+        "description": "One step of the Tesla connection guide.",
+        "required": [
+          "index",
+          "title",
+          "optional",
+          "label",
+          "tone",
+          "detail",
+          "help",
+          "show_refresh",
+          "cars"
+        ],
+        "properties": {
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`register_partner`, `connect`, `pair` or `resend_telemetry`."
+          },
+          "cars": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CarLineJson"
+            }
+          },
+          "detail": {
+            "type": "string"
+          },
+          "help": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "label": {
+            "type": "string",
+            "description": "Status word shown next to the title."
+          },
+          "manual": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManualJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "optional": {
+            "type": "boolean"
+          },
+          "pair_qr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "QR code of `pair_url` as an SVG data URL, for an `<img>`."
+          },
+          "pair_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Link to open on the phone for `pair`."
+          },
+          "show_refresh": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tone": {
+            "type": "string",
+            "description": "`ok`, `warn`, `bad` or `muted`; always paired with `label`."
+          }
+        }
+      },
       "InfoJson": {
         "type": "object",
         "required": [
@@ -1641,6 +3661,72 @@
           }
         }
       },
+      "ListCursorJson": {
+        "type": "object",
+        "description": "Keyset cursor for the next page of a filtered list.",
+        "required": [
+          "before",
+          "before_id"
+        ],
+        "properties": {
+          "before": {
+            "type": "string"
+          },
+          "before_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ManualChargeJson": {
+        "type": "object",
+        "description": "A charge typed by hand (no measurements).",
+        "required": [
+          "start",
+          "end"
+        ],
+        "properties": {
+          "cost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ManualJson": {
+        "type": "object",
+        "required": [
+          "text",
+          "copies"
+        ],
+        "properties": {
+          "copies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CopyJson"
+            }
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
       "MeJson": {
         "type": "object",
         "required": [
@@ -1671,6 +3757,19 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "MergeJson": {
+        "type": "object",
+        "required": [
+          "other"
+        ],
+        "properties": {
+          "other": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The other drive: the one right before or right after."
           }
         }
       },
@@ -1763,7 +3862,8 @@
               "required": [
                 "id",
                 "vehicle_id",
-                "start_at"
+                "start_at",
+                "source"
               ],
               "properties": {
                 "address": {
@@ -1878,12 +3978,23 @@
                   ],
                   "format": "double"
                 },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Free text note set in the console or Tailsa."
+                },
                 "outside_temp_avg_c": {
                   "type": [
                     "number",
                     "null"
                   ],
                   "format": "double"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "Where the charge came from (`poll`, `telemetry`, `teslamate`, `manual`…)."
                 },
                 "start_at": {
                   "type": "string",
@@ -1940,7 +4051,8 @@
               "required": [
                 "id",
                 "vehicle_id",
-                "start_at"
+                "start_at",
+                "source"
               ],
               "properties": {
                 "avg_speed_kmh": {
@@ -2078,12 +4190,23 @@
                   ],
                   "format": "double"
                 },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Free text note set in the console or Tailsa."
+                },
                 "outside_temp_avg_c": {
                   "type": [
                     "number",
                     "null"
                   ],
                   "format": "double"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "Where the drive came from (`poll`, `stream`, `telemetry`, `teslamate`, `manual`…)."
                 },
                 "start_address": {
                   "type": [
@@ -2143,6 +4266,13 @@
                   ],
                   "format": "double"
                 },
+                "tag": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Short label set in the console or Tailsa."
+                },
                 "vehicle_id": {
                   "type": "integer",
                   "format": "int64"
@@ -2177,6 +4307,79 @@
             ]
           },
           "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PurgeJson": {
+        "type": "object",
+        "required": [
+          "confirm_id",
+          "positions"
+        ],
+        "properties": {
+          "confirm_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The drive id typed back by the user."
+          },
+          "positions": {
+            "$ref": "#/components/schemas/PurgeMode",
+            "description": "`detach` keeps the positions without a drive; `delete` removes them."
+          }
+        }
+      },
+      "PurgeMode": {
+        "type": "string",
+        "enum": [
+          "detach",
+          "delete"
+        ]
+      },
+      "QualityJson": {
+        "type": "object",
+        "description": "Data quality counters shown under the statistics.",
+        "required": [
+          "drives_without_energy",
+          "charges_without_energy",
+          "gap_days",
+          "points"
+        ],
+        "properties": {
+          "charges_without_energy": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "drives_without_energy": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "gap_days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Days without any GPS point over the last 30 days."
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QualityPointsJson"
+            },
+            "description": "GPS points per source over the last 30 days."
+          }
+        }
+      },
+      "QualityPointsJson": {
+        "type": "object",
+        "required": [
+          "source",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "source": {
             "type": "string"
           }
         }
@@ -2218,6 +4421,20 @@
           "when": {
             "type": "string",
             "description": "Local day and time, e.g. « Aujourd'hui · 10:27 »."
+          }
+        }
+      },
+      "RecomputedJson": {
+        "type": "object",
+        "description": "Count of drives a bulk recompute touched.",
+        "required": [
+          "drives"
+        ],
+        "properties": {
+          "drives": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -2312,6 +4529,137 @@
           },
           "period": {
             "type": "string"
+          }
+        }
+      },
+      "SettingJson": {
+        "type": "object",
+        "description": "One row of the effective settings table.",
+        "required": [
+          "key",
+          "label",
+          "value",
+          "source"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Key to send to `PUT /api/v1/settings/{key}`, empty when read-only."
+          },
+          "label": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "description": "Where the value comes from: environment, default or réglage."
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "SettingValueJson": {
+        "type": "object",
+        "description": "New value for one setting. Blank goes back to the environment.",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "vehicle_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Limit the change to one vehicle; absent for all vehicles."
+          }
+        }
+      },
+      "SettingsJson": {
+        "type": "object",
+        "required": [
+          "rows",
+          "editable"
+        ],
+        "properties": {
+          "editable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditableSettingJson"
+            },
+            "description": "Empty unless the session is an admin."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingJson"
+            }
+          }
+        }
+      },
+      "SplitCandidateJson": {
+        "type": "object",
+        "description": "A pair of drives that look split by a short moving gap.",
+        "required": [
+          "earlier_id",
+          "later_id",
+          "earlier_start",
+          "earlier_end",
+          "later_start",
+          "later_end",
+          "gap_secs",
+          "gap",
+          "odometer_delta"
+        ],
+        "properties": {
+          "earlier_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "earlier_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "earlier_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "gap": {
+            "type": "string",
+            "description": "Distance between the two endpoints, formatted (\"120 m\")."
+          },
+          "gap_secs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "later_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "later_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "later_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "odometer_delta": {
+            "type": "string",
+            "description": "Odometer difference, formatted."
+          }
+        }
+      },
+      "SplitJson": {
+        "type": "object",
+        "required": [
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Cut instant, strictly inside the drive."
           }
         }
       },
@@ -2971,6 +5319,88 @@
           }
         }
       },
+      "SystemFacts": {
+        "type": "object",
+        "description": "Facts the System screen shows, shared by the console and Tailsa.",
+        "required": [
+          "database_size",
+          "migrations",
+          "default_rows",
+          "auth_mode",
+          "oidc_configured",
+          "proxy_allowlist",
+          "fleet",
+          "accounts",
+          "cursors"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountFacts"
+            }
+          },
+          "auth_mode": {
+            "type": "string"
+          },
+          "cursors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CursorFacts"
+            }
+          },
+          "database_size": {
+            "type": "string"
+          },
+          "default_rows": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fleet": {
+            "$ref": "#/components/schemas/FleetFacts"
+          },
+          "migrations": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "oidc_configured": {
+            "type": "boolean"
+          },
+          "proxy_allowlist": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "storage_alert": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SystemJson": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SystemFacts"
+          },
+          {
+            "type": "object",
+            "required": [
+              "admin",
+              "sudo"
+            ],
+            "properties": {
+              "admin": {
+                "type": "boolean"
+              },
+              "sudo": {
+                "type": "boolean"
+              }
+            }
+          }
+        ],
+        "description": "The System screen, with what this session may do."
+      },
       "TempBin": {
         "type": "object",
         "required": [
@@ -3154,6 +5584,14 @@
     {
       "name": "read",
       "description": "Read-only vehicle, drive, charge and statistics data"
+    },
+    {
+      "name": "write",
+      "description": "Edits, for a signed-in browser session only (X-CSRF-Token required); API tokens are read-only"
+    },
+    {
+      "name": "admin",
+      "description": "Settings, system and Tesla connection, for a signed-in browser session only, with the console's admin and sudo rules"
     }
   ]
 }

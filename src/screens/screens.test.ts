@@ -8,6 +8,7 @@ import "./screen-list.js";
 import "./screen-overview.js";
 import "./screen-stats.js";
 import { bucketLabel, statsCharts } from "./stats-model.js";
+import { listRoute } from "../app/routes.js";
 
 async function mount<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]>) {
   const el = document.createElement(tag);
@@ -55,7 +56,7 @@ describe("drive and charge lists", () => {
   it("groups drives by day with a labelled date filter and a CSV link", async () => {
     const { root } = await mount("screen-list", {
       api: fakeApi(),
-      route: { name: "drives", vehicle: 1, page: 1, from: "2026-11-01", to: null },
+      route: listRoute("drives", 1, { from: "2026-11-01" }),
     });
     expect(root.querySelectorAll("section.day")).toHaveLength(1);
     expect(root.querySelector("ts-drive-row")?.getAttribute("href")).toBe("/app/v/1/drives/41");
@@ -67,7 +68,7 @@ describe("drive and charge lists", () => {
   it("navigates when the filter is applied", async () => {
     const { el, root } = await mount("screen-list", {
       api: fakeApi(),
-      route: { name: "charges", vehicle: 1, page: 3, from: null, to: null },
+      route: listRoute("charges", 1),
     });
     const targets: string[] = [];
     el.addEventListener("ts-navigate", (event) => targets.push(String((event as CustomEvent).detail)));
@@ -84,7 +85,8 @@ describe("details", () => {
     expect(root.querySelector("h1")?.textContent).toContain("Trajet du");
     expect(root.querySelector("ts-route-map")).not.toBeNull();
     expect(root.querySelectorAll("ts-chart")).toHaveLength(4);
-    expect(root.querySelector(`a[href="/v/1/drives/41"]`)).not.toBeNull();
+    expect(root.querySelector<HTMLInputElement>("input#cursor[type=range]")).not.toBeNull();
+    expect(root.querySelector("form#edit-form")).not.toBeNull();
     expect(a11yProblems(root)).toEqual([]);
   });
 
@@ -112,7 +114,7 @@ describe("stats", () => {
       route: { name: "stats", vehicle: 1, period: "month", count: 12 },
     });
     expect(root.querySelectorAll("ts-chart")).toHaveLength(7);
-    expect(root.querySelectorAll("table tbody tr")).toHaveLength(2);
+    expect(root.querySelectorAll("section[aria-labelledby=detail] tbody tr")).toHaveLength(2);
     expect(root.querySelector("ts-tabs")).not.toBeNull();
     expect(a11yProblems(root)).toEqual([]);
   });

@@ -1,5 +1,22 @@
 // Fictional data only: no real VIN, addresses or positions.
-import type { Api, Charge, ChargeDetail, Drive, DriveDetail, Info, Me, Summary, Vehicle } from "../api/client.js";
+import type {
+  Api,
+  Charge,
+  ChargeDetail,
+  ChargeRow,
+  Connection,
+  Drive,
+  DriveDetail,
+  DriveRow,
+  Info,
+  Me,
+  Quality,
+  Settings,
+  SplitCandidate,
+  Summary,
+  SystemInfo,
+  Vehicle,
+} from "../api/client.js";
 
 export const info: Info = { api_version: 1, server_version: "0.1.0", server_revision: "test", web: null };
 export const me: Me = { username: "demo", admin: false, sudo: false, last_vehicle: 1, csrf: "csrf-test" };
@@ -21,6 +38,9 @@ export const drive: Drive = {
   energy_used_kwh: 3.5,
   start_battery_level: 80,
   end_battery_level: 75,
+  source: "poll",
+  note: null,
+  tag: null,
 };
 
 export const driveDetail: DriveDetail = {
@@ -49,6 +69,8 @@ export const charge: Charge = {
   end_battery_level: 80,
   max_power_kw: 11,
   cost: 6.3,
+  source: "poll",
+  note: null,
 };
 
 export const chargeDetail: ChargeDetail = {
@@ -77,6 +99,137 @@ export function summary(id: number): Summary {
   };
 }
 
+export const driveRow: DriveRow = {
+  id: 41,
+  start_at: "2026-11-30T08:00:00Z",
+  end_at: "2026-11-30T08:30:00Z",
+  start_address: "1 Rue de l'Exemple, 00000 Villetest",
+  end_address: "2 Avenue Fictive, 00000 Villetest",
+  start_geofence: "Maison",
+  distance_km: 23.4,
+  duration_s: 1800,
+  energy_used_kwh: 3.5,
+  start_battery_level: 80,
+  end_battery_level: 75,
+  source: "poll",
+};
+
+export const chargeRow: ChargeRow = {
+  id: 7,
+  start_at: "2026-11-29T20:00:00Z",
+  end_at: "2026-11-29T23:00:00Z",
+  geofence: "Maison",
+  energy_added_kwh: 30,
+  duration_s: 10800,
+  is_dc: false,
+  start_battery_level: 40,
+  end_battery_level: 80,
+  max_power_kw: 11,
+  cost: 6.3,
+  source: "poll",
+};
+
+export const totals = [
+  { label: "Trajets", value: "1" },
+  { label: "Distance", value: "23,4 km" },
+];
+
+export const candidate: SplitCandidate = {
+  earlier_id: 40,
+  earlier_start: "2026-11-30T07:00:00Z",
+  earlier_end: "2026-11-30T07:20:00Z",
+  later_id: 41,
+  later_start: "2026-11-30T07:22:00Z",
+  later_end: "2026-11-30T07:50:00Z",
+  gap: "40 m",
+  gap_secs: 120,
+  odometer_delta: "0,1 km",
+};
+
+export const quality: Quality = {
+  drives_without_energy: 2,
+  charges_without_energy: 0,
+  gap_days: 1,
+  points: [{ source: "poll", count: 1200 }],
+};
+
+export const settings: Settings = {
+  rows: [
+    { key: "POLL_PARKED_SECS", label: "Poll à l'arrêt (s)", value: "900", source: "défaut" },
+    { key: "", label: "Base de données", value: "configurée", source: "environnement" },
+  ],
+  editable: [
+    { key: "POLL_PARKED_SECS", label: "Poll à l'arrêt", group: "Polling", kind: "integer", min: 60, max: 86400 },
+    { key: "ENERGY_PRICE_PER_KWH", label: "Prix du kWh", group: "Divers", kind: "number" },
+    { key: "MQTT_ENABLED", label: "MQTT", group: "MQTT", kind: "bool" },
+  ],
+};
+
+export const system: SystemInfo = {
+  database_size: "120 MB",
+  migrations: 20,
+  default_rows: 0,
+  storage_alert: null,
+  auth_mode: "local",
+  oidc_configured: false,
+  proxy_allowlist: 0,
+  fleet: {
+    pause: null,
+    billing_paused: false,
+    today_calls: "12",
+    today_cost_usd: "0,024",
+    month_calls: "300",
+    month_cost_usd: "0,600",
+    daily_cap: "1 000",
+    monthly_cap: "20 000",
+    blocked_since: null,
+    next_probe: null,
+  },
+  accounts: [{ id: 1, label: "Principal", status: "connected" }],
+  cursors: [{ source: "teslamate", cursor: 42 }],
+  admin: true,
+  sudo: false,
+};
+
+export const connection: Connection = {
+  admin: true,
+  sudo: false,
+  progress: "3 étapes sur 5",
+  steps: [
+    {
+      index: 1,
+      title: "Domaine",
+      optional: false,
+      label: "Validé",
+      tone: "ok",
+      detail: "Clé publique trouvée.",
+      help: "",
+      action: null,
+      show_refresh: false,
+      cars: [],
+    },
+    {
+      index: 2,
+      title: "Clé virtuelle",
+      optional: false,
+      label: "À faire",
+      tone: "warn",
+      detail: "Ajoutez la clé sur la voiture.",
+      help: "Ouvrez le lien sur le téléphone.",
+      action: "pair",
+      pair_url: "https://example.invalid/pair",
+      pair_qr: "data:image/svg+xml;base64,PHN2Zy8+",
+      show_refresh: true,
+      cars: [{ name: "Voiture A", key: "à faire", config: "—", stream: "—", health: "Inconnu", health_tone: "muted" }],
+    },
+  ],
+  shared_names: [],
+  shared_ok: true,
+  show_disconnect: true,
+  revoke_url: null,
+  deletions: [{ id: 1, name: "Voiture A" }],
+};
+
 const page = <T>(data: T[]) => ({ data, page: 1, per_page: 50, total: data.length });
 
 /** Fake API answering from the fixtures; override any method per test. */
@@ -102,6 +255,33 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
       }),
     temperatureBins: () => Promise.resolve([{ temp_c_bucket: 5, distance_km: 300, wh_per_km: 170 }]),
     stats: () => Promise.reject(new Error("unused")),
+    driveList: () => Promise.resolve({ items: [driveRow], totals, next: null }),
+    chargeList: () => Promise.resolve({ items: [chargeRow], totals, next: null }),
+    splitCandidates: () => Promise.resolve([candidate]),
+    quality: () => Promise.resolve(quality),
+    editDrive: () => Promise.resolve(),
+    recomputeDrive: () => Promise.resolve(),
+    splitDrive: () => Promise.resolve({ id: 42 }),
+    mergeDrives: () => Promise.resolve(),
+    trashDrive: () => Promise.resolve(),
+    restoreDrive: () => Promise.resolve(),
+    purgeDrive: () => Promise.resolve(),
+    addCharge: () => Promise.resolve({ id: 8 }),
+    editCharge: () => Promise.resolve(),
+    trashCharge: () => Promise.resolve(),
+    recomputeVehicle: () => Promise.resolve({ drives: 3 }),
+    settings: () => Promise.resolve(settings),
+    saveSetting: () => Promise.resolve(),
+    system: () => Promise.resolve(system),
+    resumeFleet: () => Promise.resolve(),
+    addAccount: () => Promise.resolve(),
+    disconnectAccount: () => Promise.resolve(),
+    connection: () => Promise.resolve(connection),
+    registerPartner: () => Promise.resolve(),
+    resendTelemetry: () => Promise.resolve(),
+    refreshFleet: () => Promise.resolve(),
+    disconnectFleet: () => Promise.resolve(),
+    deleteVehicle: () => Promise.resolve(),
   } satisfies Api;
   return { ...api, ...overrides };
 }

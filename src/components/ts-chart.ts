@@ -46,6 +46,16 @@ export class TsChart extends LitElement {
         fill: var(--ts-muted);
         font-size: 12px;
       }
+      .cursor line {
+        stroke: var(--ts-text);
+        stroke-width: 2;
+        stroke-dasharray: 4 3;
+      }
+      .cursor rect {
+        fill: var(--ts-surface);
+        stroke: var(--ts-text);
+        stroke-width: 2;
+      }
       .s0 {
         --c: var(--ts-chart-1);
       }
@@ -124,13 +134,16 @@ export class TsChart extends LitElement {
     `,
   ];
 
-  static override properties = { data: { attribute: false } };
+  static override properties = { data: { attribute: false }, cursor: { type: Number } };
 
   declare data: ChartData | null;
+  /** Index of the shared cursor in `data.x`, drawn as a dashed vertical line; -1 for none. */
+  declare cursor: number;
 
   constructor() {
     super();
     this.data = null;
+    this.cursor = -1;
   }
 
   private readonly uid = `ts-chart-${String(++nextId)}`;
@@ -235,7 +248,22 @@ export class TsChart extends LitElement {
           : nothing,
       )}
       ${data.kind === "line" ? this.lines(data, sx, sy) : this.bars(data, plotW / slots, sy, y0)}
+      ${data.kind === "line" && this.cursor >= 0 && this.cursor < xs.length ? this.cursorMark(data, sx, sy) : nothing}
     `;
+  }
+
+  private cursorMark(data: ChartData, sx: (x: number) => number, sy: (y: number) => number) {
+    const index = this.cursor;
+    const x = sx(data.x[index] ?? 0);
+    return svg`<g class="cursor">
+      <line x1=${x} x2=${x} y1=${PAD.top} y2=${HEIGHT - PAD.bottom}></line>
+      ${data.series.map((series) => {
+        const value = series.values[index];
+        return typeof value === "number" && Number.isFinite(value)
+          ? svg`<rect x=${x - 5} y=${sy(value) - 5} width="10" height="10"></rect>`
+          : nothing;
+      })}
+    </g>`;
   }
 
   private lines(data: ChartData, sx: (x: number) => number, sy: (y: number) => number) {

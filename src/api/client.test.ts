@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, AuthRequiredError, compatibility, createApi } from "./client.js";
+import { ApiError, AuthRequiredError, compatibility, createApi, refusalMessage } from "./client.js";
 
 type Call = { url: string; init: RequestInit | undefined; request: Request };
 
@@ -10,6 +10,7 @@ function fakeFetch(responses: Record<string, [number, unknown]>) {
     const url = new URL(request.url);
     calls.push({ url: url.pathname + url.search, init, request });
     const [status, body] = responses[url.pathname] ?? [404, { error: "not found" }];
+    if (status === 204) return Promise.resolve(new Response(null, { status }));
     return Promise.resolve(
       new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }),
     );
@@ -60,6 +61,52 @@ describe("createApi", () => {
     expect(post?.request.headers.get("x-csrf-token")).toBe("tok");
     const get = calls.find((call) => call.request.method === "GET");
     expect(get?.request.headers.get("x-csrf-token")).toBeNull();
+  });
+});
+
+describe("writes", () => {
+  const me = { username: "jean", admin: true, sudo: true, last_vehicle: null, csrf: "tok" };
+
+  it("sends a charge edit as JSON with the CSRF token and accepts 204", async () => {
+    const { impl, calls } = fakeFetch({ "/api/v1/me": [200, me], "/api/v1/vehicles/1/charges/7": [204, null] });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    await api.me();
+    await api.editCharge(1, 7, { cost: 6.3, note: null });
+    const patch = calls.find((call) => call.request.method === "PATCH");
+    expect(patch?.request.headers.get("x-csrf-token")).toBe("tok");
+    expect(await patch?.request.json()).toEqual({ cost: 6.3, note: null });
+  });
+
+  it("turns a 422 refusal into French", async () => {
+    const { impl } = fakeFetch({ "/api/v1/vehicles/1/charges": [422, { error: "charge end must be after the start" }] });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    const error = await api
+      .addCharge(1, { start: "2026-11-20T20:00:00Z", end: "2026-11-20T19:00:00Z", cost: null, note: null })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(422);
+    expect((error as ApiError).message).toBe("La fin de la charge doit être après son début.");
+  });
+
+  it("returns the id of a created charge", async () => {
+    const { impl } = fakeFetch({ "/api/v1/vehicles/1/charges": [201, { id: 99 }] });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    expect(await api.addCharge(1, { start: "2026-11-20T20:00:00Z", end: "2026-11-20T21:00:00Z", cost: 4.2, note: null })).toEqual({ id: 99 });
+  });
+
+  it("keeps the 403 status so screens can say what is missing", async () => {
+    const { impl } = fakeFetch({ "/api/v1/vehicles/1/delete": [403, { error: "sudo required" }] });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    const error = await api.deleteVehicle(1, "Voiture A").catch((e: unknown) => e);
+    expect((error as ApiError).status).toBe(403);
+  });
+});
+
+describe("refusalMessage", () => {
+  it("translates known refusals, keeps French ones and hides unknown English", () => {
+    expect(refusalMessage("POLL_PARKED_SECS must be between 60 and 86400")).toBe("Indiquez une valeur entre 60 et 86400.");
+    expect(refusalMessage("Ce trajet est déjà dans la corbeille.")).toBe("Ce trajet est déjà dans la corbeille.");
+    expect(refusalMessage("some internal detail")).toBe("Le serveur a refusé cette modification.");
   });
 });
 

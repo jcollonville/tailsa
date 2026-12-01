@@ -3,7 +3,7 @@ import type { Summary, Vehicle } from "../api/client.js";
 import { href } from "../app/routes.js";
 import "../components/ts-summary-strip.js";
 import "../components/ts-vehicle-card.js";
-import { Screen, type Load } from "./common.js";
+import { Screen, type Load, type RefreshOptions } from "./common.js";
 
 /** Fleet home: one card per vehicle the user can see. */
 export class ScreenFleet extends Screen {
@@ -22,10 +22,12 @@ export class ScreenFleet extends Screen {
     if (changed.has("vehicles") || changed.has("api")) void this.refresh();
   }
 
-  async refresh() {
+  async refresh(options: RefreshOptions = {}) {
+    const quiet = options.quiet === true;
     const ids = this.vehicles.map((vehicle) => vehicle.id);
-    this.load = await this.fetch((api) => Promise.all(ids.map((id) => api.summary(id))));
-    this.announceTitle("Flotte");
+    const load = await this.fetch((api) => Promise.all(ids.map((id) => api.summary(id))));
+    this.load = this.settle(this.load, load, quiet);
+    if (!quiet) this.announceTitle("Flotte");
   }
 
   override render() {

@@ -17,7 +17,7 @@ static COUNTER: AtomicU64 = AtomicU64::new(1);
 /// 53200). Parallel migrations overflow it. The lock is released before the test
 /// body runs, so queries still overlap. The server process migrates once at
 /// startup and does not take this lock.
-static MIGRATION: Mutex<()> = Mutex::const_new(());
+pub(crate) static MIGRATION: Mutex<()> = Mutex::const_new(());
 
 pub(crate) struct TestDb {
     pub pool: PgPool,

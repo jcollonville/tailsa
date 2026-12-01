@@ -2358,7 +2358,7 @@ async fn rebuild_charge_refuses_a_drive_or_a_long_pause() {
         .execute(&db.pool)
         .await
         .unwrap();
-    sqlx::query("UPDATE charges SET start_at = start_at + interval '20 minutes' WHERE id = $1")
+    sqlx::query("UPDATE charges SET start_at = start_at + interval '20 minutes', end_at = end_at + interval '20 minutes' WHERE id = $1")
         .bind(ids[8])
         .execute(&db.pool)
         .await

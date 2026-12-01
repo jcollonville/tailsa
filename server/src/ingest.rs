@@ -310,6 +310,8 @@ pub(crate) struct Archive {
     pub started_at: DateTime<Utc>,
     /// Set when the telemetry listener fails to start. Empty when it is listening.
     pub listener_fault: std::sync::Mutex<Option<String>>,
+    /// Local HGT tiles. Missing tiles leave altitude unset.
+    pub dem: crate::dem::Dem,
 }
 
 impl Archive {
@@ -509,6 +511,7 @@ impl Archive {
             telemetry_fresh_for: Duration::from_secs(900),
             started_at: Utc::now(),
             listener_fault: std::sync::Mutex::new(None),
+            dem: crate::dem::Dem::new(std::path::PathBuf::from(crate::dem::DEFAULT_DIR)),
         }
     }
 
@@ -645,6 +648,24 @@ async fn write_observation(
             fresh_location: false
         }
     );
+    let with_dem;
+    let obs = if obs.elevation_m.is_none()
+        && fresh_location
+        && let (Some(lat), Some(lon)) = (obs.latitude, obs.longitude)
+    {
+        match archive.dem.lookup_async(lat, lon).await {
+            Some(elevation) => {
+                with_dem = Observation {
+                    elevation_m: Some(elevation),
+                    ..obs.clone()
+                };
+                &with_dem
+            }
+            None => obs,
+        }
+    } else {
+        obs
+    };
     let fences = archive.fences.get(&archive.db).await?;
     let jobs = {
         let mut runtime = slot.lock().await;

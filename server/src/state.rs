@@ -1756,26 +1756,64 @@ fn path_distance_km(samples: &[Sample]) -> f64 {
     total
 }
 
-fn elevation_change(samples: &[Sample]) -> (Option<f64>, Option<f64>) {
+/// Ignore steps smaller than this, compared to the last *accepted* altitude.
+///
+/// A 3 m band swallows DEM/GPS noise of a couple of metres without dropping a
+/// long gentle climb: telemetry `Location` is about 5 m apart, so a 2 % grade
+/// is only 0.1 m per point and would vanish if the threshold were applied to
+/// consecutive samples.
+const ELEVATION_HYSTERESIS_M: f64 = 3.0;
+
+/// A single step larger than this is not a road. 100 m over 5 m would be a
+/// 2000 % grade; it is a void, a tile seam, or a GPS spike, so the point is
+/// skipped and the running reference is kept. After this many consecutive
+/// spikes on the same side, the new altitude is accepted as the reference
+/// without being counted, so a gap then a resume 120 m higher does not
+/// freeze the rest of the drive.
+const ELEVATION_SPIKE_M: f64 = 100.0;
+const ELEVATION_SPIKE_RESET: u8 = 2;
+
+pub(crate) fn elevation_change(samples: &[Sample]) -> (Option<f64>, Option<f64>) {
     let mut gain = 0.0;
     let mut loss = 0.0;
-    let mut previous = None;
+    let mut reference = None;
+    let mut spike_run: u8 = 0;
+    let mut spike_up: Option<bool> = None;
     let mut any = false;
     for sample in samples {
         let Some(elevation) = sample.elevation_m.filter(|value| value.is_finite()) else {
             continue;
         };
-        if let Some(prior) = previous {
-            let delta: f64 = elevation - prior;
-            // Ignore sub-metre noise and impossible GPS spikes.
-            if (0.5..100.0).contains(&delta) {
-                gain += delta;
-            } else if (-100.0..-0.5).contains(&delta) {
-                loss += -delta;
-            }
-        }
-        previous = Some(elevation);
         any = true;
+        let Some(prior) = reference else {
+            reference = Some(elevation);
+            continue;
+        };
+        let delta: f64 = elevation - prior;
+        if delta.abs() >= ELEVATION_SPIKE_M {
+            let up = delta > 0.0;
+            if spike_up == Some(up) {
+                spike_run = spike_run.saturating_add(1);
+            } else {
+                spike_up = Some(up);
+                spike_run = 1;
+            }
+            if spike_run >= ELEVATION_SPIKE_RESET {
+                reference = Some(elevation);
+                spike_run = 0;
+                spike_up = None;
+            }
+            continue;
+        }
+        spike_run = 0;
+        spike_up = None;
+        if delta >= ELEVATION_HYSTERESIS_M {
+            gain += delta;
+            reference = Some(elevation);
+        } else if delta <= -ELEVATION_HYSTERESIS_M {
+            loss += -delta;
+            reference = Some(elevation);
+        }
     }
     if any {
         (Some(gain), Some(loss))
@@ -3279,5 +3317,83 @@ mod tests {
         assert!(window_shows_movement(None, 2));
         assert!(!window_shows_movement(None, 1));
         assert!(!window_shows_movement(Some(f64::NAN), 0));
+    }
+
+    fn sample_at(elevation: Option<f64>) -> Sample {
+        let mut obs = online(0);
+        obs.elevation_m = elevation;
+        obs.sample()
+    }
+
+    #[test]
+    fn a_gentle_climb_of_five_metre_steps_is_kept() {
+        // 0.1 m every 5 m is a 2 % grade; hysteresis must compare to the last
+        // accepted altitude, not to the previous sample, or the climb vanishes.
+        let samples: Vec<_> = (0..=100)
+            .map(|step| sample_at(Some(f64::from(step) * 0.1)))
+            .collect();
+        let (gain, loss) = super::elevation_change(&samples);
+        // The last metre stays inside the 3 m band and is not counted; without
+        // a running reference the whole 10 m climb would be lost.
+        assert!((9.0..=10.0).contains(&gain.unwrap()), "{gain:?}");
+        assert_eq!(loss, Some(0.0));
+    }
+
+    #[test]
+    fn two_metre_noise_on_flat_ground_does_not_count() {
+        let elevations = [100.0, 102.0, 98.0, 101.0, 99.0, 100.0];
+        let samples: Vec<_> = elevations.into_iter().map(|v| sample_at(Some(v))).collect();
+        let (gain, loss) = super::elevation_change(&samples);
+        assert_eq!(gain, Some(0.0));
+        assert_eq!(loss, Some(0.0));
+    }
+
+    #[test]
+    fn missing_points_are_skipped() {
+        let samples = [
+            sample_at(Some(10.0)),
+            sample_at(None),
+            sample_at(Some(13.0)),
+        ];
+        let (gain, loss) = super::elevation_change(&samples);
+        assert!((gain.unwrap() - 3.0).abs() < 1e-9);
+        assert_eq!(loss, Some(0.0));
+    }
+
+    #[test]
+    fn a_climb_then_a_descent_are_both_counted() {
+        let samples = [
+            sample_at(Some(100.0)),
+            sample_at(Some(130.0)),
+            sample_at(Some(110.0)),
+        ];
+        let (gain, loss) = super::elevation_change(&samples);
+        assert!((gain.unwrap() - 30.0).abs() < 1e-9);
+        assert!((loss.unwrap() - 20.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_hundred_metre_spike_is_ignored() {
+        let samples = [
+            sample_at(Some(100.0)),
+            sample_at(Some(250.0)),
+            sample_at(Some(110.0)),
+        ];
+        let (gain, loss) = super::elevation_change(&samples);
+        assert!((gain.unwrap() - 10.0).abs() < 1e-9, "{gain:?}");
+        assert_eq!(loss, Some(0.0));
+    }
+
+    #[test]
+    fn a_persistent_spike_resets_the_reference_without_being_counted() {
+        // A gap then a resume 129 m higher: two consecutive jumps of ≥ 100 m
+        // on the same side adopt 231 as the new reference, then 245 is counted.
+        let samples = [100.0, 101.0, 230.0, 231.0, 245.0]
+            .into_iter()
+            .map(|value| sample_at(Some(value)))
+            .collect::<Vec<_>>();
+        let (gain, loss) = super::elevation_change(&samples);
+        assert!((gain.unwrap() - 14.0).abs() < 1e-9, "{gain:?}");
+        assert_eq!(loss, Some(0.0));
     }
 }

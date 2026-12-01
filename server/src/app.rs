@@ -201,6 +201,7 @@ pub(crate) async fn build(config: Config, logs: LogBuffer) -> Result<AppState, A
     let runtime = crate::settings::RuntimeConfig::load(db.clone(), Arc::clone(&boot)).await?;
     let geocoder = Geocoder::from_runtime(runtime.subscribe(), &boot)?;
     let mut archive = Archive::new(db.clone(), geocoder, events.clone(), gps);
+    archive.dem = crate::dem::Dem::new(boot.dem_dir.clone());
     archive.fleet_account_id = Some(imported.fleet_id);
     let snap = runtime.snapshot();
     archive.drive_grace = crate::state::DriveGrace::from_config(

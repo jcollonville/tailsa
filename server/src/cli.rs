@@ -3,7 +3,7 @@
 
 //! Process entry points for `serve`, `import-teslamate`, `repair-drive-ends`,
 //! `rebuild-drive`, `rebuild-charge`, `recompute-drive`, `repair-drive-starts`,
-//! `prune-empty-positions`, `fill-drive-temps`, `register-partner`, and `healthcheck`.
+//! `prune-empty-positions`, `fill-drive-temps`, `fill-drive-elevation`, `fetch-dem`, `register-partner`, and `healthcheck`.
 
 use std::time::Duration;
 
@@ -66,6 +66,12 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Command::RepairDriveStarts { apply } => repair_drive_starts(apply).await?,
         Command::PruneEmptyPositions { apply } => prune_empty_positions(apply).await?,
         Command::FillDriveTemps { apply, batch } => fill_drive_temps(apply, batch).await?,
+        Command::FillDriveElevation { apply, batch } => fill_drive_elevation(apply, batch).await?,
+        Command::FetchDem {
+            tiles,
+            bbox,
+            from_drives,
+        } => fetch_dem(tiles, bbox, from_drives).await?,
         Command::RegisterPartner => {
             let config = Config::load()?;
             crate::partner::register(&config).await?;
@@ -208,6 +214,37 @@ enum Command {
         /// Drives per transaction (1 to 5000).
         #[arg(long, default_value_t = 200)]
         batch: i64,
+    },
+    /// Fill missing altitudes from local HGT tiles, then missing drive gain/loss.
+    ///
+    /// Prints a dry-run unless `--apply` is set. Existing `elevation_m` values
+    /// and existing gain/loss are never replaced. Tiles are never downloaded.
+    /// Batches of `--batch`, each write transaction with a 5 s lock timeout.
+    #[command(name = "fill-drive-elevation")]
+    FillDriveElevation {
+        /// Write the values. Without this flag the command only prints the counts.
+        #[arg(long)]
+        apply: bool,
+        /// Rows per transaction (1 to 5000).
+        #[arg(long, default_value_t = 200)]
+        batch: i64,
+    },
+    /// Download SRTM-style HGT tiles into `TESLA_DEM_DIR` (default `data/dem`).
+    ///
+    /// Pass tile names (`N10E020`), or `--bbox LAT_MIN,LON_MIN,LAT_MAX,LON_MAX`.
+    /// `--from-drives` only prints the tiles that cover existing drives; it
+    /// never downloads. Tiles come from the public AWS Terrain Tiles bucket
+    /// and are checked (3601² or 1201² × 2 bytes) before being stored.
+    #[command(name = "fetch-dem")]
+    FetchDem {
+        /// Tile names such as N10E020.
+        tiles: Vec<String>,
+        /// Inclusive bounding box: lat_min,lon_min,lat_max,lon_max.
+        #[arg(long)]
+        bbox: Option<String>,
+        /// List tiles covering drive positions. Never downloads.
+        #[arg(long)]
+        from_drives: bool,
     },
     /// Register `TESLA_DOMAIN` with Tesla (`POST /api/1/partner_accounts`).
     ///
@@ -362,6 +399,77 @@ fn default_filter() -> EnvFilter {
     EnvFilter::new("info,sqlx=warn,hyper=warn,h2=warn,rumqttc=warn,reqwest=warn")
 }
 
+async fn fill_drive_elevation(apply: bool, batch: i64) -> Result<(), AppError> {
+    let url = Config::database_url()?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&url)
+        .await?;
+    let dem = crate::dem::Dem::new(Config::dem_dir());
+    let report = crate::elevation::fill_elevations(&pool, &dem, apply, batch).await?;
+    print!("{}", crate::elevation::format_elevation_fill(&report));
+    pool.close().await;
+    Ok(())
+}
+
+async fn fetch_dem(
+    tiles: Vec<String>,
+    bbox: Option<String>,
+    from_drives: bool,
+) -> Result<(), AppError> {
+    let dir = Config::dem_dir();
+    if from_drives {
+        let url = Config::database_url()?;
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await?;
+        let names = crate::elevation::tiles_from_drives(&pool).await?;
+        pool.close().await;
+        print!("{}", crate::dem::format_tile_list(&names));
+        eprintln!("tiles={} (dry-run, not downloaded)", names.len());
+        return Ok(());
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for name in &tiles {
+        let Some(id) = crate::dem::TileId::parse(name) else {
+            return Err(AppError::message(format!("invalid DEM tile name: {name}")));
+        };
+        ids.insert(id);
+    }
+    if let Some(bbox) = bbox {
+        let parts: Vec<_> = bbox.split(',').map(str::trim).collect();
+        if parts.len() != 4 {
+            return Err(AppError::message(
+                "bbox must be LAT_MIN,LON_MIN,LAT_MAX,LON_MAX",
+            ));
+        }
+        let parsed: Result<Vec<f64>, _> = parts.iter().map(|p| p.parse()).collect();
+        let Ok(values) = parsed else {
+            return Err(AppError::message("bbox values must be numbers"));
+        };
+        let Some(box_tiles) = crate::dem::tiles_in_bbox(values[0], values[1], values[2], values[3])
+        else {
+            return Err(AppError::message("bbox is empty or out of range"));
+        };
+        ids.extend(box_tiles);
+    }
+    if ids.is_empty() {
+        return Err(AppError::message(
+            "pass tile names, --bbox, or --from-drives",
+        ));
+    }
+    let base = Config::dem_base_url();
+    let mut fetched = 0u64;
+    for id in &ids {
+        crate::dem::fetch_tile(&dir, &base, *id).await?;
+        fetched = fetched.saturating_add(1);
+        println!("{}", id.name());
+    }
+    eprintln!("fetched={fetched} dir={}", dir.display());
+    Ok(())
+}
+
 async fn healthcheck(url: &str) -> Result<(), AppError> {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -435,6 +543,8 @@ mod tests {
                 | Command::RepairDriveStarts { .. }
                 | Command::PruneEmptyPositions { .. }
                 | Command::FillDriveTemps { .. }
+                | Command::FillDriveElevation { .. }
+                | Command::FetchDem { .. }
                 | Command::RegisterPartner => {
                     panic!("{name} parsed as a different command");
                 }
@@ -473,6 +583,8 @@ mod tests {
             | Command::RepairDriveStarts { .. }
             | Command::PruneEmptyPositions { .. }
             | Command::FillDriveTemps { .. }
+            | Command::FillDriveElevation { .. }
+            | Command::FetchDem { .. }
             | Command::RegisterPartner => {
                 panic!("dry-run parsed as a different command");
             }
@@ -489,6 +601,8 @@ mod tests {
             | Command::RepairDriveStarts { .. }
             | Command::PruneEmptyPositions { .. }
             | Command::FillDriveTemps { .. }
+            | Command::FillDriveElevation { .. }
+            | Command::FetchDem { .. }
             | Command::RegisterPartner => {
                 panic!("apply parsed as a different command");
             }
@@ -588,5 +702,63 @@ mod tests {
     fn register_partner_is_a_command() {
         let cli = Cli::try_parse_from(["tesla-logger", "register-partner"]).unwrap();
         assert!(matches!(cli.command, Some(Command::RegisterPartner)));
+    }
+
+    #[test]
+    fn fill_drive_elevation_defaults_to_a_dry_run_in_batches_of_200() {
+        let cli = Cli::try_parse_from(["tesla-logger", "fill-drive-elevation"]).unwrap();
+        let Some(Command::FillDriveElevation { apply, batch }) = cli.command else {
+            panic!("fill-drive-elevation parsed as a different command");
+        };
+        assert!(!apply);
+        assert_eq!(batch, 200);
+        let cli = Cli::try_parse_from([
+            "tesla-logger",
+            "fill-drive-elevation",
+            "--apply",
+            "--batch",
+            "50",
+        ])
+        .unwrap();
+        let Some(Command::FillDriveElevation { apply, batch }) = cli.command else {
+            panic!("fill-drive-elevation parsed as a different command");
+        };
+        assert!(apply);
+        assert_eq!(batch, 50);
+    }
+
+    #[test]
+    fn fetch_dem_parses_tiles_bbox_and_from_drives() {
+        let cli = Cli::try_parse_from(["tesla-logger", "fetch-dem", "N10E020", "S33W071"]).unwrap();
+        let Some(Command::FetchDem {
+            tiles,
+            bbox,
+            from_drives,
+        }) = cli.command
+        else {
+            panic!("fetch-dem parsed as a different command");
+        };
+        assert_eq!(tiles, ["N10E020", "S33W071"]);
+        assert!(bbox.is_none());
+        assert!(!from_drives);
+        let cli = Cli::try_parse_from([
+            "tesla-logger",
+            "fetch-dem",
+            "--bbox",
+            "10,20,11,21",
+            "--from-drives",
+        ])
+        .unwrap();
+        let Some(Command::FetchDem {
+            tiles,
+            bbox,
+            from_drives,
+        }) = cli.command
+        else {
+            panic!("fetch-dem flags parsed as a different command");
+        };
+        assert_eq!(tiles, Vec::<String>::new());
+        assert_eq!(bbox.as_deref(), Some("10,20,11,21"));
+        assert!(from_drives);
     }
 }

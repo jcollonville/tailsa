@@ -2853,10 +2853,14 @@
             "type": "object",
             "required": [
               "temperatures",
+              "elevation",
               "route",
               "series"
             ],
             "properties": {
+              "elevation": {
+                "$ref": "#/components/schemas/DriveElevation"
+              },
               "route": {
                 "type": "array",
                 "items": {
@@ -2918,6 +2922,36 @@
             "type": [
               "string",
               "null"
+            ]
+          }
+        }
+      },
+      "DriveElevation": {
+        "type": "object",
+        "description": "Lowest and highest altitudes on the drive, in metres, and whether they were\nmeasured by the car (`stream`) or estimated from the terrain model.",
+        "properties": {
+          "max_m": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "min_m": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ElevationOrigin"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         }
@@ -3364,6 +3398,15 @@
             "minimum": 0
           }
         }
+      },
+      "ElevationOrigin": {
+        "type": "string",
+        "description": "Origin of the altitudes that exist on a drive.",
+        "enum": [
+          "measured",
+          "estimated",
+          "mixed"
+        ]
       },
       "ErrorBody": {
         "type": "object",

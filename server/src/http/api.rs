@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ApiError;
 use crate::app::AppState;
+use crate::elevation::{ElevationOrigin, origin_from_sources};
 use crate::error::redact_secrets;
 use crate::rdp::{rdp_limit, stride_indices};
 
@@ -367,6 +368,7 @@ pub(crate) async fn drive_detail(
         }
     }
     let temperatures = DriveTemperatures::over(&points);
+    let elevation = DriveElevation::over(&points);
     let series_index = stride_indices(points.len(), max_points);
     let series = series_index
         .into_iter()
@@ -375,6 +377,7 @@ pub(crate) async fn drive_detail(
     Ok(Json(DriveDetail {
         drive,
         temperatures,
+        elevation,
         route,
         series,
     }))
@@ -1200,8 +1203,35 @@ pub(crate) struct DriveDetail {
     #[serde(flatten)]
     pub drive: DriveJson,
     pub temperatures: DriveTemperatures,
+    pub elevation: DriveElevation,
     pub route: Vec<RoutePoint>,
     pub series: Vec<SeriesPoint>,
+}
+
+/// Lowest and highest altitudes on the drive, in metres, and whether they were
+/// measured by the car (`stream`) or estimated from the terrain model.
+#[derive(Debug, Default, Serialize, utoipa::ToSchema)]
+pub(crate) struct DriveElevation {
+    pub min_m: Option<f64>,
+    pub max_m: Option<f64>,
+    pub origin: Option<ElevationOrigin>,
+}
+
+impl DriveElevation {
+    fn over(points: &[PointRow]) -> Self {
+        let range = extremes(points.iter().filter_map(|point| point.elevation_m));
+        let origin = origin_from_sources(
+            points
+                .iter()
+                .filter(|point| point.elevation_m.is_some())
+                .map(|point| point.source.as_str()),
+        );
+        Self {
+            min_m: range.map(|(min, _)| min),
+            max_m: range.map(|(_, max)| max),
+            origin,
+        }
+    }
 }
 
 /// Coldest and warmest readings over every point of the drive, in °C.

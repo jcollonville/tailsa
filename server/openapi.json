@@ -1,0 +1,3159 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "tesla-logger API",
+    "description": "JSON API of the self-hosted tesla-rs logger, used by Tailsa and Home Assistant.",
+    "contact": {
+      "name": "Jean Collonvillé"
+    },
+    "license": {
+      "name": "AGPL-3.0-only"
+    },
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/v1/charges": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "list_charges",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ChargeJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/charges/{id}": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "charge_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Record id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChargeDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or inaccessible vehicle or record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drives": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "list_drives",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_DriveJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drives/{id}": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "drive_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Record id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "max_points",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or inaccessible vehicle or record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/fleet/usage": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "fleet_usage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetUsageJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/geofences": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "geofences",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GeofenceJson"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/info": {
+      "get": {
+        "tags": [
+          "meta"
+        ],
+        "operationId": "info",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfoJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "meta"
+        ],
+        "summary": "The signed-in browser user. API tokens have no user session and get 401.",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/stats": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "stats",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or inaccessible vehicle or record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "list_vehicles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VehicleJson"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "vehicle",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Record id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or inaccessible vehicle or record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/state": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "vehicle_state",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Record id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or inaccessible vehicle or record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/stats/consumption_by_temp": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "consumption_by_temp",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Record id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TempBin"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or inaccessible vehicle or record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/stats/series": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "series",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Record id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or inaccessible vehicle or record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/summary": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "summary",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Vehicle id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or inaccessible vehicle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Bucket": {
+        "type": "object",
+        "required": [
+          "start",
+          "distance_km",
+          "energy_charged_kwh",
+          "drive_duration_s",
+          "drive_count",
+          "ac_energy_kwh",
+          "dc_energy_kwh"
+        ],
+        "properties": {
+          "ac_energy_kwh": {
+            "type": "number",
+            "format": "double"
+          },
+          "charge_cost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "cost_per_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "dc_energy_kwh": {
+            "type": "number",
+            "format": "double"
+          },
+          "dc_share_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "distance_km": {
+            "type": "number",
+            "format": "double"
+          },
+          "drive_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "drive_duration_s": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "energy_charged_kwh": {
+            "type": "number",
+            "format": "double"
+          },
+          "energy_used_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "idle_energy_loss_kwh_per_day": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "idle_range_loss_km_per_day": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "range_at_100_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "wh_per_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "ChargeDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ChargeJson"
+          },
+          {
+            "type": "object",
+            "required": [
+              "samples"
+            ],
+            "properties": {
+              "samples": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ChargeSampleJson"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ChargeJson": {
+        "type": "object",
+        "required": [
+          "id",
+          "vehicle_id",
+          "start_at"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "charger_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "duration_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "end_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "end_battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "end_rated_range_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "energy_added_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "energy_used_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "geofence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "geofence_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "is_dc": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "latitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "longitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "max_power_kw": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "outside_temp_avg_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "start_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "start_battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "start_rated_range_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "vehicle_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ChargeSampleJson": {
+        "type": "object",
+        "required": [
+          "recorded_at"
+        ],
+        "properties": {
+          "battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "charge_energy_added_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "charger_current": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "charger_power_kw": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "charger_voltage": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "ideal_range_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "outside_temp_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "rated_range_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DriveDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DriveJson"
+          },
+          {
+            "type": "object",
+            "required": [
+              "route",
+              "series"
+            ],
+            "properties": {
+              "route": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RoutePoint"
+                }
+              },
+              "series": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SeriesPoint"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "DriveJson": {
+        "type": "object",
+        "required": [
+          "id",
+          "vehicle_id",
+          "start_at"
+        ],
+        "properties": {
+          "avg_speed_kmh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "distance_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "duration_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "elevation_gain_m": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "elevation_loss_m": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "end_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "end_address_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "end_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "end_battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "end_geofence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "end_geofence_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "end_latitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "end_longitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "end_rated_range_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "energy_used_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "inside_temp_avg_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "max_power_kw": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "max_speed_kmh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "min_power_kw": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "outside_temp_avg_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "start_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_address_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "start_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "start_battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "start_geofence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_geofence_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "start_latitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "start_longitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "start_rated_range_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "vehicle_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ErrorBody": {
+        "type": "object",
+        "description": "Error payload of every JSON API route.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "FactJson": {
+        "type": "object",
+        "description": "A labelled value, already formatted in French as on the server console.",
+        "required": [
+          "label",
+          "value"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "FleetUsageJson": {
+        "type": "object",
+        "required": [
+          "day",
+          "today_calls",
+          "month_calls",
+          "today_estimated_cost_usd",
+          "estimated_cost_usd",
+          "daily_cap",
+          "monthly_cap",
+          "vehicle_data_paused",
+          "probe_with_list",
+          "effective_daily_cap",
+          "dynamic_budget",
+          "month_seed"
+        ],
+        "properties": {
+          "billing_paused_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "blocked_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "daily_cap": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "data_source": {
+            "type": "string",
+            "description": "`polling` or `telemetry`."
+          },
+          "day": {
+            "type": "string"
+          },
+          "dynamic_budget": {
+            "type": "boolean"
+          },
+          "effective_daily_cap": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "estimated_cost_usd": {
+            "type": "number",
+            "format": "double"
+          },
+          "month_calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "month_seed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "monthly_cap": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "next_probe_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "pause_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "probe_with_list": {
+            "type": "boolean"
+          },
+          "today_calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "today_estimated_cost_usd": {
+            "type": "number",
+            "format": "double"
+          },
+          "vehicle_data_paused": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GeofenceJson": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "latitude",
+          "longitude",
+          "radius_m"
+        ],
+        "properties": {
+          "billing_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cost_per_unit": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "name": {
+            "type": "string"
+          },
+          "radius_m": {
+            "type": "number",
+            "format": "double"
+          },
+          "session_fee": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "InfoJson": {
+        "type": "object",
+        "required": [
+          "api_version",
+          "server_version",
+          "server_revision"
+        ],
+        "properties": {
+          "api_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Major API version; Tailsa refuses to run against another one.",
+            "minimum": 0
+          },
+          "server_revision": {
+            "type": "string"
+          },
+          "server_version": {
+            "type": "string"
+          },
+          "web": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WebBuildJson",
+                "description": "Build of the Tailsa web app embedded in this server, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "MeJson": {
+        "type": "object",
+        "required": [
+          "username",
+          "admin",
+          "sudo",
+          "csrf"
+        ],
+        "properties": {
+          "admin": {
+            "type": "boolean"
+          },
+          "csrf": {
+            "type": "string",
+            "description": "Anti-CSRF token to send as `X-CSRF-Token` on state-changing requests."
+          },
+          "last_vehicle": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Vehicle this session opened last, if still accessible."
+          },
+          "sudo": {
+            "type": "boolean",
+            "description": "Elevated (\"sudo\") mode is active for sensitive settings."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "MiniMapModel": {
+        "type": "object",
+        "description": "Projected mini-map. Screen units only: latitude and longitude never leave `Frame`.",
+        "required": [
+          "label",
+          "moving",
+          "empty",
+          "width",
+          "height",
+          "roads",
+          "scale_width",
+          "scale_label"
+        ],
+        "properties": {
+          "empty": {
+            "type": "boolean"
+          },
+          "heading": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "height": {
+            "type": "number",
+            "format": "double"
+          },
+          "label": {
+            "type": "string"
+          },
+          "moving": {
+            "type": "boolean"
+          },
+          "roads": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scale_label": {
+            "type": "string"
+          },
+          "scale_width": {
+            "type": "number",
+            "format": "double"
+          },
+          "width": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "NoticeJson": {
+        "type": "object",
+        "required": [
+          "alert",
+          "icon",
+          "text"
+        ],
+        "properties": {
+          "alert": {
+            "type": "boolean",
+            "description": "`true` for a problem (role `alert`), `false` for information."
+          },
+          "icon": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "Page_ChargeJson": {
+        "type": "object",
+        "required": [
+          "data",
+          "page",
+          "per_page",
+          "total"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "vehicle_id",
+                "start_at"
+              ],
+              "properties": {
+                "address": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "address_id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "charger_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "cost": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "duration_s": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32"
+                },
+                "end_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "end_battery_level": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "end_rated_range_km": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "energy_added_kwh": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "energy_used_kwh": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "geofence": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "geofence_id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "is_dc": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "latitude": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "longitude": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "max_power_kw": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "outside_temp_avg_c": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "start_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "start_battery_level": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "start_rated_range_km": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "vehicle_id": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "per_page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Page_DriveJson": {
+        "type": "object",
+        "required": [
+          "data",
+          "page",
+          "per_page",
+          "total"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "vehicle_id",
+                "start_at"
+              ],
+              "properties": {
+                "avg_speed_kmh": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "distance_km": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "duration_s": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32"
+                },
+                "elevation_gain_m": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "elevation_loss_m": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "end_address": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "end_address_id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "end_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "end_battery_level": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "end_geofence": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "end_geofence_id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "end_latitude": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "end_longitude": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "end_rated_range_km": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "energy_used_kwh": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "inside_temp_avg_c": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "max_power_kw": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "max_speed_kmh": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "min_power_kw": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "outside_temp_avg_c": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "start_address": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "start_address_id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "start_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "start_battery_level": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "start_geofence": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "start_geofence_id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "start_latitude": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "start_longitude": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "start_rated_range_km": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "vehicle_id": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "per_page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PlaceJson": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "RecentJson": {
+        "type": "object",
+        "required": [
+          "id",
+          "when",
+          "to",
+          "primary",
+          "secondary",
+          "open"
+        ],
+        "properties": {
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Still in progress."
+          },
+          "primary": {
+            "type": "string"
+          },
+          "secondary": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string",
+            "description": "Local day and time, e.g. « Aujourd'hui · 10:27 »."
+          }
+        }
+      },
+      "RoutePoint": {
+        "type": "object",
+        "required": [
+          "recorded_at",
+          "latitude",
+          "longitude"
+        ],
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SeriesPoint": {
+        "type": "object",
+        "required": [
+          "recorded_at"
+        ],
+        "properties": {
+          "battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "elevation_m": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "odometer_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "power_kw": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "rated_range_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "speed_kmh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "SeriesResponse": {
+        "type": "object",
+        "required": [
+          "period",
+          "buckets"
+        ],
+        "properties": {
+          "buckets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bucket"
+            }
+          },
+          "period": {
+            "type": "string"
+          }
+        }
+      },
+      "StateJson": {
+        "type": "object",
+        "required": [
+          "vehicle_id",
+          "activity"
+        ],
+        "properties": {
+          "activity": {
+            "type": "string"
+          },
+          "battery_heater_on": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "charge_current_request": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "charge_energy_added_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "charge_limit_soc": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "charge_port_door_open": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "charge_port_latch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "charge_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`charging`, `plugged`, `unplugged`, or `unknown`. Not a column."
+          },
+          "charge_status_stale": {
+            "type": "boolean",
+            "description": "True when `charge_status` is not a fresh cable reading."
+          },
+          "charger_current": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "charger_power_kw": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "charger_voltage": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "charging_state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "climate_on": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "data_source": {
+            "type": "string",
+            "description": "`polling` or `telemetry`. `telemetry` means a message arrived inside `TELEMETRY_FRESH_SECS`."
+          },
+          "df": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "dr": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "elevation_m": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "est_range_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "fd_window": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "fp_window": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "ft": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "heading_deg": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "ideal_range_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "inside_temp_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "is_dc": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "is_preconditioning": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "is_user_present": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "last_data_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_poll_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "latitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "locked": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "longitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "odometer_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "off_peak_charging_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "off_peak_hours_end_time": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "outside_temp_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "pf": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "plugged_in": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "power_kw": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "pr": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "rated_range_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "rd_window": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "rp_window": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "rt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "scheduled_charging_mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scheduled_charging_start_time": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "scheduled_departure_time": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "sentry_mode": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "shift_state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "software_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "speed_kmh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "telemetry_health": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`ok`, `asleep`, `silent_while_online`, `config_skipped`, `config_missing`,\n`retry_scheduled`, `listener_error`, or `tls_rejected`."
+          },
+          "telemetry_skip_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why Tesla skipped this VIN on the last config push."
+          },
+          "time_to_full_charge_h": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "tpms_pressure_fl": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "tpms_pressure_fr": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "tpms_pressure_rl": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "tpms_pressure_rr": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "update_status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "usable_battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "vehicle_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "StatsJson": {
+        "type": "object",
+        "required": [
+          "vehicle_id",
+          "drive_count",
+          "distance_km",
+          "drive_duration_s",
+          "energy_used_kwh",
+          "charge_count",
+          "energy_added_kwh"
+        ],
+        "properties": {
+          "charge_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "distance_km": {
+            "type": "number",
+            "format": "double"
+          },
+          "drive_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "drive_duration_s": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "energy_added_kwh": {
+            "type": "number",
+            "format": "double"
+          },
+          "energy_used_kwh": {
+            "type": "number",
+            "format": "double"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "vehicle_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "StatusKey": {
+        "type": "string",
+        "enum": [
+          "driving",
+          "charging",
+          "plugged",
+          "parked",
+          "asleep",
+          "offline",
+          "updating",
+          "unknown"
+        ]
+      },
+      "SummaryJson": {
+        "type": "object",
+        "description": "Everything the overview and fleet cards show for one vehicle.",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "status_label",
+          "range",
+          "facts",
+          "updated",
+          "mini_map",
+          "month"
+        ],
+        "properties": {
+          "battery_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FactJson"
+            }
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "image_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Same-origin official render, absent when there is none."
+          },
+          "last_charge": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecentJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_drive": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecentJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "mini_map": {
+            "$ref": "#/components/schemas/MiniMapModel",
+            "description": "Projected mini-map; no coordinates leave the server."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "month": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FactJson"
+            },
+            "description": "This month's totals for the vehicle."
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One line under the battery, such as the charging power and time to full."
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "range": {
+            "type": "string",
+            "description": "Formatted range, e.g. « 349 km »."
+          },
+          "schedule": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/StatusKey"
+          },
+          "status_label": {
+            "type": "string"
+          },
+          "telemetry_notice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NoticeJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trim": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated": {
+            "type": "string",
+            "description": "« il y a 3 min »."
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "TempBin": {
+        "type": "object",
+        "required": [
+          "temp_c_bucket",
+          "distance_km"
+        ],
+        "properties": {
+          "distance_km": {
+            "type": "number",
+            "format": "double"
+          },
+          "temp_c_bucket": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "wh_per_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "VehicleJson": {
+        "type": "object",
+        "required": [
+          "id",
+          "vin",
+          "car_render"
+        ],
+        "properties": {
+          "activity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "car_render": {
+            "type": "boolean",
+            "description": "Official render can be fetched at `/api/v1/vehicles/{id}/car.png`.\nFalse when renders are disabled or this model and paint have no picture.\nA true value can still 404 if Tesla's fetch fails."
+          },
+          "charger_power_kw": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "exterior_color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_poll_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "latitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "longitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "odometer_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "rated_range_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "speed_kmh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "vin": {
+            "type": "string"
+          }
+        }
+      },
+      "WebBuildJson": {
+        "type": "object",
+        "required": [
+          "version",
+          "revision",
+          "api"
+        ],
+        "properties": {
+          "api": {
+            "type": "integer",
+            "format": "int32",
+            "description": "API major version the web build was compiled against.",
+            "minimum": 0
+          },
+          "revision": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-tl_session",
+        "description": "Signed-in browser session (same origin only). Read routes; state-changing routes also need the X-CSRF-Token header from /api/v1/me."
+      }
+    }
+  },
+  "security": [
+    {
+      "bearer": []
+    },
+    {
+      "session": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "meta",
+      "description": "Versions and the signed-in user"
+    },
+    {
+      "name": "read",
+      "description": "Read-only vehicle, drive, charge and statistics data"
+    }
+  ]
+}

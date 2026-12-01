@@ -13,6 +13,15 @@ use crate::app::AppState;
 use crate::error::redact_secrets;
 use crate::rdp::{rdp_limit, stride_indices};
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/vehicles",
+    tag = "read",
+    responses(
+        (status = 200, body = Vec<VehicleJson>),
+        (status = 401, description = "Missing or invalid credential", body = super::ErrorBody)
+    )
+)]
 pub(crate) async fn list_vehicles(
     State(app): State<AppState>,
 ) -> Result<Json<Vec<VehicleJson>>, ApiError> {
@@ -32,6 +41,17 @@ pub(crate) async fn list_vehicles(
     Ok(Json(rows))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/vehicles/{id}",
+    tag = "read",
+    params(("id" = i64, Path, description = "Record id")),
+    responses(
+        (status = 200, body = VehicleJson),
+        (status = 401, description = "Missing or invalid credential", body = super::ErrorBody),
+        (status = 404, description = "Unknown or inaccessible vehicle or record", body = super::ErrorBody)
+    )
+)]
 pub(crate) async fn vehicle(
     State(app): State<AppState>,
     Path(id): Path<i64>,
@@ -65,6 +85,17 @@ fn mark_car_renders(app: &AppState, rows: &mut [VehicleJson]) {
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/vehicles/{id}/state",
+    tag = "read",
+    params(("id" = i64, Path, description = "Record id")),
+    responses(
+        (status = 200, body = StateJson),
+        (status = 401, description = "Missing or invalid credential", body = super::ErrorBody),
+        (status = 404, description = "Unknown or inaccessible vehicle or record", body = super::ErrorBody)
+    )
+)]
 pub(crate) async fn vehicle_state(
     State(app): State<AppState>,
     Path(id): Path<i64>,
@@ -119,6 +150,15 @@ pub(crate) async fn vehicle_state(
     Ok(Json(row))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/fleet/usage",
+    tag = "read",
+    responses(
+        (status = 200, body = FleetUsageJson),
+        (status = 401, description = "Missing or invalid credential", body = super::ErrorBody)
+    )
+)]
 pub(crate) async fn fleet_usage(
     State(app): State<AppState>,
 ) -> Result<Json<FleetUsageJson>, ApiError> {
@@ -146,7 +186,7 @@ pub(super) fn budget_query(app: &AppState, now: DateTime<Utc>) -> crate::budget:
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct FleetUsageJson {
     pub day: String,
     pub today_calls: i64,
@@ -194,6 +234,17 @@ impl FleetUsageJson {
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/drives",
+    tag = "read",
+    params(ListQuery),
+    responses(
+        (status = 200, body = Page<DriveJson>),
+        (status = 400, description = "Invalid query", body = super::ErrorBody),
+        (status = 401, description = "Missing or invalid credential", body = super::ErrorBody)
+    )
+)]
 pub(crate) async fn list_drives(
     State(app): State<AppState>,
     Query(query): Query<ListQuery>,
@@ -247,6 +298,18 @@ fn allow_vehicle(id: i64) -> Result<(), ApiError> {
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/drives/{id}",
+    tag = "read",
+    params(("id" = i64, Path, description = "Record id"), DetailQuery),
+    responses(
+        (status = 200, body = DriveDetail),
+        (status = 400, description = "Invalid query", body = super::ErrorBody),
+        (status = 401, description = "Missing or invalid credential", body = super::ErrorBody),
+        (status = 404, description = "Unknown or inaccessible vehicle or record", body = super::ErrorBody)
+    )
+)]
 pub(crate) async fn drive_detail(
     State(app): State<AppState>,
     Path(id): Path<i64>,
@@ -315,6 +378,17 @@ pub(crate) async fn drive_detail(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/charges",
+    tag = "read",
+    params(ListQuery),
+    responses(
+        (status = 200, body = Page<ChargeJson>),
+        (status = 400, description = "Invalid query", body = super::ErrorBody),
+        (status = 401, description = "Missing or invalid credential", body = super::ErrorBody)
+    )
+)]
 pub(crate) async fn list_charges(
     State(app): State<AppState>,
     Query(query): Query<ListQuery>,
@@ -359,6 +433,17 @@ pub(crate) async fn list_charges(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/charges/{id}",
+    tag = "read",
+    params(("id" = i64, Path, description = "Record id")),
+    responses(
+        (status = 200, body = ChargeDetail),
+        (status = 401, description = "Missing or invalid credential", body = super::ErrorBody),
+        (status = 404, description = "Unknown or inaccessible vehicle or record", body = super::ErrorBody)
+    )
+)]
 pub(crate) async fn charge_detail(
     State(app): State<AppState>,
     Path(id): Path<i64>,
@@ -382,6 +467,18 @@ pub(crate) async fn charge_detail(
     Ok(Json(ChargeDetail { charge, samples }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/stats",
+    tag = "read",
+    params(StatsQuery),
+    responses(
+        (status = 200, body = StatsJson),
+        (status = 400, description = "Invalid query", body = super::ErrorBody),
+        (status = 401, description = "Missing or invalid credential", body = super::ErrorBody),
+        (status = 404, description = "Unknown or inaccessible vehicle or record", body = super::ErrorBody)
+    )
+)]
 pub(crate) async fn stats(
     State(app): State<AppState>,
     Query(query): Query<StatsQuery>,
@@ -432,6 +529,15 @@ pub(crate) async fn stats(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/geofences",
+    tag = "read",
+    responses(
+        (status = 200, body = Vec<GeofenceJson>),
+        (status = 401, description = "Missing or invalid credential", body = super::ErrorBody)
+    )
+)]
 pub(crate) async fn geofences(
     State(app): State<AppState>,
 ) -> Result<Json<Vec<GeofenceJson>>, ApiError> {
@@ -675,7 +781,8 @@ pub(crate) fn charge_select(tail: &str) -> String {
     )
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub(crate) struct ListQuery {
     pub vehicle_id: Option<i64>,
     pub from: Option<DateTime<Utc>>,
@@ -684,19 +791,21 @@ pub(crate) struct ListQuery {
     pub per_page: Option<i64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub(crate) struct DetailQuery {
     pub max_points: Option<i64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub(crate) struct StatsQuery {
     pub vehicle_id: Option<i64>,
     pub from: Option<DateTime<Utc>>,
     pub to: Option<DateTime<Utc>>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct Page<T> {
     pub data: Vec<T>,
     pub page: i64,
@@ -704,7 +813,7 @@ pub(crate) struct Page<T> {
     pub total: i64,
 }
 
-#[derive(sqlx::FromRow, Serialize)]
+#[derive(sqlx::FromRow, Serialize, utoipa::ToSchema)]
 pub(crate) struct VehicleJson {
     pub id: i64,
     pub vin: String,
@@ -797,7 +906,7 @@ fn state_columns(prefix: &str) -> String {
         .join(", ")
 }
 
-#[derive(sqlx::FromRow, Serialize)]
+#[derive(sqlx::FromRow, Serialize, utoipa::ToSchema)]
 pub(crate) struct StateJson {
     pub vehicle_id: i64,
     pub activity: String,
@@ -1041,7 +1150,7 @@ struct WsSnapshot {
     state: StateJson,
 }
 
-#[derive(sqlx::FromRow, Serialize)]
+#[derive(sqlx::FromRow, Serialize, utoipa::ToSchema)]
 pub(crate) struct DriveJson {
     pub id: i64,
     pub vehicle_id: i64,
@@ -1076,7 +1185,7 @@ pub(crate) struct DriveJson {
     pub end_geofence: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct DriveDetail {
     #[serde(flatten)]
     pub drive: DriveJson,
@@ -1084,14 +1193,14 @@ pub(crate) struct DriveDetail {
     pub series: Vec<SeriesPoint>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct RoutePoint {
     pub recorded_at: DateTime<Utc>,
     pub latitude: f64,
     pub longitude: f64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct SeriesPoint {
     pub recorded_at: DateTime<Utc>,
     pub speed_kmh: Option<f64>,
@@ -1130,7 +1239,7 @@ impl PointRow {
     }
 }
 
-#[derive(sqlx::FromRow, Serialize)]
+#[derive(sqlx::FromRow, Serialize, utoipa::ToSchema)]
 pub(crate) struct ChargeJson {
     pub id: i64,
     pub vehicle_id: i64,
@@ -1156,14 +1265,14 @@ pub(crate) struct ChargeJson {
     pub geofence: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct ChargeDetail {
     #[serde(flatten)]
     pub charge: ChargeJson,
     pub samples: Vec<ChargeSampleJson>,
 }
 
-#[derive(sqlx::FromRow, Serialize)]
+#[derive(sqlx::FromRow, Serialize, utoipa::ToSchema)]
 pub(crate) struct ChargeSampleJson {
     pub recorded_at: DateTime<Utc>,
     pub battery_level: Option<f64>,
@@ -1176,7 +1285,7 @@ pub(crate) struct ChargeSampleJson {
     pub outside_temp_c: Option<f64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct StatsJson {
     pub vehicle_id: i64,
     pub from: Option<DateTime<Utc>>,
@@ -1189,7 +1298,7 @@ pub(crate) struct StatsJson {
     pub energy_added_kwh: f64,
 }
 
-#[derive(sqlx::FromRow, Serialize)]
+#[derive(sqlx::FromRow, Serialize, utoipa::ToSchema)]
 pub(crate) struct GeofenceJson {
     pub id: i64,
     pub name: String,

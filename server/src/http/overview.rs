@@ -503,6 +503,7 @@ pub(super) async fn recent_drive(app: &AppState, id: i64, tz: Tz) -> Option<Rece
         secondary.push(format::unit(Some(wh), 0, "Wh/km"));
     }
     Some(Recent {
+        id: row.id,
         href: format!("/v/{id}/drives/{}", row.id),
         when: when(row.start_at, tz),
         from: Some(Place::name_or_unknown(from.as_ref())),
@@ -566,6 +567,7 @@ pub(super) async fn recent_charge(app: &AppState, id: i64, tz: Tz) -> Option<Rec
         secondary.push("DC".to_owned());
     }
     Some(Recent {
+        id: row.id,
         href: format!("/v/{id}/charges/{}", row.id),
         when: when(row.start_at, tz),
         from: None,

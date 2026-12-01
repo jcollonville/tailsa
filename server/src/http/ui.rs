@@ -2302,6 +2302,24 @@ async fn vehicle_rows(
     .await
 }
 
+/// Vehicles a console user may see, or `None` for all of them (admin with
+/// `ADMIN_SEES_ALL_TRIPS`). Same rule as [`vehicle_rows`].
+pub(super) async fn session_vehicle_ids(
+    app: &AppState,
+    user_id: i64,
+    admin: bool,
+) -> Result<Option<Vec<i64>>, crate::error::AppError> {
+    let see_all = admin
+        && crate::settings::text_or(&app.inner.db, None, "ADMIN_SEES_ALL_TRIPS", "true").await
+            != "false";
+    if see_all {
+        return Ok(None);
+    }
+    crate::identity::accessible_vehicles(&app.inner.db, user_id)
+        .await
+        .map(Some)
+}
+
 async fn month_by_vehicle(app: &AppState, start: DateTime<Utc>) -> HashMap<i64, (f64, f64)> {
     let drives: Vec<(i64, Option<f64>)> = sqlx::query_as(
         "SELECT vehicle_id, COALESCE(SUM(distance_km), 0)

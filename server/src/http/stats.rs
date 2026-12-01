@@ -35,6 +35,18 @@ use crate::error::redact_secrets;
 const MAX_BUCKETS: i64 = 120;
 const SERIES_CACHE_TTL: Duration = Duration::from_secs(5 * 60);
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/vehicles/{id}/stats/series",
+    tag = "read",
+    params(("id" = i64, Path, description = "Record id"), PeriodQuery),
+    responses(
+        (status = 200, body = SeriesResponse),
+        (status = 400, description = "Invalid query", body = super::ErrorBody),
+        (status = 401, description = "Missing or invalid credential", body = super::ErrorBody),
+        (status = 404, description = "Unknown or inaccessible vehicle or record", body = super::ErrorBody)
+    )
+)]
 pub(crate) async fn series(
     State(app): State<AppState>,
     Path(id): Path<i64>,
@@ -104,6 +116,18 @@ pub(crate) async fn load_series(
     Ok(response)
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/vehicles/{id}/stats/consumption_by_temp",
+    tag = "read",
+    params(("id" = i64, Path, description = "Record id"), PeriodQuery),
+    responses(
+        (status = 200, body = Vec<TempBin>),
+        (status = 400, description = "Invalid query", body = super::ErrorBody),
+        (status = 401, description = "Missing or invalid credential", body = super::ErrorBody),
+        (status = 404, description = "Unknown or inaccessible vehicle or record", body = super::ErrorBody)
+    )
+)]
 pub(crate) async fn consumption_by_temp(
     State(app): State<AppState>,
     Path(id): Path<i64>,
@@ -642,19 +666,20 @@ fn cache_insert(key: SeriesCacheKey, value: SeriesResponse, now: Instant) {
     map.insert(key, (now, value));
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub(crate) struct PeriodQuery {
     period: Option<String>,
     count: Option<i64>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, utoipa::ToSchema)]
 pub(crate) struct SeriesResponse {
     pub period: String,
     pub buckets: Vec<Bucket>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, utoipa::ToSchema)]
 pub(crate) struct Bucket {
     pub start: DateTime<FixedOffset>,
     pub distance_km: f64,
@@ -673,7 +698,7 @@ pub(crate) struct Bucket {
     pub idle_energy_loss_kwh_per_day: Option<f64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct TempBin {
     pub temp_c_bucket: i32,
     pub wh_per_km: Option<f64>,

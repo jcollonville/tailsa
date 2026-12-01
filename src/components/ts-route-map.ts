@@ -11,6 +11,45 @@ function token(host: Element, name: string, fallback: string): string {
   return value || fallback;
 }
 
+/** The real MapLibre map, loaded on demand (tests pass a stand-in: no WebGL there). */
+async function maplibreMap(container: HTMLElement, style: string): Promise<MapLibreMap> {
+  const [maplibre, worker] = await Promise.all([import("maplibre-gl"), import("maplibre-gl/dist/maplibre-gl-worker.mjs?url")]);
+  maplibre.setWorkerUrl(worker.default);
+  const map = new maplibre.Map({
+    container,
+    style,
+    attributionControl: { compact: true },
+    dragRotate: false,
+    pitchWithRotate: false,
+    maxZoom: 14,
+    fadeDuration: 0,
+    cooperativeGestures: true,
+    locale: {
+      "NavigationControl.ZoomIn": "Zoom avant",
+      "NavigationControl.ZoomOut": "Zoom arrière",
+      "CooperativeGesturesHandler.WindowsHelpText": "Utilisez Ctrl + molette pour zoomer",
+      "CooperativeGesturesHandler.MacHelpText": "Utilisez ⌘ + molette pour zoomer",
+      "CooperativeGesturesHandler.MobileHelpText": "Utilisez deux doigts pour déplacer la carte",
+    },
+  });
+  map.addControl(new maplibre.NavigationControl({ showCompass: false, visualizePitch: false }), "top-right");
+  map.touchZoomRotate.disableRotation();
+  map.on("error", (event) => {
+    if (!map.loaded()) console.warn("tailsa: map error", event.error);
+  });
+  return map;
+}
+
+/** Same points in the same order. */
+export function sameLine(a: readonly LngLat[] | undefined, b: readonly LngLat[] | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined || a.length !== b.length) return false;
+  return a.every((point, i) => {
+    const other = b[i];
+    return other !== undefined && point[0] === other[0] && point[1] === other[1];
+  });
+}
+
 function darkScheme(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
 }
@@ -57,7 +96,9 @@ export class TsRouteMap extends LitElement {
   ];
 
   static override properties = {
-    route: { attribute: false },
+    // The drive screen builds a new array on each render (e.g. each cursor move): compare the
+    // points, so that only a different route repaints everything and re-fits the map.
+    route: { attribute: false, hasChanged: (value: LngLat[], old: LngLat[] | undefined) => !sameLine(value, old) },
     point: { attribute: false },
     cursor: { attribute: false },
     label: {},
@@ -71,7 +112,15 @@ export class TsRouteMap extends LitElement {
   declare label: string;
   declare failed: boolean;
 
+  /** Builds the map; replaced in tests. */
+  createMap: (container: HTMLElement, style: string) => Promise<MapLibreMap> = maplibreMap;
+
   private map: MapLibreMap | null = null;
+  /**
+   * The style is loaded and the layers can be painted. Not `map.isStyleLoaded()`: MapLibre
+   * returns false while a GeoJSON source is being (re)processed, i.e. right after each paint.
+   */
+  private ready = false;
   private media: MediaQueryList | null = null;
 
   constructor() {
@@ -97,8 +146,8 @@ export class TsRouteMap extends LitElement {
   }
 
   override updated(changed: PropertyValues<this>) {
-    // Before the style has loaded, the "load" handler paints the latest route.
-    if (this.map === null || !this.map.isStyleLoaded()) return;
+    // Before the style has loaded, the "load" handler paints the latest route and cursor.
+    if (this.map === null || !this.ready) return;
     if (changed.has("route") || changed.has("point")) this.paint(this.map, true);
     else if (changed.has("cursor")) this.paintCursor(this.map);
   }
@@ -114,35 +163,10 @@ export class TsRouteMap extends LitElement {
     const container = this.renderRoot.querySelector<HTMLElement>(".map");
     if (container === null) return;
     try {
-      const [maplibre, worker] = await Promise.all([
-        import("maplibre-gl"),
-        import("maplibre-gl/dist/maplibre-gl-worker.mjs?url"),
-      ]);
-      maplibre.setWorkerUrl(worker.default);
-      const map = new maplibre.Map({
-        container,
-        style: this.styleUrl(),
-        attributionControl: { compact: true },
-        dragRotate: false,
-        pitchWithRotate: false,
-        maxZoom: 14,
-        fadeDuration: 0,
-        cooperativeGestures: true,
-        locale: {
-          "NavigationControl.ZoomIn": "Zoom avant",
-          "NavigationControl.ZoomOut": "Zoom arrière",
-          "CooperativeGesturesHandler.WindowsHelpText": "Utilisez Ctrl + molette pour zoomer",
-          "CooperativeGesturesHandler.MacHelpText": "Utilisez ⌘ + molette pour zoomer",
-          "CooperativeGesturesHandler.MobileHelpText": "Utilisez deux doigts pour déplacer la carte",
-        },
-      });
-      map.addControl(new maplibre.NavigationControl({ showCompass: false, visualizePitch: false }), "top-right");
-      map.touchZoomRotate.disableRotation();
+      const map = await this.createMap(container, this.styleUrl());
       map.on("load", () => {
+        this.ready = true;
         this.paint(map, true);
-      });
-      map.on("error", (event) => {
-        if (!map.loaded()) console.warn("tailsa: map error", event.error);
       });
       this.map = map;
       this.media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
@@ -163,15 +187,17 @@ export class TsRouteMap extends LitElement {
   private readonly onTheme = () => {
     const map = this.map;
     if (map === null) return;
+    this.ready = false;
     map.setStyle(this.styleUrl());
     map.once("style.load", () => {
+      this.ready = true;
       this.paint(map, false);
     });
   };
 
   /** The cursor is a square-ish ring with a thick dark border: distinct from the round ends. */
   private paintCursor(map: MapLibreMap) {
-    if (!map.isStyleLoaded()) return;
+    if (!this.ready) return;
     const data = {
       type: "FeatureCollection" as const,
       features:

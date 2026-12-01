@@ -15,10 +15,14 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build"
+    "check": "npm run lint && npm run typecheck && npm test && npm run build",
+    "api:generate": "openapi-typescript api/openapi.json -o src/api/schema.d.ts",
+    "api:sync": "node scripts/sync-openapi.ts",
+    "api:check": "npm run api:generate && git diff --exit-code -- src/api/schema.d.ts"
   },
   "dependencies": {
-    "lit": "^3.3.3"
+    "lit": "^3.3.3",
+    "openapi-fetch": "^0.17.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -27,6 +31,7 @@
     "eslint-plugin-lit-a11y": "^5.1.3",
     "globals": "^17.14.0",
     "happy-dom": "^21.0.4",
+    "openapi-typescript": "^7.13.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.74.0",
     "vite": "^8.4.0",

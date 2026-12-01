@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { AuthRequiredError, type Info, type Me, type Vehicle } from "../api/client.js";
+import { boot, type BootApi } from "./boot.js";
+
+const info: Info = { api_version: 1, server_version: "0.1.0", server_revision: "abc", web: null };
+const me: Me = { username: "jean", admin: true, sudo: false, last_vehicle: 2, csrf: "t" };
+const vehicles = [{ id: 2, vin: "V", car_render: false }] as Vehicle[];
+
+function api(overrides: Partial<BootApi> = {}): BootApi {
+  return {
+    info: () => Promise.resolve(info),
+    me: () => Promise.resolve(me),
+    vehicles: () => Promise.resolve(vehicles),
+    ...overrides,
+  };
+}
+
+describe("boot", () => {
+  it("is ready with the user and vehicles when everything answers", async () => {
+    expect(await boot(api())).toEqual({ kind: "ready", info, me, vehicles });
+  });
+
+  it("asks to sign in when the session is missing", async () => {
+    const state = await boot(api({ info: () => Promise.reject(new AuthRequiredError()) }));
+    expect(state).toEqual({ kind: "login" });
+  });
+
+  it("stops on an API major version mismatch", async () => {
+    const state = await boot(api({ info: () => Promise.resolve({ ...info, api_version: 2 }) }));
+    expect(state.kind).toBe("incompatible");
+  });
+
+  it("reports other failures without details", async () => {
+    const state = await boot(api({ vehicles: () => Promise.reject(new Error("boom")) }));
+    expect(state).toEqual({ kind: "error", message: "Le serveur ne répond pas. Réessayez dans un instant." });
+  });
+});

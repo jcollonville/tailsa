@@ -705,3 +705,396 @@ async fn a_patch_keeps_the_fields_it_does_not_name() {
         .unwrap();
     assert_eq!(cost, None);
 }
+
+async fn car_with_wheels(db: &TestDb, vin: &str, model: &str, wheel_type: Option<&str>) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO vehicles (vin, name, model, exterior_color, wheel_type)
+         VALUES ($1, 'Roues', $2, 'PearlWhite', $3) RETURNING id",
+    )
+    .bind(vin)
+    .bind(model)
+    .bind(wheel_type)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap()
+}
+
+fn codes(options: &Value) -> Vec<&str> {
+    options
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|option| option["code"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn wheel_options_follow_the_body_and_name_the_automatic_wheel() {
+    let Some(db) = TestDb::migrated("parity_wheels_list").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let y = car_with_wheels(
+        &db,
+        "TESTVIN0000000501",
+        "modely",
+        Some("Apollo19MetallicShadow"),
+    )
+    .await;
+    let x = car_with_wheels(&db, "TESTVIN0000000502", "modelx", None).await;
+    let truck = car_with_wheels(&db, "TESTVIN0000000503", "cybertruck", None).await;
+    let unknown = car_with_wheels(&db, "TESTVIN0000000504", "mystery", None).await;
+    let reader = session(&db, user(&db, "lecteur", "user", true).await).await;
+    let admin = session(&db, user(&db, "patron", "admin", true).await).await;
+    for car in [y, x, truck, unknown] {
+        sqlx::query("INSERT INTO vehicle_access (user_id, vehicle_id, role) SELECT id, $1, 'viewer' FROM users WHERE username = 'lecteur'")
+            .bind(car)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+    }
+
+    let (status, wheels) = call(
+        &state,
+        &format!("/api/v1/vehicles/{y}/wheels"),
+        &[("cookie", &reader)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{wheels}");
+    assert_eq!(wheels["selected"], Value::Null);
+    assert_eq!(
+        wheels["auto_label"],
+        "Automatique (d'après la voiture : Gemini 19 pouces)"
+    );
+    assert_eq!(wheels["auto_wheel"], "WY19B");
+    assert_eq!(wheels["can_edit"], false);
+    assert_eq!(
+        codes(&wheels["options"]),
+        ["WY18B", "WY19B", "WY19P", "WY20P", "WY21P"]
+    );
+    assert!(
+        wheels["options"][3]["label"]
+            .as_str()
+            .unwrap()
+            .contains("Induction 20")
+    );
+
+    let (_, wheels) = call(
+        &state,
+        &format!("/api/v1/vehicles/{y}/wheels"),
+        &[("cookie", &admin)],
+    )
+    .await;
+    assert_eq!(wheels["can_edit"], true);
+    let (_, wheels) = call(
+        &state,
+        &format!("/api/v1/vehicles/{x}/wheels"),
+        &[("cookie", &admin)],
+    )
+    .await;
+    assert_eq!(codes(&wheels["options"]), ["WT20", "WTSC", "WT22", "WTUT"]);
+    for none in [truck, unknown] {
+        let (status, wheels) = call(
+            &state,
+            &format!("/api/v1/vehicles/{none}/wheels"),
+            &[("cookie", &admin)],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(wheels["options"], json!([]));
+        assert_eq!(wheels["auto_wheel"], Value::Null);
+    }
+    let (status, _) = call(
+        &state,
+        "/api/v1/vehicles/999999/wheels",
+        &[("cookie", &admin)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&state, &format!("/api/v1/vehicles/{y}/wheels"), &[]).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn an_admin_saves_clears_and_cannot_store_a_foreign_wheel() {
+    let Some(db) = TestDb::migrated("parity_wheels_save").await else {
+        return;
+    };
+    let renders = crate::http::CarRenders::new(true, "http://127.0.0.1:9".to_owned(), None);
+    let state = crate::app::test_state_renders(db.pool.clone(), renders).await;
+    let car = car_with_wheels(
+        &db,
+        "TESTVIN0000000511",
+        "modely",
+        Some("Apollo19MetallicShadow"),
+    )
+    .await;
+    let other = car_with_wheels(
+        &db,
+        "TESTVIN0000000512",
+        "modely",
+        Some("Apollo19MetallicShadow"),
+    )
+    .await;
+    let boss = user(&db, "patron", "admin", true).await;
+    let admin = session(&db, boss).await;
+    let reader = session(&db, user(&db, "lecteur", "user", true).await).await;
+    let uri = format!("/api/v1/vehicles/{car}/wheels");
+    let stored = |id: i64| {
+        let pool = db.pool.clone();
+        async move {
+            sqlx::query_scalar::<_, Option<String>>(
+                "SELECT wheel_render FROM vehicles WHERE id = $1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let image_url = |cookie: String| {
+        let state = state.clone();
+        async move {
+            let (_, summary) = call(
+                &state,
+                &format!("/api/v1/vehicles/{car}/summary"),
+                &[("cookie", &cookie)],
+            )
+            .await;
+            summary["image_url"].as_str().unwrap().to_owned()
+        }
+    };
+    let before = image_url(admin.clone()).await;
+
+    let reply = write(&state, Method::PUT, &uri, &admin, json!({"wheel": "WY20P"})).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let saved: Value = serde_json::from_str(&reply.body).unwrap();
+    assert_eq!(saved["selected"], "WY20P");
+    assert_eq!(saved["auto_wheel"], "WY19B");
+    assert_eq!(stored(car).await.as_deref(), Some("WY20P"));
+    assert_eq!(stored(other).await, None, "the choice is per vehicle");
+    let during = image_url(admin.clone()).await;
+    assert_ne!(during, before, "the render version must follow the wheel");
+    let (_, wheels) = call(&state, &uri, &[("cookie", &admin)]).await;
+    assert_eq!(wheels["selected"], "WY20P");
+    let declared: Option<String> =
+        sqlx::query_scalar("SELECT wheel_type FROM vehicles WHERE id = $1")
+            .bind(car)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(declared.as_deref(), Some("Apollo19MetallicShadow"));
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'vehicle.wheel' AND actor_user_id = $1",
+    )
+    .bind(boss)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+
+    for bad in [
+        json!({"wheel": "W38B"}),
+        json!({"wheel": "WY0S"}),
+        json!({"wheel": "wy19b"}),
+        json!({"wheel": ""}),
+        json!({"wheel": "WY19B,WY20P"}),
+        json!({"wheel": 7}),
+        json!({}),
+    ] {
+        let reply = write(&state, Method::PUT, &uri, &admin, bad.clone()).await;
+        assert!(
+            reply.status == StatusCode::BAD_REQUEST
+                || reply.status == StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}: {} {}",
+            reply.status,
+            reply.body
+        );
+        assert_eq!(stored(car).await.as_deref(), Some("WY20P"), "{bad}");
+    }
+    let reply = write(&state, Method::PUT, &uri, &admin, json!({"wheel": "W38B"})).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+
+    let reply = write(
+        &state,
+        Method::PUT,
+        &uri,
+        &reader,
+        json!({"wheel": "WY18B"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+    let reply = send(
+        &state,
+        Method::PUT,
+        &uri,
+        &[
+            ("cookie", &format!("{admin}; tl_csrf={CSRF}")),
+            ("origin", ORIGIN),
+            ("content-type", "application/json"),
+        ],
+        Some(json!({"wheel": "WY18B"}).to_string()),
+    )
+    .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::FORBIDDEN,
+        "a write without the CSRF echo"
+    );
+    assert_eq!(stored(car).await.as_deref(), Some("WY20P"));
+    let reply = write(
+        &state,
+        Method::PUT,
+        "/api/v1/vehicles/999999/wheels",
+        &admin,
+        json!({"wheel": "WY18B"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+
+    let reply = write(&state, Method::PUT, &uri, &admin, json!({"wheel": null})).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(stored(car).await, None);
+    assert_eq!(image_url(admin).await, before);
+}
+
+#[tokio::test]
+async fn the_console_settings_page_offers_the_wheel_form_and_saves_it() {
+    let Some(db) = TestDb::migrated("parity_wheels_console").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let car = car_with_wheels(
+        &db,
+        "TESTVIN0000000521",
+        "modely",
+        Some("Apollo19MetallicShadow"),
+    )
+    .await;
+    let truck = car_with_wheels(&db, "TESTVIN0000000522", "cybertruck", None).await;
+    let admin = session(&db, user(&db, "patron", "admin", true).await).await;
+    let reader_id = user(&db, "lecteur", "user", true).await;
+    let reader = session(&db, reader_id).await;
+    sqlx::query("INSERT INTO vehicle_access (user_id, vehicle_id, role) VALUES ($1, $2, 'viewer')")
+        .bind(reader_id)
+        .bind(car)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let page = |cookie: String, uri: &'static str| {
+        let state = state.clone();
+        async move {
+            send(&state, Method::GET, uri, &[("cookie", &cookie)], None)
+                .await
+                .body
+        }
+    };
+
+    let html = page(admin.clone(), "/settings").await;
+    assert!(html.contains("<legend>Jantes affichées</legend>"), "{html}");
+    assert!(html.contains(&format!(r#"action="/v/{car}/wheels""#)));
+    assert_eq!(
+        html.matches(r#"name="wheel""#).count(),
+        6,
+        "Automatique and the five Model Y wheels"
+    );
+    assert!(
+        html.contains("Gemini 19 pouces"),
+        "the automatic label names the declared wheel"
+    );
+    assert!(html.contains("Induction 20 pouces, noires"));
+    assert!(html.contains(&format!(r#"src="/v/{car}/car.png?wheel=WY20P""#)));
+    assert!(html.contains(r#"alt="""#), "thumbnails are decorative");
+    assert!(
+        html.contains(
+            r#"alt="Aperçu : Roues, Automatique (d'après la voiture : Gemini 19 pouces)""#
+        )
+    );
+    assert!(html.contains(r#"role="status""#));
+    assert!(!html.contains("TESTVIN"), "no VIN in the page");
+    assert!(
+        !html.contains(&format!("/v/{truck}/wheels")),
+        "no form for a car without a render"
+    );
+    assert!(!html.contains(" disabled"));
+    assert!(
+        page(reader.clone(), "/settings")
+            .await
+            .contains(" disabled")
+    );
+    assert!(
+        page(admin.clone(), "/settings?wheels=saved")
+            .await
+            .contains("Jantes enregistrées")
+    );
+    assert!(!html.contains("Jantes enregistrées"));
+
+    let post = |cookie: String, csrf: &'static str, body: String| {
+        let state = state.clone();
+        async move {
+            send(
+                &state,
+                Method::POST,
+                &format!("/v/{car}/wheels"),
+                &[
+                    ("cookie", &format!("{cookie}; tl_csrf={CSRF}")),
+                    ("origin", ORIGIN),
+                    ("content-type", "application/x-www-form-urlencoded"),
+                ],
+                Some(format!("csrf={csrf}&{body}")),
+            )
+            .await
+        }
+    };
+    let stored = || async {
+        sqlx::query_scalar::<_, Option<String>>("SELECT wheel_render FROM vehicles WHERE id = $1")
+            .bind(car)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap()
+    };
+    let saved = post(admin.clone(), CSRF, "wheel=WY20P".to_owned()).await;
+    assert!(saved.status.is_redirection(), "{}", saved.body);
+    assert_eq!(saved.location.as_deref(), Some("/settings?wheels=saved"));
+    assert_eq!(stored().await.as_deref(), Some("WY20P"));
+    let after = page(admin.clone(), "/settings").await;
+    assert!(after.contains("checked"), "the saved wheel is ticked");
+    assert!(after.contains(r#"alt="Aperçu : Roues, Induction 20 pouces, noires""#));
+    for refused in [
+        post(admin.clone(), CSRF, "wheel=W38B".to_owned()).await,
+        post(admin.clone(), CSRF, "wheel=WY0S".to_owned()).await,
+    ] {
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(
+        post(reader.clone(), CSRF, "wheel=WY18B".to_owned())
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post(admin.clone(), "forged", "wheel=WY18B".to_owned())
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(stored().await.as_deref(), Some("WY20P"));
+    let cleared = post(admin.clone(), CSRF, "wheel=".to_owned()).await;
+    assert!(cleared.status.is_redirection(), "{}", cleared.body);
+    assert_eq!(stored().await, None);
+
+    let script = send(&state, Method::GET, "/static/wheels.js", &[], None).await;
+    assert_eq!(script.status, StatusCode::OK);
+    assert!(script.body.contains("Jantes enregistrées"));
+    assert!(
+        script.body.contains("preview.alt"),
+        "the live preview updates its alternative text"
+    );
+    let css = send(&state, Method::GET, "/static/ui.css", &[], None).await;
+    assert_eq!(css.status, StatusCode::OK);
+    assert!(
+        css.body.contains(".wheel-option:has(input:checked)")
+            && css.body.contains("border: 2px solid"),
+        "the checked option uses a 2px border"
+    );
+}

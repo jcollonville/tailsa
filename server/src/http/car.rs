@@ -111,6 +111,12 @@ impl Look {
         self
     }
 
+    /// Applies the wheel picked in Réglages to the render, when this body offers it.
+    pub(crate) fn with_wheel_choice(mut self, code: Option<&str>) -> Self {
+        self.render = self.render.map(|spec| spec.with_choice(code));
+        self
+    }
+
     pub(crate) fn label(&self) -> String {
         let model = self.model.unwrap_or("Voiture");
         if self.paint.name.is_empty() {

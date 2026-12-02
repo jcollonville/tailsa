@@ -53,6 +53,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/v/{id}/delete", post(delete_vehicle))
         .route("/settings", get(settings))
         .route("/settings/override", post(save_setting))
+        .route("/v/{id}/wheels", post(super::wheels::console_save))
+        .route("/static/wheels.js", get(wheels_js))
         .route("/debug", get(debug_page_handler))
         .route("/system", get(system))
         .route("/system/fleet/resume", post(resume_fleet))
@@ -134,7 +136,7 @@ struct TokenForm {
 #[derive(Clone, sqlx::FromRow)]
 pub(crate) struct VehicleRow {
     pub(crate) id: i64,
-    name: String,
+    pub(super) name: String,
     account_id: Option<i64>,
     activity: Option<String>,
     battery_level: Option<f64>,
@@ -1088,10 +1090,21 @@ struct TotpForm {
     code: String,
 }
 
-async fn settings(State(app): State<AppState>, headers: HeaderMap) -> Response {
+async fn settings(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+) -> Response {
     let Some(page) = signed_page(&app, &headers).await else {
         return Redirect::to("/").into_response();
     };
+    let saved = query.as_deref() == Some("wheels=saved");
+    let cars: Vec<(i64, String)> = page
+        .vehicles
+        .iter()
+        .map(|vehicle| (vehicle.id, vehicle.name.clone()))
+        .collect();
+    let wheels = super::wheels::console_section(&app, &page.csrf, page.admin, &cars, saved).await;
     let rows = settings_rows(&app, page.admin)
         .into_iter()
         .map(|(_, row)| row)
@@ -1101,6 +1114,7 @@ async fn settings(State(app): State<AppState>, headers: HeaderMap) -> Response {
         &chrome(&page, None, None, GlobalTab::Settings, false),
         &rows,
         override_form.as_deref(),
+        &wheels,
     );
     html_page(body, page.cookie)
 }
@@ -2798,6 +2812,23 @@ fn script(body: &'static str) -> Response {
             ),
         ],
         body,
+    )
+        .into_response()
+}
+
+async fn wheels_js() -> Response {
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/javascript; charset=utf-8"),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=86400"),
+            ),
+        ],
+        include_str!("wheels.js"),
     )
         .into_response()
 }

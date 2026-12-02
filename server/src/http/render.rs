@@ -21,7 +21,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tokio::sync::Mutex;
@@ -99,6 +99,7 @@ const WHEELS_MODEL_X: &[(u32, &str)] = &[(20, "WT20"), (22, "WT22")];
 /// What to ask the compositor for. Built from vehicle data only.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Spec {
+    body: Body,
     model: &'static str,
     trim: Option<&'static str>,
     paint: &'static str,
@@ -130,11 +131,29 @@ impl Spec {
             .or_else(|| wheels.first())
             .map(|(_, code)| *code)?;
         Some(Self {
+            body,
             model,
             trim,
             paint,
             wheel,
         })
+    }
+
+    /// The wheel the user picked, when this body offers it. Anything else keeps
+    /// the wheel read from the car.
+    pub(crate) fn with_choice(mut self, code: Option<&str>) -> Self {
+        if let Some(wheel) = code.and_then(|code| super::wheels::choice(self.body, code)) {
+            self.wheel = wheel;
+        }
+        self
+    }
+
+    pub(crate) fn body(&self) -> Body {
+        self.body
+    }
+
+    pub(crate) fn wheel_code(&self) -> &'static str {
+        self.wheel
     }
 
     /// Cache key and file stem. Letters, digits and dashes only.
@@ -173,7 +192,7 @@ fn normalise(text: &str) -> String {
 }
 
 /// The two-digit rim size inside a wheel name such as `Pinwheel18` or `Stiletto20`.
-fn rim_diameter(wheel: &str) -> Option<u32> {
+pub(super) fn rim_diameter(wheel: &str) -> Option<u32> {
     let digits: String = wheel
         .chars()
         .skip_while(|c| !c.is_ascii_digit())
@@ -355,11 +374,30 @@ fn valid_png(bytes: &[u8]) -> bool {
     bytes.len() <= MAX_BYTES && bytes.starts_with(PNG_MAGIC)
 }
 
+/// `?wheel=CODE` previews one of the wheels the vehicle's body offers. Any other
+/// query parameter, such as the cache-busting `v`, is ignored.
+#[derive(serde::Deserialize)]
+pub(super) struct PreviewQuery {
+    wheel: Option<String>,
+}
+
+pub(super) const UNKNOWN_WHEEL: &str = "unknown wheel for this vehicle";
+
+/// `spec` with the previewed wheel, `None` when the body does not offer it.
+fn previewed(spec: Spec, wheel: Option<&str>) -> Option<Spec> {
+    let Some(code) = wheel else {
+        return Some(spec);
+    };
+    let code = super::wheels::choice(spec.body(), code)?;
+    Some(spec.with_choice(Some(code)))
+}
+
 /// `GET /v/{id}/car.png`: the cached render for a car the session may see.
 pub(super) async fn car_png(
     State(app): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
+    Query(preview): Query<PreviewQuery>,
 ) -> Response {
     let Some(page) = super::ui::signed_page(&app, &headers).await else {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -369,6 +407,9 @@ pub(super) async fn car_png(
     }
     let Some(spec) = super::overview::render_spec(&app, id).await else {
         return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(spec) = previewed(spec, preview.wheel.as_deref()) else {
+        return (StatusCode::BAD_REQUEST, UNKNOWN_WHEEL).into_response();
     };
     let Some(bytes) = app.inner.car_renders.get(&spec).await else {
         return StatusCode::NOT_FOUND.into_response();
@@ -391,6 +432,7 @@ pub(super) async fn api_car_png(
     State(app): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
+    Query(preview): Query<PreviewQuery>,
 ) -> Result<Response, super::ApiError> {
     if !super::vehicle_visible(id) {
         return Err(super::ApiError::NotFound);
@@ -398,6 +440,8 @@ pub(super) async fn api_car_png(
     let Some(spec) = super::overview::render_spec(&app, id).await else {
         return Err(super::ApiError::NotFound);
     };
+    let spec = previewed(spec, preview.wheel.as_deref())
+        .ok_or(super::ApiError::BadRequest(UNKNOWN_WHEEL))?;
     let Some(bytes) = app.inner.car_renders.get(&spec).await else {
         return Err(super::ApiError::NotFound);
     };
@@ -661,6 +705,109 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_stored_choice_and_a_previewed_wheel_reach_tesla_only_when_offered() {
+        let Some(db) = crate::test_util::TestDb::migrated("car-render-wheels").await else {
+            return;
+        };
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/compositor/"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(PNG, "image/png"))
+            .mount(&server)
+            .await;
+        let renders = CarRenders::new(true, server.uri(), Some(scratch()));
+        let state = crate::app::test_state_renders(db.pool.clone(), renders).await;
+        let car: i64 = sqlx::query_scalar(
+            "INSERT INTO vehicles (vin, name, model, exterior_color, wheel_type, wheel_render)
+             VALUES ($1, 'Rendu', 'modely', 'PearlWhite', 'Apollo19MetallicShadow', 'WY21P')
+             RETURNING id",
+        )
+        .bind(VIN)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        let crate::identity::LoginResult::Session(issued) =
+            crate::identity::login(&state, "admin", "test-password", "", "127.0.0.1")
+                .await
+                .unwrap()
+        else {
+            panic!("session");
+        };
+        sqlx::query("UPDATE users SET must_change_password = false, totp_enabled = true")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        let cookie = format!("__Host-tl_session={}", issued.id);
+        let sent = || async {
+            server
+                .received_requests()
+                .await
+                .unwrap()
+                .iter()
+                .filter_map(|request| {
+                    request
+                        .url
+                        .query_pairs()
+                        .find(|(name, _)| name == "options")
+                        .map(|(_, value)| value.into_owned())
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let (status, _, _) = fetch(&state, &format!("/v/{car}/car.png"), &cookie).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(sent().await, ["$MTY46,$PPSW,$WY21P"]);
+
+        let (status, headers, body) =
+            fetch(&state, &format!("/v/{car}/car.png?wheel=WY20P"), &cookie).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, PNG);
+        assert!(
+            headers
+                .get(header::CACHE_CONTROL)
+                .is_some_and(|value| value.to_str().unwrap().starts_with("private"))
+        );
+        assert_eq!(sent().await, ["$MTY46,$PPSW,$WY21P", "$MTY46,$PPSW,$WY20P"]);
+
+        for bad in ["W38B", "WY0S", "wy20p", "", "WY20P,WY19B", "..%2Fsecret"] {
+            let (status, _, _) =
+                fetch(&state, &format!("/v/{car}/car.png?wheel={bad}"), &cookie).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad:?}");
+        }
+        assert_eq!(
+            sent().await.len(),
+            2,
+            "a refused wheel is never sent to Tesla"
+        );
+
+        let read = "tl_render-wheel";
+        sqlx::query("INSERT INTO api_tokens (name, token_hash, scopes) VALUES ('read', $1, $2)")
+            .bind(crate::crypto::sha256_hex(read))
+            .bind(&["read".to_owned()])
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        let (status, _, _) = api(
+            &state,
+            &format!("/api/v1/vehicles/{car}/car.png?wheel=WY18B"),
+            Some(read),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(sent().await.last().unwrap(), "$MTY46,$PPSW,$WY18B");
+        let (status, _, body) = api(
+            &state,
+            &format!("/api/v1/vehicles/{car}/car.png?wheel=W38B"),
+            Some(read),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body, br#"{"error":"unknown wheel for this vehicle"}"#);
+    }
+
+    #[tokio::test]
     async fn api_serves_the_cached_render_with_token_auth_etag_and_json_404() {
         let Some(db) = crate::test_util::TestDb::migrated("car-render-api").await else {
             return;
@@ -873,6 +1020,31 @@ mod tests {
         assert_eq!(spec.options(), "$MT347,$PPSB,$W38B");
         let spec = Spec::from_vehicle(Body::ModelS, Some("Titanium"), None).expect("known car");
         assert_eq!(spec.options(), "$PPTI,$WT19");
+    }
+
+    #[test]
+    fn a_chosen_wheel_replaces_the_automatic_one() {
+        let auto = Spec::from_vehicle(Body::ModelY, Some("PearlWhite"), Some("Apollo19")).unwrap();
+        assert_eq!(auto.key(), "my-MTY46-PPSW-WY19B");
+        let chosen = auto.clone().with_choice(Some("WY20P"));
+        assert_eq!(chosen.key(), "my-MTY46-PPSW-WY20P");
+        assert_eq!(chosen.options(), "$MTY46,$PPSW,$WY20P");
+        assert_ne!(chosen.version(), auto.version());
+    }
+
+    #[test]
+    fn no_choice_or_a_foreign_code_keeps_the_automatic_wheel() {
+        let auto = Spec::from_vehicle(Body::ModelY, Some("PearlWhite"), Some("Apollo19")).unwrap();
+        for code in [
+            None,
+            Some(""),
+            Some("W38B"),
+            Some("wy20p"),
+            Some("WY0S"),
+            Some("$WY20P"),
+        ] {
+            assert_eq!(auto.clone().with_choice(code), auto, "{code:?}");
+        }
     }
 
     #[test]

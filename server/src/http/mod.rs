@@ -23,6 +23,7 @@ mod trips;
 mod ui;
 mod viz;
 mod web;
+mod wheels;
 mod widget;
 mod writes;
 
@@ -77,6 +78,7 @@ pub(crate) fn router(state: AppState) -> Router {
             get(stats::api_quality),
         )
         .merge(writes::routes())
+        .merge(wheels::routes())
         .merge(admin::routes())
         .route_layer(from_fn_with_state(state.clone(), require_bearer));
     Router::new()

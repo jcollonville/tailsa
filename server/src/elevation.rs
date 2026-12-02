@@ -61,6 +61,8 @@ pub(crate) struct ElevationFill {
     /// Drives written (`--apply` only).
     pub updated_drives: i64,
     pub batches: i64,
+    /// When set, only closed drives whose gain and loss are both still empty.
+    pub only_missing_gain: bool,
 }
 
 const MISSING_POSITION: &str = "p.drive_id IS NOT NULL
@@ -71,25 +73,62 @@ const MISSING_POSITION: &str = "p.drive_id IS NOT NULL
 const MISSING_DRIVE: &str = "d.end_at IS NOT NULL AND d.deleted_at IS NULL
      AND d.elevation_gain_m IS NULL AND d.elevation_loss_m IS NULL";
 
+/// Closed, not-deleted drives whose gain and loss are both empty and that
+/// still have at least one point to fill. Used by `--only-missing-gain`.
+fn drives_missing_gain_with_positions() -> String {
+    format!(
+        "{MISSING_DRIVE} AND EXISTS (
+            SELECT 1 FROM positions p
+            WHERE p.drive_id = d.id AND {MISSING_POSITION})"
+    )
+}
+
+/// `MISSING_POSITION`, optionally restricted to those drives.
+fn position_scope(only_missing_gain: bool) -> String {
+    if only_missing_gain {
+        format!(
+            "{MISSING_POSITION} AND p.drive_id IN (SELECT d.id FROM drives d WHERE {})",
+            drives_missing_gain_with_positions()
+        )
+    } else {
+        MISSING_POSITION.to_owned()
+    }
+}
+
+/// Drive-batch predicate for filling positions.
+fn position_drive_batch_scope(only_missing_gain: bool) -> String {
+    if only_missing_gain {
+        drives_missing_gain_with_positions()
+    } else {
+        format!(
+            "EXISTS (
+                SELECT 1 FROM positions p
+                WHERE p.drive_id = d.id AND {MISSING_POSITION})"
+        )
+    }
+}
+
 pub(crate) async fn fill_elevations(
     pool: &sqlx::PgPool,
     dem: &Dem,
     apply: bool,
     batch: i64,
+    only_missing_gain: bool,
 ) -> Result<ElevationFill, AppError> {
     let batch = batch.clamp(1, 5_000);
+    let position_where = position_scope(only_missing_gain);
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION READ ONLY")
         .execute(&mut *tx)
         .await?;
     let (missing_positions,): (i64,) = sqlx::query_as(&format!(
-        "SELECT count(*) FROM positions p WHERE {MISSING_POSITION}"
+        "SELECT count(*) FROM positions p WHERE {position_where}"
     ))
     .fetch_one(&mut *tx)
     .await?;
     let cells: Vec<(i32, i32)> = sqlx::query_as(&format!(
         "SELECT DISTINCT floor(p.latitude)::integer, floor(p.longitude)::integer
-         FROM positions p WHERE {MISSING_POSITION}"
+         FROM positions p WHERE {position_where}"
     ))
     .fetch_all(&mut *tx)
     .await?;
@@ -109,7 +148,7 @@ pub(crate) async fn fill_elevations(
         let lats: Vec<i32> = present.iter().map(|c| c.0).collect();
         let lons: Vec<i32> = present.iter().map(|c| c.1).collect();
         sqlx::query_scalar(&format!(
-            "SELECT count(*) FROM positions p WHERE {MISSING_POSITION}
+            "SELECT count(*) FROM positions p WHERE {position_where}
                AND (floor(p.latitude)::integer, floor(p.longitude)::integer)
                    IN (SELECT * FROM unnest($1::int[], $2::int[]) AS t(lat, lon))"
         ))
@@ -139,6 +178,7 @@ pub(crate) async fn fill_elevations(
         missing_drives,
         fillable_drives,
         fillable_drives_after_positions,
+        only_missing_gain,
         ..ElevationFill::default()
     };
     if !apply {
@@ -147,12 +187,11 @@ pub(crate) async fn fill_elevations(
 
     let mut after_drive = 0_i64;
     loop {
+        let drive_scope = position_drive_batch_scope(only_missing_gain);
         let drive_ids: Vec<i64> = sqlx::query_scalar(&format!(
             "SELECT d.id FROM drives d
              WHERE d.id > $1
-               AND EXISTS (
-                   SELECT 1 FROM positions p
-                   WHERE p.drive_id = d.id AND {MISSING_POSITION})
+               AND {drive_scope}
              ORDER BY d.id
              LIMIT $2"
         ))
@@ -287,7 +326,8 @@ pub(crate) async fn fill_elevations(
 pub(crate) fn format_elevation_fill(report: &ElevationFill) -> String {
     let mode = if report.applied { "apply" } else { "dry-run" };
     format!(
-        "mode={mode}\nmissing_positions={}\nfillable_positions={}\nupdated_positions={}\nmissing_drives={}\nfillable_drives={}\nfillable_drives_after_positions={}\naprès remplissage des positions : jusqu'à {} trajets\nupdated_drives={}\nbatches={}\n",
+        "mode={mode}\nonly_missing_gain={}\nmissing_positions={}\nfillable_positions={}\nupdated_positions={}\nmissing_drives={}\nfillable_drives={}\nfillable_drives_after_positions={}\naprès remplissage des positions : jusqu'à {} trajets\nupdated_drives={}\nbatches={}\n",
+        report.only_missing_gain,
         report.missing_positions,
         report.fillable_positions,
         report.updated_positions,
@@ -418,7 +458,9 @@ mod tests {
         .await
         .unwrap();
 
-        let dry = fill_elevations(&db.pool, &dem, false, 10).await.unwrap();
+        let dry = fill_elevations(&db.pool, &dem, false, 10, false)
+            .await
+            .unwrap();
         assert_eq!(dry.updated_positions, 0);
         assert_eq!(dry.updated_drives, 0);
         assert_eq!(dry.missing_positions, 2);
@@ -432,7 +474,9 @@ mod tests {
             "{printed}"
         );
 
-        let applied = fill_elevations(&db.pool, &dem, true, 10).await.unwrap();
+        let applied = fill_elevations(&db.pool, &dem, true, 10, false)
+            .await
+            .unwrap();
         assert_eq!(applied.updated_positions, 2);
         assert_eq!(applied.updated_drives, 1);
 
@@ -463,9 +507,134 @@ mod tests {
         );
         assert_eq!(new_loss, Some(0.0));
 
-        let again = fill_elevations(&db.pool, &dem, true, 10).await.unwrap();
+        let again = fill_elevations(&db.pool, &dem, true, 10, false)
+            .await
+            .unwrap();
         assert_eq!(again.updated_positions, 0);
         assert_eq!(again.updated_drives, 0);
+    }
+
+    #[tokio::test]
+    async fn only_missing_gain_fills_empty_drives_and_leaves_others_intact() {
+        let Some(db) = crate::test_util::TestDb::migrated("fillelev-only").await else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("fillelev-only-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let id = crate::dem::TileId::from_coord(10.25, 20.25).unwrap();
+        crate::dem::write_atomic(&dir, id, &plane_tile(1201)).unwrap();
+        let dem = Dem::new(dir);
+
+        let (vehicle,): (i64,) =
+            sqlx::query_as("INSERT INTO vehicles (vin) VALUES ('TEST00000000VIN09') RETURNING id")
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+        let insert_drive = |gain: Option<f64>, source: &str| {
+            let pool = db.pool.clone();
+            let source = source.to_owned();
+            async move {
+                let (id,): (i64,) = sqlx::query_as(
+                    "INSERT INTO drives (vehicle_id, start_at, end_at, elevation_gain_m, elevation_loss_m, source)
+                     VALUES ($1, '2026-11-01T10:00:00Z', '2026-11-01T10:30:00Z', $2, $3, $4)
+                     RETURNING id",
+                )
+                .bind(vehicle)
+                .bind(gain)
+                .bind(gain.map(|_| 0.0))
+                .bind(source)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                id
+            }
+        };
+        let needs = insert_drive(None, "telemetry").await;
+        let kept = insert_drive(Some(12.0), "teslamate").await;
+        sqlx::query(
+            "INSERT INTO positions (vehicle_id, recorded_at, drive_id, latitude, longitude, elevation_m, source)
+             VALUES
+               ($1, '2026-11-01T10:00:00Z', $2, 10.0, 20.0, NULL, 'telemetry'),
+               ($1, '2026-11-01T10:10:00Z', $2, 10.5, 20.5, NULL, 'telemetry'),
+               ($1, '2026-11-01T10:00:00Z', $3, 10.0, 20.0, 50, 'teslamate'),
+               ($1, '2026-11-01T10:10:00Z', $3, 10.5, 20.5, NULL, 'teslamate')",
+        )
+        .bind(vehicle)
+        .bind(needs)
+        .bind(kept)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+        let dry_all = fill_elevations(&db.pool, &dem, false, 10, false)
+            .await
+            .unwrap();
+        assert_eq!(dry_all.missing_positions, 3);
+        assert_eq!(dry_all.fillable_positions, 3);
+        assert_eq!(dry_all.missing_drives, 1);
+
+        let dry = fill_elevations(&db.pool, &dem, false, 10, true)
+            .await
+            .unwrap();
+        assert_eq!(dry.updated_positions, 0);
+        assert_eq!(dry.updated_drives, 0);
+        assert_eq!(
+            dry.missing_positions, 2,
+            "only points on drives missing gain/loss"
+        );
+        assert_eq!(dry.fillable_positions, 2);
+        assert_eq!(dry.missing_drives, 1);
+        assert_eq!(dry.fillable_drives, 0);
+        assert_eq!(dry.fillable_drives_after_positions, 1);
+        assert!(dry.only_missing_gain);
+
+        let applied = fill_elevations(&db.pool, &dem, true, 10, true)
+            .await
+            .unwrap();
+        assert_eq!(applied.updated_positions, 2);
+        assert_eq!(applied.updated_drives, 1);
+
+        let (kept_nulls, kept_existing): (i64, Option<f64>) = sqlx::query_as(
+            "SELECT
+                (SELECT count(*) FROM positions WHERE drive_id = $1 AND elevation_m IS NULL),
+                (SELECT elevation_m FROM positions WHERE drive_id = $1 AND elevation_m IS NOT NULL LIMIT 1)",
+        )
+        .bind(kept)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            kept_nulls, 1,
+            "a point on a drive that already has gain stays empty"
+        );
+        assert_eq!(kept_existing, Some(50.0));
+        let (kept_gain,): (Option<f64>,) =
+            sqlx::query_as("SELECT elevation_gain_m FROM drives WHERE id = $1")
+                .bind(kept)
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+        assert_eq!(kept_gain, Some(12.0), "existing gain is never replaced");
+
+        let (need_nulls,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM positions WHERE drive_id = $1 AND elevation_m IS NULL",
+        )
+        .bind(needs)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(need_nulls, 0);
+        let (new_gain, new_loss): (Option<f64>, Option<f64>) =
+            sqlx::query_as("SELECT elevation_gain_m, elevation_loss_m FROM drives WHERE id = $1")
+                .bind(needs)
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+        assert!(
+            new_gain.is_some() && new_gain.unwrap() > 0.0,
+            "{new_gain:?}"
+        );
+        assert_eq!(new_loss, Some(0.0));
     }
 
     fn plane_tile(size: usize) -> Vec<u8> {

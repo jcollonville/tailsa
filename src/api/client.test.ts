@@ -94,6 +94,27 @@ describe("writes", () => {
     expect(await api.addCharge(1, { start: "2026-11-20T20:00:00Z", end: "2026-11-20T21:00:00Z", cost: 4.2, note: null })).toEqual({ id: 99 });
   });
 
+  it("saves a wheel as JSON with the CSRF token, null meaning Automatique", async () => {
+    const stored = { selected: "WY20P", auto_label: "Automatique", auto_wheel: "WY19B", options: [], can_edit: true };
+    const { impl, calls } = fakeFetch({ "/api/v1/me": [200, me], "/api/v1/vehicles/1/wheels": [200, stored] });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    await api.me();
+    expect(await api.saveWheel(1, "WY20P")).toEqual(stored);
+    await api.saveWheel(1, null);
+    const puts = calls.filter((call) => call.request.method === "PUT");
+    expect(puts[0]?.request.headers.get("x-csrf-token")).toBe("tok");
+    expect(await puts[0]?.request.json()).toEqual({ wheel: "WY20P" });
+    expect(await puts[1]?.request.json()).toEqual({ wheel: null });
+  });
+
+  it("tells in French that a wheel is not offered for the car", async () => {
+    const { impl } = fakeFetch({ "/api/v1/vehicles/1/wheels": [400, { error: "unknown wheel for this vehicle" }] });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    const error = await api.saveWheel(1, "W38B").catch((e: unknown) => e);
+    expect((error as ApiError).status).toBe(422);
+    expect((error as ApiError).message).toBe("Ces jantes ne sont pas proposées pour cette voiture.");
+  });
+
   it("keeps the 403 status so screens can say what is missing", async () => {
     const { impl } = fakeFetch({ "/api/v1/vehicles/1/delete": [403, { error: "sudo required" }] });
     const api = createApi({ fetch: impl, baseUrl: base });

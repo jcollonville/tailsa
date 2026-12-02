@@ -17,7 +17,7 @@ Les écrans non portés restent accessibles depuis le menu utilisateur de Tailsa
 | 9 | Détail d'une charge | `/v/{id}/charges/{id}` | `/app/v/{id}/charges/{id}` | fait : coût, DC, type de borne, note, suppression ; **reste** : changer le lieu (lien console) |
 | 10 | Statistiques | `/v/{id}/stats` | `/app/v/{id}/stats` | fait : graphiques, tableau, qualité des données, CSV, recalcul |
 | 11 | Connexion Tesla | `/v/{id}/connection`, `/connection` | `/app/v/{id}/connection`, `/app/connection` | fait : étapes, enregistrement partenaire, clé virtuelle (lien + QR), télémétrie, actualisation, déconnexion, suppression d'une voiture (admin + sudo, nom à retaper) ; la connexion OAuth Tesla elle-même reste `/auth/login` (console) |
-| 12 | Réglages | `/settings` | `/app/settings` | fait : valeurs et sources pour tous, modification par un admin (même liste blanche, même audit) |
+| 12 | Réglages | `/settings` | `/app/settings` | fait : valeurs et sources pour tous, modification par un admin (même liste blanche, même audit) ; section « Véhicule » : jantes affichées sur le rendu officiel, par voiture (admin) |
 | 13 | Système | `/system` | `/app/system` | fait : base, migrations, quotas Fleet, reprise, comptes Tesla (ajout/déconnexion avec sudo), curseurs d'import, lien sauvegarde (sudo) |
 | 14 | Sécurité | `/security` | lien console | reste dans la console |
 | 15 | Debug | `/debug` | lien console (admin) | **non porté** : outil de diagnostic brut, peu utile en dehors de la console |

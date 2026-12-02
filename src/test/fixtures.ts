@@ -16,6 +16,7 @@ import type {
   Summary,
   SystemInfo,
   Vehicle,
+  Wheels,
 } from "../api/client.js";
 
 export const info: Info = { api_version: 1, server_version: "0.1.0", server_revision: "test", web: null };
@@ -159,6 +160,18 @@ export const quality: Quality = {
   points: [{ source: "poll", count: 1200 }],
 };
 
+export const wheels: Wheels = {
+  selected: null,
+  auto_label: "Automatique (d'après la voiture : Gemini 19 pouces)",
+  auto_wheel: "WY19B",
+  options: [
+    { code: "WY18B", label: "Aero 18 pouces" },
+    { code: "WY19B", label: "Gemini 19 pouces, enjoliveurs gris" },
+    { code: "WY20P", label: "Induction 20 pouces, noires" },
+  ],
+  can_edit: true,
+};
+
 export const settings: Settings = {
   rows: [
     { key: "POLL_PARKED_SECS", label: "Poll à l'arrêt (s)", value: "900", source: "défaut" },
@@ -276,6 +289,8 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     editCharge: () => Promise.resolve(),
     trashCharge: () => Promise.resolve(),
     recomputeVehicle: () => Promise.resolve({ drives: 3 }),
+    wheels: () => Promise.resolve(wheels),
+    saveWheel: (_vehicle, wheel) => Promise.resolve({ ...wheels, selected: wheel }),
     settings: () => Promise.resolve(settings),
     saveSetting: () => Promise.resolve(),
     system: () => Promise.resolve(system),

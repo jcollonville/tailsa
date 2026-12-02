@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.js";
 import { listRoute } from "../app/routes.js";
-import { a11yProblems, chargeDetail, connection, driveDetail, fakeApi, me, settings, settle, system } from "../test/fixtures.js";
+import { a11yProblems, chargeDetail, connection, driveDetail, fakeApi, me, settings, settle, system, vehicles, wheels } from "../test/fixtures.js";
 import "./screen-charge-new.js";
 import "./screen-charge.js";
 import "./screen-connection.js";
 import "./screen-drive.js";
 import "./screen-list.js";
 import "./screen-overview.js";
-import "./screen-settings.js";
+import { ScreenSettings } from "./screen-settings.js";
 import "./screen-stats.js";
 import "./screen-suspects.js";
 import "./screen-system.js";
@@ -378,6 +378,87 @@ describe("admin screens", () => {
     expect(saved).toEqual([["POLL_PARKED_SECS", "120", null]]);
     expect(root.querySelector("[role=status]")?.textContent).toContain("enregistré");
     expect(a11yProblems(root)).toEqual([]);
+  });
+
+  describe("wheels shown on the car render", () => {
+    const cars = vehicles.map((car) => ({ ...car, car_render: car.id === 1 }));
+    const radios = (root: ShadowRoot) => [...root.querySelectorAll<HTMLInputElement>("fieldset input[type=radio]")];
+    const preview = (root: ShadowRoot) => root.querySelector("ts-car-image.wheel-preview")?.getAttribute("src") ?? "";
+    const previewAlt = (root: ShadowRoot) =>
+      root.querySelector("ts-car-image.wheel-preview")?.shadowRoot?.querySelector("img")?.getAttribute("alt") ?? "";
+    const choose = (root: ShadowRoot, value: string) => {
+      const radio = radios(root).find((input) => input.value === value);
+      if (radio === undefined) throw new Error(`no radio ${value}`);
+      radio.click();
+    };
+
+    it("offers Automatique first, then the wheels of that body, for cars that have a render", async () => {
+      const asked: number[] = [];
+      const api = fakeApi({ wheels: (id) => (asked.push(id), Promise.resolve(wheels)) });
+      const { root } = await mount("screen-settings", { api, vehicles: cars });
+      expect(asked).toEqual([1]);
+      expect(root.querySelectorAll("fieldset")).toHaveLength(1);
+      expect(root.querySelector("fieldset legend")?.textContent).toBe("Jantes affichées");
+      expect(radios(root).map((input) => input.value)).toEqual(["", "WY18B", "WY19B", "WY20P"]);
+      expect(radios(root)[0]?.checked).toBe(true);
+      const labels = [...root.querySelectorAll("fieldset label")].map((label) => label.textContent.trim());
+      expect(labels[0]).toBe("Automatique (d'après la voiture : Gemini 19 pouces)");
+      expect(labels[3]).toBe("Induction 20 pouces, noires");
+      for (const img of root.querySelectorAll("fieldset img")) expect(img.getAttribute("alt")).toBe("");
+      expect(root.querySelector("fieldset label")?.contains(root.querySelector("fieldset img"))).toBe(true);
+      expect(preview(root)).toBe("/api/v1/vehicles/1/car.png?wheel=WY19B");
+      expect(previewAlt(root)).toBe("Aperçu : Voiture A, Automatique (d'après la voiture : Gemini 19 pouces)");
+      const css = ScreenSettings.styles.map((sheet) => sheet.cssText).join("\n");
+      expect(css).toContain(".wheel-option:has(input:checked)");
+      expect(css).toContain("border: 2px solid");
+      expect(a11yProblems(root)).toEqual([]);
+    });
+
+    it("updates the preview at once and saves only on Enregistrer, announcing it", async () => {
+      const saved: unknown[] = [];
+      const api = fakeApi({ saveWheel: (...args) => (saved.push(args), Promise.resolve({ ...wheels, selected: args[1] })) });
+      const { el, root } = await mount("screen-settings", { api, vehicles: cars });
+      choose(root, "WY20P");
+      await settleEl(el);
+      expect(preview(root)).toBe("/api/v1/vehicles/1/car.png?wheel=WY20P");
+      expect(previewAlt(root)).toBe("Aperçu : Voiture A, Induction 20 pouces, noires");
+      expect(saved).toEqual([]);
+      submit(root, "form.wheels");
+      await settleEl(el);
+      expect(saved).toEqual([[1, "WY20P"]]);
+      expect(root.querySelector("[role=status]")?.textContent).toContain("Jantes enregistrées");
+      choose(root, "");
+      await settleEl(el);
+      expect(preview(root)).toBe("/api/v1/vehicles/1/car.png?wheel=WY19B");
+      expect(previewAlt(root)).toBe("Aperçu : Voiture A, Automatique (d'après la voiture : Gemini 19 pouces)");
+      submit(root, "form.wheels");
+      await settleEl(el);
+      expect(saved).toEqual([[1, "WY20P"], [1, null]]);
+    });
+
+    it("starts on the saved wheel and tells a refused save", async () => {
+      const api = fakeApi({
+        wheels: () => Promise.resolve({ ...wheels, selected: "WY18B" }),
+        saveWheel: () => Promise.reject(new ApiError(422, "Ces jantes ne sont pas proposées pour cette voiture.")),
+      });
+      const { el, root } = await mount("screen-settings", { api, vehicles: cars });
+      expect(radios(root).find((input) => input.checked)?.value).toBe("WY18B");
+      expect(preview(root)).toBe("/api/v1/vehicles/1/car.png?wheel=WY18B");
+      expect(previewAlt(root)).toBe("Aperçu : Voiture A, Aero 18 pouces");
+      submit(root, "form.wheels");
+      await settleEl(el);
+      expect(root.querySelector("[role=alert]")?.textContent).toContain("ne sont pas proposées");
+    });
+
+    it("is read-only for a user who cannot edit, and absent when no car has a render", async () => {
+      const api = fakeApi({ wheels: () => Promise.resolve({ ...wheels, can_edit: false }) });
+      const { root } = await mount("screen-settings", { api, vehicles: cars });
+      expect(root.querySelector("fieldset")?.hasAttribute("disabled")).toBe(true);
+      expect([...root.querySelectorAll("form.wheels button")]).toHaveLength(0);
+      document.body.replaceChildren();
+      const none = await mount("screen-settings", { api: fakeApi(), vehicles });
+      expect(none.root.querySelector("fieldset")).toBeNull();
+    });
   });
 
   it("shows the system page and hides sudo actions without sudo", async () => {

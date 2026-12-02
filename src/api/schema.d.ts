@@ -683,6 +683,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/{id}/wheels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["wheels"];
+        put: operations["save_wheel"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1734,6 +1750,29 @@ export interface components {
             api: number;
             revision: string;
             version: string;
+        };
+        /** @description `wheel` is required: a code to pick it, `null` for Automatique. */
+        WheelChoiceJson: {
+            wheel?: string | null;
+        };
+        WheelOptionJson: {
+            /** @description Code to send to `PUT /api/v1/vehicles/{id}/wheels` and as `?wheel=` of `car.png`. */
+            code: string;
+            /** @description French label of what the render draws. */
+            label: string;
+        };
+        /** @description The wheel preference of one vehicle. */
+        WheelsJson: {
+            /** @description Text of the Automatique option, naming the wheel the car declares. */
+            auto_label: string;
+            /** @description The code Automatique resolves to, `null` when the car has no render. */
+            auto_wheel?: string | null;
+            /** @description Whether this session may change the preference (an admin session). */
+            can_edit: boolean;
+            /** @description Wheels the render can draw for this body; empty when there is no render. */
+            options: components["schemas"]["WheelOptionJson"][];
+            /** @description The wheel picked in Réglages, `null` for Automatique. */
+            selected?: string | null;
         };
     };
     responses: never;
@@ -3280,6 +3319,94 @@ export interface operations {
                 };
             };
             /** @description Unknown or inaccessible vehicle */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    wheels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Record id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WheelsJson"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    save_wheel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Record id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WheelChoiceJson"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WheelsJson"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             404: {
                 headers: {
                     [name: string]: unknown;

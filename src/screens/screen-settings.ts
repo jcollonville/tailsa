@@ -1,5 +1,6 @@
-import { html, nothing, type PropertyValues } from "lit";
-import type { EditableSetting, Settings, Vehicle } from "../api/client.js";
+import { css, html, nothing, type PropertyValues } from "lit";
+import type { EditableSetting, Settings, Vehicle, Wheels } from "../api/client.js";
+import "../components/ts-car-image.js";
 import { field, focusFirstError, formStyles, text, type FieldErrors } from "../components/forms.js";
 import { Screen, type Load, type RefreshOptions } from "./common.js";
 
@@ -35,7 +36,65 @@ export function checkSetting(spec: EditableSetting, value: string): string | nul
 
 /** Réglages: the effective values (read for all), and the admin form to change one without a restart. */
 export class ScreenSettings extends Screen {
-  static override styles = [...Screen.styles, formStyles];
+  static override styles = [
+    ...Screen.styles,
+    formStyles,
+    css`
+      .wheel-layout {
+        display: grid;
+        gap: 16px;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+        align-items: start;
+      }
+      fieldset.wheel-picker {
+        display: grid;
+        gap: 8px;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        min-width: 0;
+      }
+      .wheel-picker legend {
+        padding: 0;
+        margin-bottom: 8px;
+        font-weight: 600;
+      }
+      .wheel-option {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 44px;
+        padding: 8px 12px;
+        border: 1px solid var(--ts-control-border);
+        border-radius: 12px;
+        cursor: pointer;
+      }
+      .wheel-option:has(input:checked) {
+        border: 2px solid var(--ts-accent);
+      }
+      .wheel-option:has(input:focus-visible) {
+        outline: 3px solid var(--ts-focus);
+        outline-offset: 2px;
+      }
+      .wheel-option input {
+        flex: none;
+        width: 1.125rem;
+        height: 1.125rem;
+        accent-color: var(--ts-accent);
+      }
+      .wheel-option img {
+        flex: none;
+        width: 96px;
+        height: auto;
+        aspect-ratio: 16 / 9;
+        object-fit: contain;
+      }
+      fieldset:disabled .wheel-option {
+        cursor: default;
+        opacity: 0.75;
+      }
+    `,
+  ];
   static override properties = {
     ...Screen.properties,
     vehicles: { attribute: false },
@@ -43,6 +102,9 @@ export class ScreenSettings extends Screen {
     key: { state: true },
     errors: { state: true },
     formError: { state: true },
+    wheels: { state: true },
+    picked: { state: true },
+    wheelErrors: { state: true },
   };
 
   declare vehicles: Vehicle[];
@@ -50,6 +112,11 @@ export class ScreenSettings extends Screen {
   declare key: string;
   declare errors: FieldErrors;
   declare formError: string;
+  /** Wheel preference of each car that has an official render, by vehicle id. */
+  declare wheels: Record<number, Wheels>;
+  /** Option ticked in each car's group ("" is Automatique), not saved until Enregistrer. */
+  declare picked: Record<number, string>;
+  declare wheelErrors: Record<number, string>;
   private editing = false;
 
   constructor() {
@@ -59,10 +126,29 @@ export class ScreenSettings extends Screen {
     this.key = "";
     this.errors = {};
     this.formError = "";
+    this.wheels = {};
+    this.picked = {};
+    this.wheelErrors = {};
   }
 
   override willUpdate(changed: PropertyValues<this>) {
     if (changed.has("api")) void this.refresh();
+    else if (changed.has("vehicles")) void this.loadWheels();
+  }
+
+  /** Cars without an official render have nothing to choose, so they get no group. */
+  private async loadWheels() {
+    const found: Record<number, Wheels> = {};
+    await Promise.all(
+      this.vehicles
+        .filter((car) => car.car_render)
+        .map(async (car) => {
+          const load = await this.fetch((api) => api.wheels(car.id));
+          if (load.state === "ready") found[car.id] = load.data;
+        }),
+    );
+    this.wheels = found;
+    this.picked = Object.fromEntries(Object.entries(found).map(([id, wheel]) => [id, this.picked[Number(id)] ?? wheel.selected ?? ""]));
   }
 
   async refresh(options: RefreshOptions = {}) {
@@ -71,6 +157,7 @@ export class ScreenSettings extends Screen {
     if (!quiet) this.load = { state: "loading" };
     const load = await this.fetch((api) => api.settings());
     this.load = this.settle(this.load, load, quiet);
+    await this.loadWheels();
     if (load.state === "ready" && this.key === "") this.key = load.data.editable[0]?.key ?? "";
     if (!quiet) this.announceTitle("Réglages");
   }
@@ -80,6 +167,7 @@ export class ScreenSettings extends Screen {
       <h1>Réglages</h1>
       ${this.statusRegion()}
       ${settings.editable.length > 0 ? this.editor(settings) : html`<p class="muted">Seul un administrateur peut modifier les réglages.</p>`}
+      ${this.wheelSection()}
       <section class="card" aria-labelledby="effective">
         <h2 id="effective">Valeurs en vigueur</h2>
         <div class="table-wrap" tabindex="0" role="region" aria-labelledby="effective">
@@ -153,6 +241,63 @@ export class ScreenSettings extends Screen {
         <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>Enregistrer</button></div>
       </form>
     </section>`;
+  }
+
+  private wheelSection() {
+    const cars = this.vehicles.filter((car) => this.wheels[car.id] !== undefined);
+    if (cars.length === 0) return nothing;
+    return html`<section class="card" aria-labelledby="vehicle-heading">
+      <h2 id="vehicle-heading">Véhicule</h2>
+      ${cars.map((car) => this.wheelForm(car, this.wheels[car.id] as Wheels))}
+    </section>`;
+  }
+
+  private wheelForm(car: Vehicle, wheels: Wheels) {
+    const name = car.name ?? `Voiture ${String(car.id)}`;
+    const picked = this.picked[car.id] ?? "";
+    const pickedLabel =
+      picked === "" ? wheels.auto_label : (wheels.options.find((wheel) => wheel.code === picked)?.label ?? wheels.auto_label);
+    const url = (code: string | null | undefined) => (code ? `/api/v1/vehicles/${String(car.id)}/car.png?wheel=${code}` : "");
+    const option = (value: string, label: string, preview: string | null | undefined) => html`<label class="wheel-option">
+      <input type="radio" name="wheel-${String(car.id)}" value=${value} .checked=${picked === value} @change=${() => {
+        this.onPick(car.id, value);
+      }} />
+      <img src=${url(preview)} alt="" width="96" height="54" loading="lazy" />
+      <span>${label}</span>
+    </label>`;
+    const error = this.wheelErrors[car.id];
+    return html`<form class="wheels stack" @submit=${(event: SubmitEvent) => void this.onSaveWheel(event, car.id)}>
+      <h3>${name}</h3>
+      ${error ? html`<p class="form-alert" role="alert">${error}</p>` : nothing}
+      <div class="wheel-layout">
+        <fieldset class="wheel-picker" ?disabled=${!wheels.can_edit}>
+          <legend>Jantes affichées</legend>
+          ${option("", wheels.auto_label, wheels.auto_wheel)}
+          ${wheels.options.map((wheel) => option(wheel.code, wheel.label, wheel.code))}
+        </fieldset>
+        <ts-car-image class="wheel-preview" src=${url(picked === "" ? wheels.auto_wheel : picked)} alt=${`Aperçu : ${name}, ${pickedLabel}`}></ts-car-image>
+      </div>
+      ${wheels.can_edit
+        ? html`<div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>Enregistrer</button></div>`
+        : html`<p class="muted">Seul un administrateur peut changer les jantes.</p>`}
+    </form>`;
+  }
+
+  private onPick(vehicle: number, value: string) {
+    this.picked = { ...this.picked, [vehicle]: value };
+    this.wheelErrors = { ...this.wheelErrors, [vehicle]: "" };
+    this.notice = "";
+  }
+
+  private async onSaveWheel(event: SubmitEvent, vehicle: number) {
+    event.preventDefault();
+    const choice = this.picked[vehicle] ?? "";
+    let saved: Wheels | undefined;
+    const failure = await this.perform(async (api) => {
+      saved = await api.saveWheel(vehicle, choice === "" ? null : choice);
+    }, "Jantes enregistrées");
+    this.wheelErrors = { ...this.wheelErrors, [vehicle]: failure ?? "" };
+    if (failure === null && saved !== undefined) this.wheels = { ...this.wheels, [vehicle]: saved };
   }
 
   private readonly onTyping = () => {

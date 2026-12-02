@@ -23,6 +23,7 @@ export type ListCursor = Schemas["ListCursorJson"];
 export type Fact = Schemas["FactJson"];
 export type SplitCandidate = Schemas["SplitCandidateJson"];
 export type Quality = Schemas["QualityJson"];
+export type Wheels = Schemas["WheelsJson"];
 export type Settings = Schemas["SettingsJson"];
 export type EditableSetting = Schemas["EditableSettingJson"];
 export type SystemInfo = Schemas["SystemJson"];
@@ -276,6 +277,15 @@ export function createApi(options: ApiOptions = {}) {
     recomputeVehicle: (vehicle: number) =>
       unwrap(client.POST("/api/v1/vehicles/{id}/recompute", id(vehicle))).catch(refused),
 
+    wheels: (vehicle: number) => unwrap(client.GET("/api/v1/vehicles/{id}/wheels", id(vehicle))),
+    /** `null` goes back to Automatique. Answers with the preference as stored. */
+    saveWheel: (vehicle: number, wheel: string | null) =>
+      unwrap(client.PUT("/api/v1/vehicles/{id}/wheels", { ...id(vehicle), body: { wheel } })).catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 400) {
+          throw new ApiError(422, "Ces jantes ne sont pas proposées pour cette voiture.");
+        }
+        throw error;
+      }),
     settings: () => unwrap(client.GET("/api/v1/settings")),
     saveSetting: (key: string, value: string, vehicle: number | null) =>
       done(

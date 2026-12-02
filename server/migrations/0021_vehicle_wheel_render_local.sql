@@ -10,15 +10,22 @@
 -- (vehicles holds a handful of rows). sqlx runs this file in one transaction, so
 -- the table never stays without the constraint.
 --
--- Rollback (only after no row holds the new value, e.g.
---   UPDATE vehicles SET wheel_render = NULL WHERE wheel_render = 'local-gemini19-black';
--- which is a data change that needs its own approval):
+-- Rollback (Jean's approval is required for the data change, and for the
+-- rollback itself). Run the following in one transaction, then start the
+-- previous image:
+--   BEGIN;
+--   UPDATE vehicles SET wheel_render = NULL
+--     WHERE wheel_render = 'local-gemini19-black';
 --   ALTER TABLE vehicles DROP CONSTRAINT vehicles_wheel_render_known;
 --   ALTER TABLE vehicles ADD CONSTRAINT vehicles_wheel_render_known CHECK (wheel_render IN (
 --       'W38B', 'W40B', 'W39B', 'W39P', 'W32P', 'W32D', 'W33D',
 --       'WY18B', 'WY19B', 'WY19P', 'WY20P', 'WY21P',
 --       'WT19', 'WTAS', 'WTTB', 'WT21', 'WTSG', 'WTAP',
 --       'WT20', 'WTSC', 'WT22', 'WTUT'));
+--   DELETE FROM _sqlx_migrations WHERE version = 21;
+--   COMMIT;
+-- Then start the previous image. Without the DELETE, that image will refuse
+-- to start, because it will see a later migration recorded than it knows.
 
 ALTER TABLE vehicles DROP CONSTRAINT vehicles_wheel_render_known;
 

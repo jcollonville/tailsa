@@ -1005,6 +1005,11 @@ async fn the_console_settings_page_offers_the_wheel_form_and_saves_it() {
     assert!(html.contains("Induction 20 pouces, noires"));
     assert!(html.contains(&format!(r#"src="/v/{car}/car.png?wheel=WY20P""#)));
     assert!(html.contains(r#"alt="""#), "thumbnails are decorative");
+    assert!(
+        html.contains(
+            r#"alt="Aperçu : Roues, Automatique (d'après la voiture : Gemini 19 pouces)""#
+        )
+    );
     assert!(html.contains(r#"role="status""#));
     assert!(!html.contains("TESTVIN"), "no VIN in the page");
     assert!(
@@ -1052,10 +1057,9 @@ async fn the_console_settings_page_offers_the_wheel_form_and_saves_it() {
     assert!(saved.status.is_redirection(), "{}", saved.body);
     assert_eq!(saved.location.as_deref(), Some("/settings?wheels=saved"));
     assert_eq!(stored().await.as_deref(), Some("WY20P"));
-    assert!(
-        page(admin.clone(), "/settings").await.contains("checked"),
-        "the saved wheel is ticked"
-    );
+    let after = page(admin.clone(), "/settings").await;
+    assert!(after.contains("checked"), "the saved wheel is ticked");
+    assert!(after.contains(r#"alt="Aperçu : Roues, Induction 20 pouces, noires""#));
     for refused in [
         post(admin.clone(), CSRF, "wheel=W38B".to_owned()).await,
         post(admin.clone(), CSRF, "wheel=WY0S".to_owned()).await,
@@ -1082,4 +1086,15 @@ async fn the_console_settings_page_offers_the_wheel_form_and_saves_it() {
     let script = send(&state, Method::GET, "/static/wheels.js", &[], None).await;
     assert_eq!(script.status, StatusCode::OK);
     assert!(script.body.contains("Jantes enregistrées"));
+    assert!(
+        script.body.contains("preview.alt"),
+        "the live preview updates its alternative text"
+    );
+    let css = send(&state, Method::GET, "/static/ui.css", &[], None).await;
+    assert_eq!(css.status, StatusCode::OK);
+    assert!(
+        css.body.contains(".wheel-option:has(input:checked)")
+            && css.body.contains("border: 2px solid"),
+        "the checked option uses a 2px border"
+    );
 }

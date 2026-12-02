@@ -306,6 +306,11 @@ pub(super) async fn console_save(
     }
 }
 
+/// Alternative text of the large preview, naming the car and the ticked wheels.
+pub(super) fn preview_alt(name: &str, label: &str) -> String {
+    format!("Aperçu : {name}, {label}")
+}
+
 /// The « Véhicule » block of Réglages: one radio group per car that has an
 /// official render. Without script the form posts and the page reloads.
 pub(super) async fn console_section(
@@ -333,6 +338,17 @@ pub(super) async fn console_section(
             }
             @for (id, name, wheels) in &blocks {
                 @let chosen = wheels.selected.as_deref().or(wheels.auto_wheel).unwrap_or_default();
+                @let chosen_label = wheels
+                    .selected
+                    .as_deref()
+                    .and_then(|code| {
+                        wheels
+                            .options
+                            .iter()
+                            .find(|option| option.code == code)
+                            .map(|option| option.label)
+                    })
+                    .unwrap_or(wheels.auto_label.as_str());
                 @let url = |code: &str| format!("/v/{id}/car.png?wheel={code}");
                 form class="wheels stack" method="post" action={"/v/" (id) "/wheels"} data-wheels=(id) {
                     input type="hidden" name="csrf" value=(csrf);
@@ -342,7 +358,8 @@ pub(super) async fn console_section(
                             legend { "Jantes affichées" }
                             label class="wheel-option" {
                                 input type="radio" name="wheel" value="" checked[wheels.selected.is_none()]
-                                    data-preview=(url(wheels.auto_wheel.unwrap_or_default()));
+                                    data-preview=(url(wheels.auto_wheel.unwrap_or_default()))
+                                    data-alt=(preview_alt(name, &wheels.auto_label));
                                 img src=(url(wheels.auto_wheel.unwrap_or_default())) alt="" width="96" height="54" loading="lazy";
                                 span { (wheels.auto_label) }
                             }
@@ -350,13 +367,14 @@ pub(super) async fn console_section(
                                 label class="wheel-option" {
                                     input type="radio" name="wheel" value=(option.code)
                                         checked[wheels.selected.as_deref() == Some(option.code)]
-                                        data-preview=(url(option.code));
+                                        data-preview=(url(option.code))
+                                        data-alt=(preview_alt(name, option.label));
                                     img src=(url(option.code)) alt="" width="96" height="54" loading="lazy";
                                     span { (option.label) }
                                 }
                             }
                         }
-                        img class="wheel-preview" src=(url(chosen)) alt=(name) width="400" height="225";
+                        img class="wheel-preview" src=(url(chosen)) alt=(preview_alt(name, chosen_label)) width="400" height="225";
                     }
                     @if admin {
                         button type="submit" { "Enregistrer" }
@@ -376,10 +394,25 @@ pub(super) async fn console_section(
 
 #[cfg(test)]
 mod tests {
-    use super::{auto_label, choice, choices};
+    use super::{auto_label, choice, choices, preview_alt};
     use crate::http::car::Body;
 
     const BODIES: [Body; 4] = [Body::Model3, Body::ModelY, Body::ModelS, Body::ModelX];
+
+    #[test]
+    fn preview_alt_names_the_car_and_the_chosen_wheels() {
+        assert_eq!(
+            preview_alt(
+                "Roues",
+                "Automatique (d'après la voiture : Gemini 19 pouces)",
+            ),
+            "Aperçu : Roues, Automatique (d'après la voiture : Gemini 19 pouces)"
+        );
+        assert_eq!(
+            preview_alt("Roues", "Induction 20 pouces, noires"),
+            "Aperçu : Roues, Induction 20 pouces, noires"
+        );
+    }
 
     #[test]
     fn every_body_with_a_render_offers_wheels_and_cybertruck_none() {

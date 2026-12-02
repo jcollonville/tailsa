@@ -1271,7 +1271,7 @@ figure.chart.chart-lead.zoomed .chart-summary { visibility: hidden; }
   cursor: pointer;
 }
 .wheel-option:hover { border-color: var(--line-strong); }
-.wheel-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.wheel-option:has(input:checked) { border: 2px solid var(--accent); background: var(--accent-soft); }
 .wheel-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .wheel-option input { width: 1.125rem; min-height: 1.125rem; flex: none; accent-color: var(--accent); }
 .wheel-option img { flex: none; width: 96px; height: auto; border-radius: 6px; background: var(--surface-2); }

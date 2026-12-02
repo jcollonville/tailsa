@@ -10,6 +10,7 @@
       var input = event.target;
       if (input instanceof HTMLInputElement && input.type === "radio" && preview) {
         preview.src = input.dataset.preview || preview.src;
+        if (input.dataset.alt) preview.alt = input.dataset.alt;
         say("");
       }
     });

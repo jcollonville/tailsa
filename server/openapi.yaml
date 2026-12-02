@@ -97,7 +97,10 @@ paths:
         The wheel picked in Réglages (`null` for Automatique), the label of the
         Automatique option, and the wheels Tesla's compositor draws for this
         vehicle's body. Only these codes are accepted by the `wheel` parameter of
-        `car.png`. Changing the choice is `PUT` for a signed-in admin session only
+        `car.png`. The Model Y also lists `local-gemini19-black` (« Gemini 19
+        pouces, noires ») while the server can draw it: that wheel is made on our
+        side from two official renders and its code is never sent to Tesla.
+        Changing the choice is `PUT` for a signed-in admin session only
         (see `openapi.json`). Requires the `read` scope.
       security: [{ bearer: [] }]
       parameters: [{ $ref: "#/components/parameters/id" }]

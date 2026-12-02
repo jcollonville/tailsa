@@ -770,7 +770,8 @@ async fn wheel_options_follow_the_body_and_name_the_automatic_wheel() {
     assert_eq!(wheels["can_edit"], false);
     assert_eq!(
         codes(&wheels["options"]),
-        ["WY18B", "WY19B", "WY19P", "WY20P", "WY21P"]
+        ["WY18B", "WY19B", "WY19P", "WY20P", "WY21P"],
+        "the dark Gemini needs a render service that can draw it"
     );
     assert!(
         wheels["options"][3]["label"]
@@ -996,7 +997,7 @@ async fn the_console_settings_page_offers_the_wheel_form_and_saves_it() {
     assert_eq!(
         html.matches(r#"name="wheel""#).count(),
         6,
-        "Automatique and the five Model Y wheels"
+        "Automatique and the five Model Y wheels the render service can draw"
     );
     assert!(
         html.contains("Gemini 19 pouces"),
@@ -1096,5 +1097,151 @@ async fn the_console_settings_page_offers_the_wheel_form_and_saves_it() {
         css.body.contains(".wheel-option:has(input:checked)")
             && css.body.contains("border: 2px solid"),
         "the checked option uses a 2px border"
+    );
+}
+
+/// Tesla's compositor as the dark Gemini needs it: Gemini 19" and no wheels.
+async fn mock_pair(with: Vec<u8>, without: Vec<u8>) -> wiremock::MockServer {
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    for (wheel, bytes) in [("WY19B", with), ("WY0S", without)] {
+        Mock::given(method("GET"))
+            .and(path("/v1/compositor/"))
+            .and(query_param("options", format!("$MTY46,$PPSW,${wheel}")))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(bytes, "image/png"))
+            .mount(&server)
+            .await;
+    }
+    server
+}
+
+const DARK: &str = "local-gemini19-black";
+
+#[tokio::test]
+async fn the_dark_gemini_is_offered_saved_and_drawn_when_the_render_service_can_draw_it() {
+    let Some(db) = TestDb::migrated("parity_wheels_dark").await else {
+        return;
+    };
+    let (with, without) = crate::http::dark_wheels::sample::renders();
+    let server = mock_pair(with, without).await;
+    let renders = crate::http::CarRenders::new(true, server.uri(), None);
+    let state = crate::app::test_state_renders(db.pool.clone(), renders).await;
+    let car = car_with_wheels(
+        &db,
+        "TESTVIN0000000531",
+        "modely",
+        Some("Apollo19MetallicShadow"),
+    )
+    .await;
+    let truck = car_with_wheels(&db, "TESTVIN0000000532", "modelx", None).await;
+    let admin = session(&db, user(&db, "patron", "admin", true).await).await;
+    let uri = format!("/api/v1/vehicles/{car}/wheels");
+
+    let (_, wheels) = call(&state, &uri, &[("cookie", &admin)]).await;
+    assert_eq!(
+        codes(&wheels["options"]),
+        ["WY18B", "WY19B", DARK, "WY19P", "WY20P", "WY21P"]
+    );
+    assert_eq!(wheels["options"][2]["label"], "Gemini 19 pouces, noires");
+    let (_, other_body) = call(
+        &state,
+        &format!("/api/v1/vehicles/{truck}/wheels"),
+        &[("cookie", &admin)],
+    )
+    .await;
+    assert!(!codes(&other_body["options"]).contains(&DARK));
+
+    let reply = write(&state, Method::PUT, &uri, &admin, json!({"wheel": DARK})).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let saved: Value = serde_json::from_str(&reply.body).unwrap();
+    assert_eq!(saved["selected"], DARK);
+    assert_eq!(saved["auto_wheel"], "WY19B");
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT wheel_render FROM vehicles WHERE id = $1")
+            .bind(car)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored.as_deref(), Some(DARK));
+    let image = send(
+        &state,
+        Method::GET,
+        &format!("/v/{car}/car.png?wheel={DARK}"),
+        &[("cookie", &admin)],
+        None,
+    )
+    .await;
+    assert_eq!(image.status, StatusCode::OK);
+    let foreign = write(
+        &state,
+        Method::PUT,
+        &format!("/api/v1/vehicles/{truck}/wheels"),
+        &admin,
+        json!({"wheel": DARK}),
+    )
+    .await;
+    assert_eq!(
+        foreign.status,
+        StatusCode::BAD_REQUEST,
+        "only the Model Y has it"
+    );
+    let requests = server.received_requests().await.unwrap();
+    assert!(
+        requests
+            .iter()
+            .all(|request| !request.url.query().unwrap_or_default().contains("local"))
+    );
+}
+
+#[tokio::test]
+async fn the_dark_gemini_is_not_offered_nor_savable_when_it_cannot_be_drawn() {
+    let Some(db) = TestDb::migrated("parity_wheels_dark_off").await else {
+        return;
+    };
+    let (with, _) = crate::http::dark_wheels::sample::renders();
+    let server = mock_pair(with.clone(), with).await;
+    let renders = crate::http::CarRenders::new(true, server.uri(), None);
+    let state = crate::app::test_state_renders(db.pool.clone(), renders).await;
+    let car = car_with_wheels(
+        &db,
+        "TESTVIN0000000533",
+        "modely",
+        Some("Apollo19MetallicShadow"),
+    )
+    .await;
+    sqlx::query("UPDATE vehicles SET wheel_render = $2 WHERE id = $1")
+        .bind(car)
+        .bind(DARK)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let admin = session(&db, user(&db, "patron", "admin", true).await).await;
+    let uri = format!("/api/v1/vehicles/{car}/wheels");
+
+    let (_, wheels) = call(&state, &uri, &[("cookie", &admin)]).await;
+    assert_eq!(
+        codes(&wheels["options"]),
+        ["WY18B", "WY19B", "WY19P", "WY20P", "WY21P"]
+    );
+    assert_eq!(
+        wheels["selected"],
+        Value::Null,
+        "a stored choice that cannot be drawn is not shown as chosen"
+    );
+    let reply = write(&state, Method::PUT, &uri, &admin, json!({"wheel": DARK})).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let image = send(
+        &state,
+        Method::GET,
+        &format!("/v/{car}/car.png"),
+        &[("cookie", &admin)],
+        None,
+    )
+    .await;
+    assert_eq!(
+        image.status,
+        StatusCode::OK,
+        "the plain Gemini is served instead of an error"
     );
 }

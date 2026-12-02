@@ -27,6 +27,7 @@ use axum::response::{IntoResponse, Response};
 use tokio::sync::Mutex;
 
 use super::car::Body;
+use super::dark_wheels::{self, LOCAL_GEMINI19_BLACK};
 use crate::app::AppState;
 use crate::config::Config;
 
@@ -148,6 +149,18 @@ impl Spec {
         self
     }
 
+    fn with_wheel(&self, wheel: &'static str) -> Self {
+        Self {
+            wheel,
+            ..self.clone()
+        }
+    }
+
+    /// Whether the wheel is drawn on our side from two official renders.
+    pub(crate) fn is_local(&self) -> bool {
+        self.wheel == LOCAL_GEMINI19_BLACK
+    }
+
     pub(crate) fn body(&self) -> Body {
         self.body
     }
@@ -179,7 +192,12 @@ impl Spec {
             codes.push(format!("${trim}"));
         }
         codes.push(format!("${}", self.paint));
-        codes.push(format!("${}", self.wheel));
+        let wheel = if self.is_local() {
+            dark_wheels::BASE_WHEEL
+        } else {
+            self.wheel
+        };
+        codes.push(format!("${wheel}"));
         codes.join(",")
     }
 }
@@ -249,8 +267,30 @@ impl CarRenders {
         self.enabled
     }
 
-    /// The PNG for `spec`, or `None` when it cannot be had right now.
+    /// The PNG for `spec`, or `None` when it cannot be had right now. A local
+    /// wheel that cannot be drawn is served as the official Gemini 19".
     pub(crate) async fn get(&self, spec: &Spec) -> Option<Arc<Vec<u8>>> {
+        if let Some(bytes) = self.get_exact(spec).await {
+            return Some(bytes);
+        }
+        if spec.is_local() {
+            return self
+                .get_exact(&spec.with_wheel(dark_wheels::BASE_WHEEL))
+                .await;
+        }
+        None
+    }
+
+    /// Whether the dark Gemini 19" can be drawn for the car of `spec`. It cannot
+    /// when renders are off, Tesla does not answer, or the wheel mask is not
+    /// plausible (see [`dark_wheels`]).
+    pub(crate) async fn dark_gemini_available(&self, spec: &Spec) -> bool {
+        self.get_exact(&spec.with_wheel(LOCAL_GEMINI19_BLACK))
+            .await
+            .is_some()
+    }
+
+    async fn get_exact(&self, spec: &Spec) -> Option<Arc<Vec<u8>>> {
         if !self.enabled {
             return None;
         }
@@ -265,7 +305,7 @@ impl CarRenders {
         if let Some(found) = self.remembered(&key).await {
             return found;
         }
-        match self.fetch(spec).await {
+        match self.produce(spec).await {
             Ok(bytes) => {
                 self.write_disk(&key, &bytes).await;
                 Some(self.remember_ready(key, bytes).await)
@@ -329,6 +369,57 @@ impl CarRenders {
         .await;
         if let Err(err) = written {
             tracing::warn!(error = %err, "car render cache is not writable; keeping it in memory");
+        }
+    }
+
+    /// The official render, or the local wheel drawn from two of them.
+    async fn produce(&self, spec: &Spec) -> Result<Vec<u8>, Duration> {
+        if spec.is_local() {
+            self.darken(spec).await
+        } else {
+            self.fetch(spec).await
+        }
+    }
+
+    /// An official render from the caches, or fetched and kept like any other.
+    /// Called with the fetch gate held.
+    async fn official(&self, spec: &Spec) -> Result<Arc<Vec<u8>>, Duration> {
+        let key = spec.key();
+        match self.remembered(&key).await {
+            Some(Some(bytes)) => return Ok(bytes),
+            Some(None) => return Err(RETRY_AFTER_FAILURE),
+            None => {}
+        }
+        if let Some(bytes) = self.read_disk(&key).await {
+            return Ok(self.remember_ready(key, bytes).await);
+        }
+        let bytes = self.fetch(spec).await?;
+        self.write_disk(&key, &bytes).await;
+        Ok(self.remember_ready(key, bytes).await)
+    }
+
+    /// Gemini 19" and the same car without wheels, as the local wheel needs them.
+    async fn darken(&self, spec: &Spec) -> Result<Vec<u8>, Duration> {
+        let with = self
+            .official(&spec.with_wheel(dark_wheels::BASE_WHEEL))
+            .await?;
+        let without = self
+            .official(&spec.with_wheel(dark_wheels::NO_WHEEL))
+            .await?;
+        let drawn =
+            tokio::task::spawn_blocking(move || dark_wheels::darken_wheels(&with, &without))
+                .await
+                .map_err(|_| RETRY_AFTER_FAILURE)?;
+        match drawn {
+            Ok(bytes) if valid_png(&bytes) => Ok(bytes),
+            Ok(_) => {
+                tracing::warn!(key = %spec.key(), "dark wheel render is too large");
+                Err(RETRY_AFTER_REJECTION)
+            }
+            Err(err) => {
+                tracing::warn!(key = %spec.key(), error = %err, "dark wheel render refused");
+                Err(RETRY_AFTER_REJECTION)
+            }
         }
     }
 
@@ -1108,5 +1199,88 @@ mod tests {
                     .all(|c| c.is_ascii_alphanumeric() || "-$,".contains(c))
             );
         }
+    }
+
+    fn dark_spec() -> Spec {
+        spec().with_wheel(crate::http::dark_wheels::LOCAL_GEMINI19_BLACK)
+    }
+
+    async fn official_pair(server: &MockServer, with: Vec<u8>, without: Vec<u8>) {
+        for (wheel, bytes) in [("WY19B", with), ("WY0S", without)] {
+            Mock::given(method("GET"))
+                .and(path("/v1/compositor/"))
+                .and(query_param("model", "my"))
+                .and(query_param("view", "STUD_3QTR"))
+                .and(query_param("size", "800"))
+                .and(query_param("bkba_opt", "1"))
+                .and(query_param("context", "design_studio_2"))
+                .and(query_param("options", format!("$MTY46,$PPSW,${wheel}")))
+                .respond_with(ResponseTemplate::new(200).set_body_raw(bytes, "image/png"))
+                .expect(1)
+                .mount(server)
+                .await;
+        }
+    }
+
+    #[tokio::test]
+    async fn the_dark_gemini_is_built_from_two_official_renders_and_its_code_never_reaches_tesla() {
+        let (with, without) = crate::http::dark_wheels::sample::renders();
+        let server = MockServer::start().await;
+        official_pair(&server, with.clone(), without).await;
+        let dir = scratch();
+        let renders = CarRenders::new(true, server.uri(), Some(dir.clone()));
+
+        let dark = renders.get(&dark_spec()).await.expect("dark render");
+        assert_ne!(*dark, with, "the wheels are darkened");
+        let pixels = crate::http::dark_wheels::sample::pixels(&dark);
+        assert!(pixels[20 * 40 + 20][0] < 60);
+        assert!(dir.join("my-MTY46-PPSW-local-gemini19-black.png").exists());
+        assert_eq!(renders.get(&dark_spec()).await.as_deref(), Some(&*dark));
+        assert!(renders.dark_gemini_available(&spec()).await);
+        let restarted = CarRenders::new(true, "http://127.0.0.1:9".to_owned(), Some(dir));
+        assert_eq!(restarted.get(&dark_spec()).await.as_deref(), Some(&*dark));
+
+        let requests = server.received_requests().await.unwrap();
+        assert_eq!(
+            requests.len(),
+            2,
+            "one fetch per official render, then the cache"
+        );
+        for request in requests {
+            let query = request.url.query().unwrap_or_default().to_ascii_lowercase();
+            assert!(!query.contains("local"), "{query}");
+            assert!(!query.contains("black"), "{query}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_suspicious_mask_serves_the_plain_gemini_and_hides_the_option() {
+        let (with, _) = crate::http::dark_wheels::sample::renders();
+        let server = MockServer::start().await;
+        official_pair(&server, with.clone(), with.clone()).await;
+        let renders = CarRenders::new(true, server.uri(), Some(scratch()));
+
+        assert!(!renders.dark_gemini_available(&spec()).await);
+        assert_eq!(renders.get(&dark_spec()).await.as_deref(), Some(&with));
+        assert_eq!(renders.get(&spec()).await.as_deref(), Some(&with));
+        assert!(!renders.dark_gemini_available(&spec()).await);
+        assert_eq!(server.received_requests().await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn without_a_reachable_tesla_the_option_is_hidden_and_nothing_is_served() {
+        let renders = CarRenders::new(true, "http://127.0.0.1:9".to_owned(), None);
+        assert!(!renders.dark_gemini_available(&spec()).await);
+        assert!(renders.get(&dark_spec()).await.is_none());
+        let disabled = CarRenders::new(false, String::new(), None);
+        assert!(!disabled.dark_gemini_available(&spec()).await);
+    }
+
+    #[test]
+    fn the_local_wheel_is_never_part_of_the_options_sent_to_tesla() {
+        assert_eq!(dark_spec().options(), "$MTY46,$PPSW,$WY19B");
+        assert_eq!(dark_spec().key(), "my-MTY46-PPSW-local-gemini19-black");
+        assert!(dark_spec().is_local());
+        assert!(!spec().is_local());
     }
 }

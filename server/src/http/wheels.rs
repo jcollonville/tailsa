@@ -17,6 +17,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::car::{Body, Look};
+use super::dark_wheels::LOCAL_GEMINI19_BLACK;
 use super::render::Spec;
 use super::{ApiError, api_session, vehicle_visible};
 use crate::app::AppState;
@@ -44,6 +45,7 @@ const MODEL_3: &[WheelChoice] = &[
 const MODEL_Y: &[WheelChoice] = &[
     wheel("WY18B", "Aero 18 pouces"),
     wheel("WY19B", "Gemini 19 pouces, enjoliveurs gris"),
+    wheel(LOCAL_GEMINI19_BLACK, "Gemini 19 pouces, noires"),
     wheel("WY19P", "Gemini 19 pouces, étriers rouges"),
     wheel("WY20P", "Induction 20 pouces, noires"),
     wheel("WY21P", "Überturbine 21 pouces, étriers rouges"),
@@ -72,6 +74,20 @@ pub(crate) fn choices(body: Body) -> &'static [WheelChoice] {
         Body::ModelX => MODEL_X,
         Body::Cybertruck => &[],
     }
+}
+
+/// The wheels `body` offers that the render service can draw right now: the
+/// local ones are left out when they cannot be drawn.
+async fn offered(app: &AppState, spec: &Spec) -> Vec<&'static WheelChoice> {
+    let mut offered = Vec::new();
+    for wheel in choices(spec.body()) {
+        if wheel.code != LOCAL_GEMINI19_BLACK
+            || app.inner.car_renders.dark_gemini_available(spec).await
+        {
+            offered.push(wheel);
+        }
+    }
+    offered
 }
 
 /// The listed code equal to `code`, if `body` offers it. Exact match only.
@@ -168,21 +184,21 @@ pub(crate) struct WheelsJson {
     pub can_edit: bool,
 }
 
-fn view(row: &VehicleWheels) -> WheelsJson {
+async fn view(app: &AppState, row: &VehicleWheels) -> WheelsJson {
     let automatic = row.automatic();
-    let body = automatic.as_ref().map(Spec::body);
+    let options = match &automatic {
+        Some(spec) => offered(app, spec).await,
+        None => Vec::new(),
+    };
     WheelsJson {
         selected: row
             .wheel_render
             .as_deref()
-            .zip(body)
-            .and_then(|(code, body)| choice(body, code))
-            .map(str::to_owned),
+            .and_then(|code| options.iter().find(|wheel| wheel.code == code))
+            .map(|wheel| wheel.code.to_owned()),
         auto_label: auto_label(row.wheel_type.as_deref()),
         auto_wheel: automatic.as_ref().map(Spec::wheel_code),
-        options: body
-            .map(choices)
-            .unwrap_or_default()
+        options: options
             .iter()
             .map(|wheel| WheelOptionJson {
                 code: wheel.code,
@@ -201,7 +217,7 @@ pub(crate) async fn wheels(
     State(app): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Json<WheelsJson>, ApiError> {
-    Ok(Json(view(&load(&app, id).await?)))
+    Ok(Json(view(&app, &load(&app, id).await?).await))
 }
 
 /// `wheel` is required: a code to pick it, `null` for Automatique.
@@ -227,11 +243,17 @@ async fn store_choice(
     let mut row = load(app, id).await?;
     let code = match wanted {
         None => None,
-        Some(code) => Some(
-            row.automatic()
-                .and_then(|spec| choice(spec.body(), code))
-                .ok_or(ApiError::BadRequest(super::render::UNKNOWN_WHEEL))?,
-        ),
+        Some(code) => {
+            let spec = row
+                .automatic()
+                .ok_or(ApiError::BadRequest(super::render::UNKNOWN_WHEEL))?;
+            let wheel = offered(app, &spec)
+                .await
+                .into_iter()
+                .find(|wheel| wheel.code == code)
+                .ok_or(ApiError::BadRequest(super::render::UNKNOWN_WHEEL))?;
+            Some(wheel.code)
+        }
     };
     sqlx::query("UPDATE vehicles SET wheel_render = $2 WHERE id = $1")
         .bind(id)
@@ -267,7 +289,7 @@ pub(crate) async fn save_wheel(
         .filter(|grant| grant.admin)
         .ok_or(ApiError::Forbidden)?;
     let row = store_choice(&app, grant.user_id, id, body.wheel.as_deref()).await?;
-    Ok(Json(view(&row)))
+    Ok(Json(view(&app, &row).await))
 }
 
 #[derive(Deserialize)]
@@ -325,7 +347,7 @@ pub(super) async fn console_section(
         let Ok(row) = load(app, *id).await else {
             continue;
         };
-        let wheels = view(&row);
+        let wheels = view(app, &row).await;
         if !wheels.options.is_empty() {
             blocks.push((*id, name, wheels));
         }
@@ -428,18 +450,36 @@ mod tests {
             let mut seen = std::collections::HashSet::new();
             for wheel in choices(body) {
                 assert!(seen.insert(wheel.code), "{} twice", wheel.code);
-                assert!(
-                    wheel.code.len() <= 5
-                        && wheel
-                            .code
-                            .chars()
-                            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()),
-                    "{}",
-                    wheel.code
-                );
+                let tesla_code = wheel.code.len() <= 5
+                    && wheel
+                        .code
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+                let local_code = wheel.code.starts_with("local-")
+                    && wheel
+                        .code
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+                assert!(tesla_code || local_code, "{}", wheel.code);
                 assert!(wheel.label.chars().count() >= 8, "{}", wheel.code);
             }
         }
+    }
+
+    #[test]
+    fn the_dark_gemini_is_a_model_y_option_only() {
+        assert_eq!(
+            choice(Body::ModelY, "local-gemini19-black"),
+            Some("local-gemini19-black")
+        );
+        for body in [Body::Model3, Body::ModelS, Body::ModelX, Body::Cybertruck] {
+            assert_eq!(choice(body, "local-gemini19-black"), None, "{body:?}");
+        }
+        let dark = choices(Body::ModelY)
+            .iter()
+            .find(|wheel| wheel.code == "local-gemini19-black")
+            .unwrap();
+        assert_eq!(dark.label, "Gemini 19 pouces, noires");
     }
 
     #[test]
@@ -496,7 +536,7 @@ mod tests {
         }
     }
 
-    const MIGRATION: &str = include_str!("../../migrations/0020_vehicle_wheel_render.sql");
+    const MIGRATION: &str = include_str!("../../migrations/0021_vehicle_wheel_render_local.sql");
 
     #[test]
     fn the_migration_check_lists_exactly_the_offered_codes() {
@@ -555,7 +595,15 @@ mod tests {
             .execute(&db.pool)
             .await
             .unwrap();
-        for bad in ["", "WY0S", "wy20p", "WY20P ", "Gemini19"] {
+        for bad in [
+            "",
+            "WY0S",
+            "wy20p",
+            "WY20P ",
+            "Gemini19",
+            "LOCAL-GEMINI19-BLACK",
+            "local-gemini19-black ",
+        ] {
             let refused = sqlx::query("UPDATE vehicles SET wheel_render = $2 WHERE id = $1")
                 .bind(id)
                 .bind(bad)

@@ -9,6 +9,7 @@ mod car;
 pub(crate) mod contract;
 #[cfg(test)]
 mod contract_tests;
+mod dark_wheels;
 mod edits;
 mod format;
 mod markup;

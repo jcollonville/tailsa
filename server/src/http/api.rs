@@ -27,7 +27,7 @@ pub(crate) async fn list_vehicles(
     State(app): State<AppState>,
 ) -> Result<Json<Vec<VehicleJson>>, ApiError> {
     let mut rows = sqlx::query_as::<_, VehicleJson>(
-        "SELECT v.id, v.vin, v.name, v.model, v.exterior_color, s.activity,
+        "SELECT v.id, v.vin, v.name, v.model, v.exterior_color, v.wheel_type, v.wheel_render, s.activity,
                 s.battery_level, s.rated_range_km, s.odometer_km, s.latitude, s.longitude,
                 s.speed_kmh, s.charger_power_kw, s.last_poll_at, s.last_error
          FROM vehicles v
@@ -59,7 +59,7 @@ pub(crate) async fn vehicle(
 ) -> Result<Json<VehicleJson>, ApiError> {
     allow_vehicle(id)?;
     let mut row = sqlx::query_as::<_, VehicleJson>(
-        "SELECT v.id, v.vin, v.name, v.model, v.exterior_color, s.activity,
+        "SELECT v.id, v.vin, v.name, v.model, v.exterior_color, v.wheel_type, v.wheel_render, s.activity,
                 s.battery_level, s.rated_range_km, s.odometer_km, s.latitude, s.longitude,
                 s.speed_kmh, s.charger_power_kw, s.last_poll_at, s.last_error
          FROM vehicles v
@@ -80,7 +80,8 @@ fn mark_car_renders(app: &AppState, rows: &mut [VehicleJson]) {
     for row in rows {
         row.car_render = enabled
             && super::car::Look::from(row.model.as_deref(), row.exterior_color.as_deref())
-                .with_render(row.exterior_color.as_deref(), None)
+                .with_render(row.exterior_color.as_deref(), row.wheel_type.as_deref())
+                .with_wheel_choice(row.wheel_render.as_deref())
                 .render
                 .is_some();
     }
@@ -842,6 +843,15 @@ pub(crate) struct VehicleJson {
     /// A true value can still 404 if Tesla's fetch fails.
     #[sqlx(default)]
     pub car_render: bool,
+    /// What the car declares, and the wheel picked in Réglages: both shape the render.
+    #[serde(skip)]
+    #[schema(ignore)]
+    #[sqlx(default)]
+    wheel_type: Option<String>,
+    #[serde(skip)]
+    #[schema(ignore)]
+    #[sqlx(default)]
+    wheel_render: Option<String>,
 }
 
 const STATE_FIELDS: &[&str] = &[

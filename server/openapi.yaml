@@ -57,7 +57,17 @@ paths:
         failed, so the client can use its own drawing. Requires the `read` scope;
         a token that only has `read:live` is rejected.
       security: [{ bearer: [] }]
-      parameters: [{ $ref: "#/components/parameters/id" }]
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - name: wheel
+          in: query
+          required: false
+          description: |
+            Preview one wheel instead of the vehicle's own. Must be a code that
+            `GET /api/v1/vehicles/{id}/wheels` lists for this vehicle; anything else
+            is refused with `400` and never sent to Tesla. Without it the render uses
+            the wheel picked in Réglages, or the one the car declares.
+          schema: { type: string, example: WY20P }
       responses:
         "200":
           description: PNG bytes
@@ -72,6 +82,31 @@ paths:
               schema: { type: string, format: binary }
         "304":
           description: Not modified. `ETag` and `Cache-Control` are still set.
+        "400":
+          description: The `wheel` code is not offered for this vehicle.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/vehicles/{id}/wheels:
+    get:
+      operationId: getVehicleWheels
+      summary: Wheels the official render can show for this vehicle
+      description: |
+        The wheel picked in Réglages (`null` for Automatique), the label of the
+        Automatique option, and the wheels Tesla's compositor draws for this
+        vehicle's body. Only these codes are accepted by the `wheel` parameter of
+        `car.png`. Changing the choice is `PUT` for a signed-in admin session only
+        (see `openapi.json`). Requires the `read` scope.
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses:
+        "200":
+          description: Wheel preference
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Wheels" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/vehicles/{id}/state:
@@ -336,6 +371,22 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    Wheels:
+      type: object
+      required: [selected, auto_label, auto_wheel, options, can_edit]
+      properties:
+        selected: { type: [string, "null"], description: Wheel picked in Réglages; null is Automatique }
+        auto_label: { type: string, description: Text of the Automatique option }
+        auto_wheel: { type: [string, "null"], description: Code Automatique resolves to; null without a render }
+        options:
+          type: array
+          items:
+            type: object
+            required: [code, label]
+            properties:
+              code: { type: string, example: WY20P }
+              label: { type: string, example: "Induction 20 pouces, noires" }
+        can_edit: { type: boolean, description: True for an admin browser session }
     Error:
       type: object
       required: [error]

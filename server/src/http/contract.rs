@@ -384,6 +384,8 @@ pub(crate) mod doc {
             super::super::writes::trash_charge,
             super::super::writes::manual_charge,
             super::super::writes::recompute_all,
+            super::super::wheels::wheels,
+            super::super::wheels::save_wheel,
             super::super::admin::settings,
             super::super::admin::save_setting,
             super::super::admin::system,

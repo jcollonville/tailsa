@@ -913,6 +913,7 @@ pub(super) fn settings_page(
     chrome: &Chrome,
     rows: &[SettingRow],
     override_form: Option<&str>,
+    vehicles: &str,
 ) -> String {
     let body = html! {
         (toolbar(chrome, "Réglages"))
@@ -937,6 +938,7 @@ pub(super) fn settings_page(
                 }
             }
         }
+        (maud::PreEscaped(vehicles))
         @if let Some(form) = override_form {
             (maud::PreEscaped(form))
         }
@@ -1568,7 +1570,7 @@ mod tests {
         vec![
             (
                 "settings",
-                settings_page(&page(GlobalTab::Settings), &[] as &[SettingRow], None),
+                settings_page(&page(GlobalTab::Settings), &[] as &[SettingRow], None, ""),
             ),
             ("debug", debug_page(&page(GlobalTab::Debug), 0, 0, "")),
             ("system", system_page(&page(GlobalTab::System), "")),
@@ -1986,6 +1988,7 @@ mod tests {
                     },
                     &[],
                     None,
+                    "",
                 ),
             ),
             (

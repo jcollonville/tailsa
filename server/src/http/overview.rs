@@ -19,6 +19,7 @@ struct Live {
     model: Option<String>,
     exterior_color: Option<String>,
     wheel_type: Option<String>,
+    wheel_render: Option<String>,
     marketing_name: Option<String>,
     trim_badging: Option<String>,
     activity: Option<String>,
@@ -53,7 +54,7 @@ struct Live {
 
 async fn live(app: &AppState, id: i64) -> Live {
     sqlx::query_as::<_, Live>(
-        "SELECT v.model, v.exterior_color, v.wheel_type, v.marketing_name, v.trim_badging,
+        "SELECT v.model, v.exterior_color, v.wheel_type, v.wheel_render, v.marketing_name, v.trim_badging,
                 s.activity, s.battery_level, s.rated_range_km, s.est_range_km, s.odometer_km,
                 s.latitude, s.longitude, s.heading_deg, s.speed_kmh,
                 s.inside_temp_c, s.outside_temp_c, s.locked, s.sentry_mode,
@@ -80,6 +81,7 @@ impl Live {
         let look = Look::from(self.model.as_deref(), self.exterior_color.as_deref());
         if renders {
             look.with_render(self.exterior_color.as_deref(), self.wheel_type.as_deref())
+                .with_wheel_choice(self.wheel_render.as_deref())
         } else {
             look
         }

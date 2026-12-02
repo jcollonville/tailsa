@@ -2193,6 +2193,121 @@
           }
         }
       }
+    },
+    "/api/v1/vehicles/{id}/wheels": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "wheels",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Record id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WheelsJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "save_wheel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Record id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WheelChoiceJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WheelsJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5724,6 +5839,75 @@
           },
           "version": {
             "type": "string"
+          }
+        }
+      },
+      "WheelChoiceJson": {
+        "type": "object",
+        "description": "`wheel` is required: a code to pick it, `null` for Automatique.",
+        "properties": {
+          "wheel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "WheelOptionJson": {
+        "type": "object",
+        "required": [
+          "code",
+          "label"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Code to send to `PUT /api/v1/vehicles/{id}/wheels` and as `?wheel=` of `car.png`."
+          },
+          "label": {
+            "type": "string",
+            "description": "French label of what the render draws."
+          }
+        }
+      },
+      "WheelsJson": {
+        "type": "object",
+        "description": "The wheel preference of one vehicle.",
+        "required": [
+          "auto_label",
+          "options",
+          "can_edit"
+        ],
+        "properties": {
+          "auto_label": {
+            "type": "string",
+            "description": "Text of the Automatique option, naming the wheel the car declares."
+          },
+          "auto_wheel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The code Automatique resolves to, `null` when the car has no render."
+          },
+          "can_edit": {
+            "type": "boolean",
+            "description": "Whether this session may change the preference (an admin session)."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WheelOptionJson"
+            },
+            "description": "Wheels the render can draw for this body; empty when there is no render."
+          },
+          "selected": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The wheel picked in Réglages, `null` for Automatique."
           }
         }
       }

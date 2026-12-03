@@ -59,7 +59,7 @@ export const en: Messages = {
   "prefs.fr": "Français",
   "prefs.en": "English",
 
-  // Réglages
+  // Settings
   "settings.title": "Settings",
   "settings.unitCalls": "calls",
   "settings.chooseBool": "Choose yes or no.",
@@ -90,7 +90,7 @@ export const en: Messages = {
   "settings.resetDone": (label) => `“${label}” now uses the environment value.`,
   "settings.saved": (label, value) => `“${label}” saved: ${value}.`,
 
-  // Composants
+  // Components
   "confirm.typedError": (expected) => `Error: type exactly “${expected}”.`,
   "confirm.cancel": "Cancel",
   "battery.label": (pct) => `Battery ${String(pct)}%`,
@@ -102,7 +102,7 @@ export const en: Messages = {
   "card.battery": "Battery",
   "card.range": "Range",
 
-  // Graphiques, cartes, lignes
+  // Charts, maps, rows
   "chart.showData": "Show the data (table)",
   "chart.dataOf": (title) => `Data: ${title}`,
   "chart.noData": "No data",
@@ -135,7 +135,7 @@ export const en: Messages = {
   "rows.maxPower": "Max. power",
   "rows.cost": "Cost",
 
-  // Flotte, vue d'ensemble, trajets suspects, système
+  // Fleet, overview, split drives, system
   "fleet.title": "Fleet",
   "fleet.empty": "No car is linked to this account yet. Add one from the",
   "fleet.emptyLink": "Tesla connection",
@@ -199,7 +199,7 @@ export const en: Messages = {
   "system.label80": "80 characters at most.",
   "system.added": (label) => `Account “${label}” added.`,
 
-  // Connexion, saisie de charge, statistiques, connexion Tesla
+  // Sign-in, manual charge, statistics, Tesla connection
   "login.title": "Sign in",
   "login.username": "User name",
   "login.password": "Password",
@@ -286,7 +286,7 @@ export const en: Messages = {
   "conn.deleted": (name) => `“${name}” has been deleted.`,
   "conn.deletedFlash": (name) => `The car “${name}” has been deleted.`,
 
-  // Listes, charge, modèles de graphiques
+  // Lists, charge, chart models
   "list.poll": "Polling (poll)",
   "list.stream": "Telemetry (stream)",
   "list.teslamate": "TeslaMate import",
@@ -385,7 +385,7 @@ export const en: Messages = {
   "cursor.outside": (value) => `outside ${value}`,
   "cursor.cabin": (value) => `cabin ${value}`,
 
-  // Trajet
+  // Drive
   "drive.notMeasured": "not measured",
   "drive.notMeasuredM": "not measured",
   "drive.estimated": "estimated from the terrain",
@@ -465,7 +465,7 @@ export const en: Messages = {
   "drive.all": "All drives",
   "drive.restored": "Drive restored.",
 
-  // Première connexion
+  // First sign-in
   "setup.passwordTitle": "First sign-in: new password",
   "setup.totpTitle": "First sign-in: two-factor authentication",
   "setup.recoveryTitle": "First sign-in: recovery codes",
@@ -494,7 +494,7 @@ export const en: Messages = {
   "setup.mismatch": "The passwords do not match.",
   "setup.codeRequired": "Enter the 6-digit code shown by the app.",
 
-  // Sécurité
+  // Security
   "sec.read": "Read",
   "sec.live": "Live",
   "sec.write": "Write",
@@ -601,7 +601,7 @@ export const en: Messages = {
   "sec.enterCar": "Enter the car number.",
   "sec.accessSaved": "Access saved.",
 
-  // Refus du serveur (422)
+  // Server refusals (422)
   "refusal.openDrive": "A drive in progress cannot be edited.",
   "refusal.driveEdit": "This drive can no longer be edited.",
   "refusal.driveSplit": "This drive cannot be split.",
@@ -628,7 +628,7 @@ export const en: Messages = {
 
   "nav.overviewShort": "Overview",
 
-  // Données de l'API v2
+  // API v2 values
   "status.driving": "Driving",
   "status.charging": "Charging",
   "status.plugged": "Plugged in",
@@ -844,7 +844,7 @@ export const en: Messages = {
   "boot.incompatible": (server, version, expected) =>
     `The server (${server}) speaks API version ${String(version)}, Tailsa expects version ${String(expected)}. Reload the page; if the message stays, the server image and the Tailsa image do not match.`,
 
-  // Refus (comptes, connexion Tesla)
+  // Refusals (accounts, Tesla connection)
   "refusal.credentials": "Wrong credentials or code.",
   "refusal.tooMany": "Too many attempts: try again in a few minutes.",
   "refusal.mismatch": "The passwords do not match.",

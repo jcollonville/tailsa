@@ -1,16 +1,17 @@
-# Essai navigateur (Chromium headless)
+# Browser check (headless Chromium)
 
-Vérifie Tailsa servie par un tesla-rs local, avec des données **synthétiques** (VIN factices,
-coordonnées autour de (0, 0)) : parcours principaux, curseur au clavier, formulaires, suppressions,
-360 px, thème sombre, cibles de 44 px, axe-core (WCAG 2.1 AA), aucune violation CSP ni erreur JS.
+Checks Tailsa served by a local tesla-rs, with **synthetic** data (fake VINs, coordinates
+around (0, 0)): main journeys, keyboard cursor, forms, deletions, 360 px, dark theme, 44 px
+targets, axe-core (WCAG 2.1 AA), no CSP violation and no JavaScript error. The browser runs
+with the `fr-FR` locale, so the checks read the French interface.
 
-1. Postgres vide, tesla-rs lancé avec `MQTT_ENABLED=false`, `TELEMETRY_ENABLED=false`,
+1. Empty Postgres, tesla-rs started with `MQTT_ENABLED=false`, `TELEMETRY_ENABLED=false`,
    `NOMINATIM_ENABLED=false`, `TESLA_PUBLIC_BASE_URL=http://localhost:4100`,
-   `TESLA_LISTEN_ADDR=127.0.0.1:4100` et `TAILSA_WEB_DIR` pointant sur `dist/` (`npm run build`).
-2. `psql "$DATABASE_URL" -f seed.sql` (après le premier démarrage, qui applique les migrations).
-3. `npm install && npm run check` dans ce dossier. Le rapport JSON s'affiche ; code de sortie 1 en cas d'échec.
+   `TESLA_LISTEN_ADDR=127.0.0.1:4100` and `TAILSA_WEB_DIR` pointing at `dist/` (`npm run build`).
+2. `psql "$DATABASE_URL" -f seed.sql` (after the first start, which applies the migrations).
+3. `npm install && npm run check` in this folder. The JSON report is printed; exit code 1 on failure.
 
-Sessions de test : jetons fixes dans `seed.sql`, valables un jour, base locale uniquement.
-Le fond de carte passe par le cache même origine du serveur (`/tiles/p/…`, style réécrit) :
-le serveur local doit pouvoir joindre `TILE_UPSTREAM` (OpenFreeMap par défaut, HTTPS obligatoire),
-sinon les deux vérifications « carte » échouent.
+Test sessions: fixed tokens in `seed.sql`, valid for one day, local database only. The map
+background goes through the server's same-origin cache (`/tiles/p/…`, rewritten style): the
+local server must reach `TILE_UPSTREAM` (OpenFreeMap by default, HTTPS required), or the two
+“map” checks fail.

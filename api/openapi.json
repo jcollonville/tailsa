@@ -3632,7 +3632,7 @@
       },
       "ConnectionJson": {
         "type": "object",
-        "description": "The Connexion Tesla screen.",
+        "description": "The Tesla connection screen.",
         "required": [
           "admin",
           "sudo",
@@ -6135,7 +6135,7 @@
       },
       "SecurityJson": {
         "type": "object",
-        "description": "The Sécurité screen. Lists other than `devices` are filled for admins only.",
+        "description": "The Security screen. Lists other than `devices` are filled for admins only.",
         "required": [
           "username",
           "admin",
@@ -7537,7 +7537,7 @@
       },
       "WheelChoiceJson": {
         "type": "object",
-        "description": "`wheel` is required: a code to pick it, `null` for Automatique.",
+        "description": "`wheel` is required: a code to pick it, `null` for Automatic.",
         "properties": {
           "wheel": {
             "type": [
@@ -7598,7 +7598,7 @@
               "string",
               "null"
             ],
-            "description": "The code Automatique resolves to, `null` when the car has no render."
+            "description": "The code Automatic resolves to, `null` when the car has no render."
           },
           "can_edit": {
             "type": "boolean",
@@ -7627,7 +7627,7 @@
               "string",
               "null"
             ],
-            "description": "The wheel picked in Réglages, `null` for Automatique."
+            "description": "The wheel picked in Settings, `null` for Automatic."
           }
         }
       }

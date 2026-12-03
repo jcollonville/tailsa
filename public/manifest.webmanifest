@@ -1,8 +1,8 @@
 {
   "name": "Tailsa",
   "short_name": "Tailsa",
-  "description": "Trajets, charges et statistiques de votre voiture, auto-hébergés.",
-  "lang": "fr",
+  "description": "Drives, charges and statistics of your car, self-hosted.",
+  "lang": "en",
   "dir": "ltr",
   "id": "/",
   "start_url": "/",

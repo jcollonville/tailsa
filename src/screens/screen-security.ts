@@ -14,7 +14,7 @@ const scopes = (): { value: string; label: string }[] => [
   { value: "admin", label: t("sec.admin") },
 ];
 
-/** Short local date and time, e.g. « 3 déc. 2026, 14:05 ». */
+/** Short local date and time, e.g. "3 Dec 2026, 14:05". */
 function formatDateTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "—";
@@ -26,7 +26,7 @@ function value(data: FormData, name: string): string {
   return typeof raw === "string" ? raw : "";
 }
 
-/** Sécurité: sudo, password, authenticator, passkeys, devices; for admins sessions, API tokens, users and access. */
+/** Security: sudo, password, authenticator, passkeys, devices; for admins sessions, API tokens, users and access. */
 export class ScreenSecurity extends Screen {
   static override styles = [
     ...Screen.styles,

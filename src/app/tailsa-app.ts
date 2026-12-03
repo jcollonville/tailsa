@@ -482,7 +482,7 @@ export class TailsaApp extends LitElement {
   declare state: BootState;
   declare route: Route;
   declare announce: string;
-  /** Result of the action that led here (e.g. "La charge a été supprimée."). */
+  /** Result of the action that led here (e.g. "The charge has been deleted."). */
   declare flash: string;
   /** Live updates (WebSocket, polling fallback). Tests replace it. */
   declare liveFeed: ((onChange: (vehicle: number | null) => void) => Feed) | null;

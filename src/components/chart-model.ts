@@ -7,7 +7,7 @@ export interface ChartSeries {
   decimals: number;
   values: (number | null | undefined)[];
   /**
-   * Words for a point without a value (« non mesurée »). When set, a missing value is spelled
+   * Words for a point without a value ("not measured"). When set, a missing value is spelled
    * out in the summary and the table and hatched on the curve, never left as a silent gap.
    */
   missing?: string;
@@ -65,7 +65,7 @@ export function missingRanges(x: number[], values: (number | null | undefined)[]
 
 const MAX_RUNS = 3;
 
-/** « Non mesurée sur 2 points sur 5 (de 14:31 à 14:32) » for the missing runs of `values`, or "". */
+/** "Not measured on 2 points of 5 (from 14:31 to 14:32)" for the missing runs of `values`, or "". */
 function runsSentence(words: string, values: (number | null | undefined)[], labels: string[]): string {
   const runs = missingRuns(values);
   const count = runs.reduce((total, [first, last]) => total + last - first + 1, 0);
@@ -99,7 +99,7 @@ export function jointGaps(data: ChartData): [number, number][] {
 
 const sentence = (text: string) => (text === "" ? "" : ` ${text}.`);
 
-/** « Aucune mesure sur 1 point sur 40 (16:05) : zone hachurée. » when several series miss together. */
+/** "No measurement on 1 point of 40 (16:05): hatched area." when several series miss together. */
 function jointSentence(data: ChartData): string {
   const values = unmeasured(data);
   if (values === null || data.series.filter((series) => series.missing !== undefined).length < 2) return "";

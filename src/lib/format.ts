@@ -155,7 +155,7 @@ export function dayLabel(iso: string, timeZone = "Europe/Paris", nowIso?: string
 }
 
 /**
- * For titles like « Trajet d'hier à 09:00 » / "Drive yesterday at 09:00":
+ * For titles like "Drive yesterday at 09:00" (French: "Trajet d'hier à 09:00"):
  * "d'hier", "d'aujourd'hui", "du lundi 16 novembre"; "yesterday", "today", "on Monday 16 November".
  */
 export function ofTheDay(iso: string, timeZone = "Europe/Paris", nowIso?: string): string {

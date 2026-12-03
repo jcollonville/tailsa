@@ -50,7 +50,7 @@ async function axe(page, label) {
 
 async function noHorizontalScroll(page, label) {
   const { scroll, width } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: window.innerWidth }));
-  check(`360 px sans défilement horizontal : ${label}`, scroll <= width, `${scroll} > ${width}`);
+  check(`360 px without horizontal scrolling: ${label}`, scroll <= width, `${scroll} > ${width}`);
 }
 
 async function smallTargets(page) {
@@ -71,11 +71,11 @@ async function smallTargets(page) {
   page.on("websocket", (ws) => sockets.push(ws.url()));
   const response = await page.goto(`${BASE}/v/1`);
   const csp = response?.headers()["content-security-policy"] ?? "";
-  check("CSP stricte servie à la racine", !csp.includes("unsafe") && csp.includes("frame-ancestors 'none'"), csp);
+  check("strict CSP served at the root", !csp.includes("unsafe") && csp.includes("frame-ancestors 'none'"), csp);
   await ready(page);
-  check("vue d'ensemble : titre", (await page.title()).length > 0, await page.title());
+  check("overview: title", (await page.title()).length > 0, await page.title());
   await page.waitForTimeout(1500);
-  check("temps réel : WebSocket ouvert sur /api/v1/ws", sockets.some((u) => u.endsWith("/api/v1/ws")), sockets.join(","));
+  check("live: WebSocket open on /api/v1/ws", sockets.some((u) => u.endsWith("/api/v1/ws")), sockets.join(","));
 
   // Keyboard: skip link first, then focus moves to main.
   await page.keyboard.press("Tab");
@@ -84,7 +84,7 @@ async function smallTargets(page) {
     while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
     return `${el?.tagName} ${(el?.textContent ?? "").trim()}`;
   });
-  check("clavier : le premier Tab atteint le lien d'évitement", /Aller au contenu/i.test(first), first);
+  check("keyboard: the first Tab reaches the skip link", /Aller au contenu/i.test(first), first);
 
   // Drive list: filters and sort via the form.
   await page.goto(`${BASE}/v/1/drives`);
@@ -94,17 +94,17 @@ async function smallTargets(page) {
   await page.locator("#min_km").fill("15,5");
   await page.locator("form.toolbar button[type=submit]").click();
   await page.waitForURL(/sort=distance/);
-  check("liste : tri et filtre dans l'URL", /min_km=15.5/.test(page.url()) && /sort=distance/.test(page.url()), page.url());
+  check("list: sort and filter in the URL", /min_km=15.5/.test(page.url()) && /sort=distance/.test(page.url()), page.url());
   await ready(page);
   const firstRow = await page.locator("ts-drive-row").first().evaluate((el) => el.shadowRoot?.textContent ?? "");
-  check("liste : le plus long trajet en tête", /40/.test(firstRow ?? ""), (firstRow ?? "").replace(/\s+/g, " ").slice(0, 80));
+  check("list: longest drive first", /40/.test(firstRow ?? ""), (firstRow ?? "").replace(/\s+/g, " ").slice(0, 80));
   await page.goto(`${BASE}/v/1/drives`);
   await ready(page);
   const rowTexts = await page.locator("ts-drive-row").evaluateAll((rows) => rows.map((el) => (el.shadowRoot?.textContent ?? "").replace(/\s+/g, " ")));
-  check("liste : température extérieure moyenne (« 4 °C »)", rowTexts.some((t) => /Temp\. ext\.-?\d+ °C/.test(t)), rowTexts[0]?.slice(0, 160));
-  check("liste : « non mesurée » quand absente", rowTexts.some((t) => /Temp\. ext\.non mesurée/.test(t)), rowTexts.length);
-  check("liste : jamais « 0 °C » inventé", !rowTexts.some((t) => /Temp\. ext\.0 °C/.test(t)));
-  await axe(page, "liste des trajets (clair)");
+  check("list: mean outside temperature (“4 °C”)", rowTexts.some((t) => /Temp\. ext\.-?\d+ °C/.test(t)), rowTexts[0]?.slice(0, 160));
+  check("list: “not measured” when missing", rowTexts.some((t) => /Temp\. ext\.non mesurée/.test(t)), rowTexts.length);
+  check("list: never a made-up “0 °C”", !rowTexts.some((t) => /Temp\. ext\.0 °C/.test(t)));
+  await axe(page, "drive list (light)");
 
   // Drive detail: keyboard cursor. The basemap (style, vector tiles, glyphs, sprites) must
   // come only from this origin, through the server's /tiles/p/ cache.
@@ -129,8 +129,8 @@ async function smallTargets(page) {
     await page.waitForTimeout(300);
   }
   await page.waitForTimeout(4000);
-  check("carte : aucune requête hors de l'origine", foreign.length === 0, foreign.slice(0, 5).join(", "));
-  check("carte : style et tuiles servis par /tiles/p/ (même origine)", (basemap["styles 200"] ?? 0) === 1 && Object.keys(basemap).some((k) => /^(backup_)?planet 200$/.test(k)), JSON.stringify(basemap));
+  check("map: no request outside the origin", foreign.length === 0, foreign.slice(0, 5).join(", "));
+  check("map: style and tiles served by /tiles/p/ (same origin)", (basemap["styles 200"] ?? 0) === 1 && Object.keys(basemap).some((k) => /^(backup_)?planet 200$/.test(k)), JSON.stringify(basemap));
   const cursor = page.locator("input#cursor");
   await cursor.focus();
   const v0 = await cursor.getAttribute("aria-valuetext");
@@ -139,11 +139,11 @@ async function smallTargets(page) {
   await page.keyboard.press("PageUp");
   const v2 = await cursor.getAttribute("aria-valuetext");
   const out = await page.locator("output.cursor-value").textContent();
-  check("curseur : flèche = un point (30 s)", v0 !== v1 && Number(await cursor.inputValue()) >= 1, `${v0} → ${v1}`);
-  check("curseur : Page suiv./préc. = une minute", v2 !== v1, `${v1} → ${v2}`);
-  check("curseur : valeur en texte à côté", out === v2, `${out}`);
+  check("cursor: arrow = one point (30 s)", v0 !== v1 && Number(await cursor.inputValue()) >= 1, `${v0} → ${v1}`);
+  check("cursor: Page Down/Up = one minute", v2 !== v1, `${v1} → ${v2}`);
+  check("cursor: value as text next to it", out === v2, `${out}`);
   check(
-    "curseur : format « 14 h 32, 87 km/h, 62 %, extérieur 4 °C, habitacle 19 °C »",
+    "cursor: format “14 h 32, 87 km/h, 62 %, outside 4 °C, cabin 19 °C”",
     /^\d{1,2} h \d{2}, \d+ km\/h, \d+ %, extérieur (-?\d+ °C|non mesurée), habitacle (-?\d+ °C|non mesurée)$/.test(v2 ?? ""),
     v2,
   );
@@ -160,27 +160,27 @@ async function smallTargets(page) {
         }
       : null;
   });
-  check("température : graphique séparé, extérieur plein, habitacle en tirets", tempChart?.dashes[0] === "" && (tempChart?.dashes[1] ?? "") !== "", JSON.stringify(tempChart?.dashes));
-  check("température : le résumé dit « Non mesurée sur 3 points »", /Extérieur : .*Non mesurée sur 3 points sur 40/.test(tempChart?.summary ?? ""), tempChart?.summary);
-  check("température : hachure seulement là où les deux mesures manquent", tempChart?.hatched === 1 && /Aucune mesure sur 1 point sur 40 \(\d{2}:\d{2}\) : zone hachurée\./.test(tempChart?.summary ?? ""), `${tempChart?.hatched} ${tempChart?.summary.slice(-90)}`);
-  check("température : légende « Hachures : aucune mesure »", /Hachures : aucune mesure/.test(tempChart?.legend ?? ""), tempChart?.legend);
-  check("température : tableau « non mesurée », ni « — » ni 0", (tempChart?.cells ?? []).includes("non mesurée") && !(tempChart?.cells ?? []).includes("—"), "");
+  check("temperature: separate chart, outside solid, cabin dashed", tempChart?.dashes[0] === "" && (tempChart?.dashes[1] ?? "") !== "", JSON.stringify(tempChart?.dashes));
+  check("temperature: the summary says “not measured on 3 points”", /Extérieur : .*Non mesurée sur 3 points sur 40/.test(tempChart?.summary ?? ""), tempChart?.summary);
+  check("temperature: hatching only where both measurements are missing", tempChart?.hatched === 1 && /Aucune mesure sur 1 point sur 40 \(\d{2}:\d{2}\) : zone hachurée\./.test(tempChart?.summary ?? ""), `${tempChart?.hatched} ${tempChart?.summary.slice(-90)}`);
+  check("temperature: legend for the hatching", /Hachures : aucune mesure/.test(tempChart?.legend ?? ""), tempChart?.legend);
+  check("temperature: table says “not measured”, neither “—” nor 0", (tempChart?.cells ?? []).includes("non mesurée") && !(tempChart?.cells ?? []).includes("—"), "");
   const figures = await page.locator("ts-summary-strip").evaluate((el) => (el.shadowRoot?.textContent ?? "").replace(/\s+/g, " "));
-  check("chiffres : extérieur et habitacle, moy./min./max.", /Température extérieure moy\. [\d,]+ °C ?min\. [\d,]+ °C, max\. [\d,]+ °C/.test(figures) && /Température habitacle moy\./.test(figures), figures.slice(-200));
+  check("figures: outside and cabin, avg./min./max.", /Température extérieure moy\. [\d,]+ °C ?min\. [\d,]+ °C, max\. [\d,]+ °C/.test(figures) && /Température habitacle moy\./.test(figures), figures.slice(-200));
   await page.goto(`${BASE}/v/1/drives/2`);
   await ready(page);
   const bare = await page.locator("screen-drive").evaluate((el) => (el.shadowRoot?.textContent ?? "").replace(/\s+/g, " "));
   const bareFigures = await page.locator("ts-summary-strip").evaluate((el) => (el.shadowRoot?.textContent ?? "").replace(/\s+/g, " "));
   const bareCharts = await page.locator("ts-chart").evaluateAll((charts) => charts.map((el) => el.shadowRoot?.querySelector("h3")?.textContent ?? ""));
   check(
-    "trajet sans mesure : « non mesurée », pas de courbe à 0 °C",
+    "drive without measurements: “not measured”, no curve at 0 °C",
     /Température extérieure ?non mesurée/.test(bareFigures) && /Température : non mesurée sur ce trajet/.test(bare) && !bareCharts.includes("Température"),
     bareFigures.slice(-120),
   );
   await page.goto(`${BASE}/v/1/drives/3`);
   await ready(page);
   await page.waitForTimeout(1500);
-  await axe(page, "détail d'un trajet");
+  await axe(page, "drive detail");
 
   // Manual charge: errors under fields, focus on first error, then save.
   await page.goto(`${BASE}/v/1/charges/new`);
@@ -191,33 +191,33 @@ async function smallTargets(page) {
     while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
     return el?.id;
   });
-  check("saisie : focus sur le premier champ en erreur", focused === "start", focused);
+  check("entry: focus on the first field in error", focused === "start", focused);
   const described = await page.locator("#start").getAttribute("aria-describedby");
-  check("saisie : erreur reliée par aria-describedby", described?.includes("start-error"), described);
-  check("saisie : libellé avec unité", /Coût \(€\)/.test((await page.locator("label[for=cost]").textContent()) ?? ""));
+  check("entry: error linked by aria-describedby", described?.includes("start-error"), described);
+  check("entry: label with unit", /Coût \(€\)/.test((await page.locator("label[for=cost]").textContent()) ?? ""));
   await page.locator("#start").fill("2026-11-20T20:00");
   await page.locator("#end").fill("2026-11-20T21:30");
   await page.locator("#cost").fill("7,40");
   await page.getByRole("button", { name: "Enregistrer la charge" }).click();
   await page.waitForURL(/\/charges\/\d+$/);
   await ready(page);
-  check("saisie : enregistrée puis détail de la charge", /\/v\/1\/charges\/\d+$/.test(page.url()), page.url());
-  check("saisie : message de confirmation", await page.getByText("La charge a été enregistrée.").isVisible());
-  await axe(page, "détail d'une charge");
+  check("entry: saved, then the charge detail", /\/v\/1\/charges\/\d+$/.test(page.url()), page.url());
+  check("entry: confirmation message", await page.getByText("La charge a été enregistrée.").isVisible());
+  await axe(page, "charge detail");
 
   // Delete: confirmation names the charge, Escape cancels and focus returns.
   const del = page.getByRole("button", { name: "Supprimer la charge" });
   await del.click();
   const dialog = page.locator("dialog#confirm");
-  check("suppression : boîte de dialogue ouverte", await dialog.isVisible());
+  check("deletion: dialog open", await dialog.isVisible());
   const message = await page.locator("#confirm-message").textContent();
-  check("suppression : nomme la charge", /charge du/i.test(message ?? ""), message);
+  check("deletion: names the charge", /charge du/i.test(message ?? ""), message);
   await page.keyboard.press("Escape");
-  check("suppression : Échap annule", !(await dialog.isVisible()));
+  check("deletion: Escape cancels", !(await dialog.isVisible()));
   await del.click();
   await page.locator("dialog#confirm button[type=submit], dialog#confirm form button.danger").first().click();
   await page.waitForURL(/\/charges$/);
-  check("suppression : retour à la liste avec message", await page.getByText("La charge a été supprimée.").isVisible());
+  check("deletion: back to the list with a message", await page.getByText("La charge a été supprimée.").isVisible());
 
   // Admin screens.
   for (const [path, title] of [["/settings", "Réglages"], ["/system", "Système"], ["/v/1/connection", "Connexion Tesla"], ["/v/1/drives/suspects", "Trajets peut-être coupés"], ["/v/1/stats", "Statistiques"]]) {
@@ -235,7 +235,7 @@ async function smallTargets(page) {
     await page.locator("#key").selectOption({ index: 0 }).catch(() => undefined);
     await page.locator("#value").fill("-5");
     await page.locator("#setting-form button[type=submit]").click();
-    check("réglages : erreur sous le champ", await page.locator("#value-error").isVisible());
+    check("settings: error under the field", await page.locator("#value-error").isVisible());
   }
 
   // Login link carries ?next=
@@ -244,7 +244,7 @@ async function smallTargets(page) {
   await page.waitForTimeout(1500);
   const login = page.locator("a[href^='/?next=']").first();
   const href = (await login.count()) ? await login.getAttribute("href") : null;
-  check("déconnecté : lien de connexion avec ?next=", href === "/?next=%2Fapp%2Fv%2F1%2Fdrives%3Fsort%3Dduration", href);
+  check("signed out: sign-in link with ?next=", href === "/?next=%2Fapp%2Fv%2F1%2Fdrives%3Fsort%3Dduration", href);
   await context.close();
 }
 
@@ -260,7 +260,7 @@ async function smallTargets(page) {
     check(`360 px cibles ≥ 44 px : ${path}`, small.length === 0, small.slice(0, 6).join(", "));
   }
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  check("thème sombre appliqué", bg !== "rgb(255, 255, 255)", bg);
+  check("dark theme applied", bg !== "rgb(255, 255, 255)", bg);
   for (const path of ["/v/1", "/v/1/drives", "/v/1/charges/new", "/settings"]) {
     await page.goto(`${BASE}${path}`);
     await ready(page);
@@ -274,20 +274,20 @@ async function smallTargets(page) {
   const { context, page } = await open(READER);
   await page.goto(`${BASE}/v/1`);
   await ready(page);
-  check("lecteur : pas de lien Debug (admin)", (await page.locator("a[href='/debug']").count()) === 0);
+  check("reader: no Debug link (admin)", (await page.locator("a[href='/debug']").count()) === 0);
   await page.goto(`${BASE}/system`);
   await ready(page);
-  check("lecteur : Système sans action d'administration", (await page.locator("screen-system button").count()) === 0, await page.locator("screen-system button").allTextContents());
+  check("reader: System without admin actions", (await page.locator("screen-system button").count()) === 0, await page.locator("screen-system button").allTextContents());
   await page.goto(`${BASE}/settings`);
   await ready(page);
-  check("lecteur : réglages sans formulaire", (await page.locator("#setting-form").count()) === 0);
+  check("reader: settings without a form", (await page.locator("#setting-form").count()) === 0);
   await context.close();
 }
 
 await browser.close();
-check("aucune violation CSP", problems.csp.length === 0, problems.csp.slice(0, 5).join(" | "));
-check("aucune erreur JavaScript", problems.pageErrors.length === 0, problems.pageErrors.slice(0, 5).join(" | "));
-check("aucune erreur console", problems.console.length === 0, problems.console.slice(0, 5).join(" | "));
+check("no CSP violation", problems.csp.length === 0, problems.csp.slice(0, 5).join(" | "));
+check("no JavaScript error", problems.pageErrors.length === 0, problems.pageErrors.slice(0, 5).join(" | "));
+check("no console error", problems.console.length === 0, problems.console.slice(0, 5).join(" | "));
 const failed = results.filter((r) => !r.ok);
 console.log(JSON.stringify({ passed: results.length - failed.length, failed: failed.length, results }, null, 1));
 process.exit(failed.length ? 1 : 0);

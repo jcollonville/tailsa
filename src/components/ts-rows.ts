@@ -101,7 +101,7 @@ function batterySpan(start: number | null | undefined, end: number | null | unde
   return "—";
 }
 
-/** Mean outside temperature, whole degrees and no colour: « 4 °C » or « non mesurée ». */
+/** Mean outside temperature, whole degrees and no colour: “4 °C” or “not measured”. */
 function outsideTemp(celsius: number | null | undefined): string {
   return typeof celsius === "number" && Number.isFinite(celsius) ? unit(celsius, 0, "°C") : t("rows.notMeasured");
 }
@@ -199,7 +199,7 @@ export class TsChargeRow extends LitElement {
   }
 }
 
-/** "Dernier trajet" / "Dernière charge" card on the overview. */
+/** "Latest drive" / "Latest charge" card on the overview. */
 export class TsRecentCard extends LitElement {
   /** Re-render when the language changes. */
   protected readonly i18n = new LocaleController(this);

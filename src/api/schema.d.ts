@@ -1186,7 +1186,7 @@ export interface components {
             /** @description `disconnect` for the Fleet tokens, the vehicle name for a deletion. */
             confirm?: string;
         };
-        /** @description The Connexion Tesla screen. */
+        /** @description The Tesla connection screen. */
         ConnectionJson: {
             admin: boolean;
             deletions: components["schemas"]["DeletableVehicleJson"][];
@@ -1994,7 +1994,7 @@ export interface components {
              */
             off_peak_end_minute?: number | null;
         };
-        /** @description The Sécurité screen. Lists other than `devices` are filled for admins only. */
+        /** @description The Security screen. Lists other than `devices` are filled for admins only. */
         SecurityJson: {
             access: components["schemas"]["AccessJson"][];
             admin: boolean;
@@ -2416,7 +2416,7 @@ export interface components {
             revision: string;
             version: string;
         };
-        /** @description `wheel` is required: a code to pick it, `null` for Automatique. */
+        /** @description `wheel` is required: a code to pick it, `null` for Automatic. */
         WheelChoiceJson: {
             wheel?: string | null;
         };
@@ -2433,14 +2433,14 @@ export interface components {
         };
         /** @description The wheel preference of one vehicle. */
         WheelsJson: {
-            /** @description The code Automatique resolves to, `null` when the car has no render. */
+            /** @description The code Automatic resolves to, `null` when the car has no render. */
             auto_wheel?: string | null;
             /** @description Whether this session may change the preference (an admin session). */
             can_edit: boolean;
             declared?: components["schemas"]["DeclaredWheelJson"] | null;
             /** @description Wheels the render can draw for this body; empty when there is no render. */
             options: components["schemas"]["WheelOptionJson"][];
-            /** @description The wheel picked in Réglages, `null` for Automatique. */
+            /** @description The wheel picked in Settings, `null` for Automatic. */
             selected?: string | null;
         };
     };

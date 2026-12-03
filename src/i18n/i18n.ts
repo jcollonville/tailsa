@@ -6,7 +6,7 @@ import { fr, type Messages } from "./fr.js";
 export type Locale = "fr" | "en";
 export const LOCALES: readonly Locale[] = ["fr", "en"];
 
-/** What the user chose in Réglages: follow the system, or one language. */
+/** What the user chose in Settings: follow the system, or one language. */
 export type LocalePreference = "system" | Locale;
 
 const CATALOGS: Record<Locale, Messages> = { fr, en };

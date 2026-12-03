@@ -4,11 +4,11 @@ import { shared } from "../theme/shared.js";
 export interface Fact {
   label: string;
   value: string;
-  /** Secondary line under the value, e.g. « min. 2,5 °C, max. 8,0 °C ». */
+  /** Secondary line under the value, e.g. “min. 2.5 °C, max. 8.0 °C”. */
   detail?: string;
   /**
    * Spoken form of `value` when the visible text would be read poorly
-   * (for example « +20 m / −10 m » → « montée 20 m, descente 10 m »).
+   * (for example “+20 m / −10 m” → “climb 20 m, descent 10 m”).
    * The visible value is then hidden from assistive tech.
    */
   spoken?: string;

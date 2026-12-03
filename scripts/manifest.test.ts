@@ -91,10 +91,10 @@ const android = new URL("../android/", import.meta.url);
 const twa = JSON.parse(readFileSync(new URL("twa-manifest.json", android), "utf8")) as TwaManifest;
 
 describe("PWA manifest", () => {
-  it("is branded Tailsa, in French, installable at the root", () => {
+  it("is branded Tailsa, in English, installable at the root", () => {
     expect(manifest.name).toBe("Tailsa");
     expect(manifest.short_name).toBe("Tailsa");
-    expect(manifest.lang).toBe("fr");
+    expect(manifest.lang).toBe("en");
     expect(manifest.start_url).toBe("/");
     expect(manifest.scope).toBe("/");
     expect(manifest.display).toBe("standalone");

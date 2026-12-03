@@ -15,7 +15,7 @@ const STATUS: Record<string, () => string> = {
   pending: () => t("system.pending"),
 };
 
-/** Système: database, Fleet API budget, Tesla accounts and import cursors. */
+/** System: database, Fleet API budget, Tesla accounts and import cursors. */
 export class ScreenSystem extends Screen {
   static override styles = [...Screen.styles, formStyles];
   static override properties = {

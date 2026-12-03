@@ -1,4 +1,4 @@
-/** Light or dark: follow the system, or the choice saved in Réglages (this device only). */
+/** Light or dark: follow the system, or the choice saved in Settings (this device only). */
 export type ThemePreference = "system" | "light" | "dark";
 
 const STORAGE_KEY = "tailsa.theme";

@@ -54,7 +54,7 @@ export const fr = {
   "common.writeStatus": (status: number) => `Le serveur a répondu par une erreur (${String(status)}). Rien n'a été modifié.`,
   "common.writeOffline": "Le serveur ne répond pas. Rien n'a été modifié ; réessayez dans un instant.",
 
-  // Display preferences (Réglages, this device)
+  // Display preferences (Settings, this device)
   "prefs.title": "Affichage",
   "prefs.hint": "Ces choix ne concernent que cet appareil.",
   "prefs.language": "Langue",
@@ -66,7 +66,7 @@ export const fr = {
   "prefs.fr": "Français",
   "prefs.en": "English",
 
-  // Réglages
+  // Settings
   "settings.title": "Réglages",
   "settings.unitCalls": "appels",
   "settings.chooseBool": "Choisissez oui ou non.",
@@ -97,7 +97,7 @@ export const fr = {
   "settings.resetDone": (label: string) => `« ${label} » revient à la valeur de l'environnement.`,
   "settings.saved": (label: string, value: string) => `« ${label} » enregistré : ${value}.`,
 
-  // Composants
+  // Components
   "confirm.typedError": (expected: string) => `Erreur : tapez exactement « ${expected} ».`,
   "confirm.cancel": "Annuler",
   "battery.label": (pct: number) => `Batterie ${String(pct)} %`,
@@ -109,7 +109,7 @@ export const fr = {
   "card.battery": "Batterie",
   "card.range": "Autonomie",
 
-  // Graphiques, cartes, lignes
+  // Charts, maps, rows
   "chart.showData": "Afficher les données (tableau)",
   "chart.dataOf": (title: string) => `Données : ${title}`,
   "chart.noData": "Aucune donnée",
@@ -142,7 +142,7 @@ export const fr = {
   "rows.maxPower": "Puissance max.",
   "rows.cost": "Coût",
 
-  // Flotte, vue d'ensemble, trajets suspects, système
+  // Fleet, overview, split drives, system
   "fleet.title": "Flotte",
   "fleet.empty": "Aucune voiture n'est encore reliée à ce compte. Ajoutez-en une depuis la",
   "fleet.emptyLink": "connexion Tesla",
@@ -206,7 +206,7 @@ export const fr = {
   "system.label80": "80 caractères au plus.",
   "system.added": (label: string) => `Compte « ${label} » ajouté.`,
 
-  // Connexion, saisie de charge, statistiques, connexion Tesla
+  // Sign-in, manual charge, statistics, Tesla connection
   "login.title": "Connexion",
   "login.username": "Nom d'utilisateur",
   "login.password": "Mot de passe",
@@ -293,7 +293,7 @@ export const fr = {
   "conn.deleted": (name: string) => `« ${name} » a été supprimée.`,
   "conn.deletedFlash": (name: string) => `La voiture « ${name} » a été supprimée.`,
 
-  // Listes, charge, modèles de graphiques
+  // Lists, charge, chart models
   "list.poll": "Interrogation (poll)",
   "list.stream": "Télémétrie (stream)",
   "list.teslamate": "Import TeslaMate",
@@ -392,7 +392,7 @@ export const fr = {
   "cursor.outside": (value: string) => `extérieur ${value}`,
   "cursor.cabin": (value: string) => `habitacle ${value}`,
 
-  // Trajet
+  // Drive
   "drive.notMeasured": "non mesurée",
   "drive.notMeasuredM": "non mesuré",
   "drive.estimated": "estimée d'après le relief",
@@ -472,7 +472,7 @@ export const fr = {
   "drive.all": "Tous les trajets",
   "drive.restored": "Trajet restauré.",
 
-  // Première connexion
+  // First sign-in
   "setup.passwordTitle": "Première connexion : nouveau mot de passe",
   "setup.totpTitle": "Première connexion : double authentification",
   "setup.recoveryTitle": "Première connexion : codes de secours",
@@ -501,7 +501,7 @@ export const fr = {
   "setup.mismatch": "Les mots de passe ne correspondent pas.",
   "setup.codeRequired": "Saisissez le code à 6 chiffres affiché par l'application.",
 
-  // Sécurité
+  // Security
   "sec.read": "Lecture",
   "sec.live": "Temps réel",
   "sec.write": "Écriture",
@@ -608,7 +608,7 @@ export const fr = {
   "sec.enterCar": "Indiquez le numéro de la voiture.",
   "sec.accessSaved": "Accès enregistré.",
 
-  // Refus du serveur (422)
+  // Server refusals (422)
   "refusal.openDrive": "Un trajet en cours ne peut pas être modifié.",
   "refusal.driveEdit": "Ce trajet ne peut plus être modifié.",
   "refusal.driveSplit": "Ce trajet ne peut pas être découpé.",
@@ -635,7 +635,7 @@ export const fr = {
 
   "nav.overviewShort": "Aperçu",
 
-  // Données de l'API v2
+  // API v2 values
   "status.driving": "En route",
   "status.charging": "En charge",
   "status.plugged": "Branchée",
@@ -851,7 +851,7 @@ export const fr = {
   "boot.incompatible": (server: string, version: number, expected: number) =>
     `Le serveur (${server}) parle la version ${String(version)} de l'API, Tailsa attend la version ${String(expected)}. Rechargez la page ; si le message reste, l'image du serveur et celle de Tailsa ne correspondent pas.`,
 
-  // Refus (comptes, connexion Tesla)
+  // Refusals (accounts, Tesla connection)
   "refusal.credentials": "Identifiants ou code incorrects.",
   "refusal.tooMany": "Trop d'essais : réessayez dans quelques minutes.",
   "refusal.mismatch": "Les mots de passe ne correspondent pas.",

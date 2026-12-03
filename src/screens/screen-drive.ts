@@ -17,7 +17,7 @@ import { hasData, timeChart } from "./series.js";
 const MAX_TEXT = 2000;
 
 
-/** Origin of the altitudes, shown once in the chart title, beside the dénivelé, and in the summary. */
+/** Origin of the altitudes, shown once in the chart title, beside the elevation change, and in the summary. */
 function elevationOriginNote(origin: DriveDetail["elevation"]["origin"] | undefined): string {
   if (origin === "estimated") return t("drive.estimated");
   if (origin === "mixed") return t("drive.mixed");
@@ -25,7 +25,7 @@ function elevationOriginNote(origin: DriveDetail["elevation"]["origin"] | undefi
 }
 
 
-/** « +20 m / −10 m », spoken as « montée 20 m, descente 10 m », or « non mesuré » when the pair is missing. */
+/** "+20 m / −10 m", spoken as "climb 20 m, descent 10 m", or "not measured" when the pair is missing. */
 function elevationChangeFact(drive: DriveDetail): Fact {
   const known = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value);
   const note = elevationOriginNote(drive.elevation.origin);
@@ -44,7 +44,7 @@ function elevationChangeFact(drive: DriveDetail): Fact {
   return fact;
 }
 
-/** « moy. 6,5 °C » with « min. 2,5 °C, max. 8,0 °C » underneath, or « non mesurée » (never 0 °C). */
+/** "avg. 6.5 °C" with "min. 2.5 °C, max. 8.0 °C" underneath, or "not measured" (never 0 °C). */
 function temperatureFact(label: string, avg?: number | null, min?: number | null, max?: number | null): Fact {
   const known = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value);
   if (!known(avg)) return { label, value: t("drive.notMeasured") };
@@ -78,7 +78,7 @@ export class ScreenDrive extends Screen {
   declare errors: FieldErrors;
   declare formError: string;
   declare confirmation: Confirmation | null;
-  /** Set after "Mettre à la corbeille": the drive is gone from lists until restored. */
+  /** Set after "Move to trash": the drive is gone from lists until restored. */
   declare trashed: string | null;
 
   private editing = false;

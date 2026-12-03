@@ -87,7 +87,7 @@ function block(theme: Record<string, string>): string {
 }
 
 /**
- * Colour tokens: the system scheme by default, or the one chosen in Réglages
+ * Colour tokens: the system scheme by default, or the one chosen in Settings
  * (`data-theme="light"` or `"dark"` on the root element).
  */
 export function tokensCss(): string {

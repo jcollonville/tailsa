@@ -46,7 +46,7 @@ export function checkSetting(spec: EditableSetting, value: string): string | nul
   }
 }
 
-/** Réglages: the effective values (read for all), and the admin form to change one without a restart. */
+/** Settings: the effective values (read for all), and the admin form to change one without a restart. */
 export class ScreenSettings extends Screen {
   static override styles = [
     ...Screen.styles,

@@ -23,7 +23,7 @@ const degrees = (celsius: number | null | undefined) =>
 
 /**
  * Cursor text, read by screen readers and shown next to the slider:
- * « 14 h 32, 87 km/h, 62 %, altitude 112 m », then temperatures when the drive measured them.
+ * "14:32, 87 km/h, 62%, altitude 112 m", then temperatures when the drive measured them.
  */
 export function cursorText(
   sample: Sample | undefined,

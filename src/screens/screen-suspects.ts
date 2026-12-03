@@ -8,7 +8,7 @@ import { t } from "../i18n/i18n.js";
 import { gapDistance, odometerDelta } from "../lib/describe.js";
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 
-/** "Trajets peut-être coupés": consecutive drives close in time and place, each pair can be merged. */
+/** "Possibly split drives": consecutive drives close in time and place, each pair can be merged. */
 export class ScreenSuspects extends Screen {
   static override styles = [...Screen.styles, formStyles];
   static override properties = {

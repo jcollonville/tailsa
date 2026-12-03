@@ -38,7 +38,7 @@ export function lookupText(prefix: string, code: string): string {
   return lookup(prefix, code, code);
 }
 
-/** Short local date and time, e.g. « 3 déc. 2026, 14:05 » / "3 Dec 2026, 14:05". */
+/** Short local date and time, e.g. "3 Dec 2026, 14:05". */
 export function dateTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "—";

@@ -18,7 +18,7 @@ select g, 1, date_trunc('hour', now()) - (g * interval '7 hours'), date_trunc('h
        10 + g, 1200, 80 - g % 20, 74 - g % 20, 10000 + g * 30, 10010 + g * 31, 1.5 + g * 0.1, 110, 45,
        0.10, 0.20, 0.10 + 0.039 * 0.01 * 40, 0.20 + 0.01 * 0.01 * 40, case when g % 5 = 0 then 'teslamate' else 'poll' end
 from generate_series(1, 30) g on conflict do nothing;
--- Temperatures: none on drive 2 (« non mesurée »); on the others a 3-point outside gap whose
+-- Temperatures: none on drive 2 (“not measured”); on the others a 3-point outside gap whose
 -- middle point also lacks the cabin value (the only stretch hatched on the curve).
 insert into positions (vehicle_id, recorded_at, latitude, longitude, speed_kmh, power_kw, odometer_km, elevation_m, battery_level, drive_id, source,
                        outside_temp_c, inside_temp_c)

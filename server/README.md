@@ -69,7 +69,7 @@ Tailsa, the Lit web interface (repository `jcollonville/tailsa-app`), is the int
 
 `GET /api/openapi.json` is the contract (OpenAPI 3.1, generated from the code with `utoipa` and committed as `server/openapi.json`; `UPDATE_OPENAPI=1 cargo test -p tesla-logger committed_openapi_json` refreshes it, and the test fails when it is stale). The older hand-written `GET /api/openapi.yaml` is kept for existing clients. Read routes accept a bearer token or, from the same origin, a signed-in browser session (`__Host-tl_session`) whose setup is complete; with a session, anything but GET/HEAD also needs `X-CSRF-Token` from `GET /api/v1/me`. The WebSocket stays token-only. Authenticated routes:
 
-* `GET /api/v1/info` returns `api_version` (major, currently 1), `server_version`, `server_revision` (git sha from the `TESLA_LOGGER_REVISION` build argument) and the embedded Tailsa build, if any
+* `GET /api/v1/info` returns `api_version` (major, currently 2), `server_version`, `server_revision` (git sha from the `TESLA_LOGGER_REVISION` build argument) and the embedded Tailsa build, if any
 * `GET /api/v1/me` (session only) returns the user name, admin and sudo flags, the last opened vehicle and the CSRF token
 * `GET /api/v1/vehicles/{id}/summary` returns what the overview card shows (status, battery, range, schedule, place, projected mini-map, last drive and charge, this month's totals, telemetry notice), with French display strings
 

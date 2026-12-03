@@ -51,6 +51,11 @@ struct VersionFile {
 }
 
 impl WebBundle {
+    /// A Tailsa build is loaded: the console pages it replaces redirect to it.
+    pub(crate) fn is_available(&self) -> bool {
+        self.files.contains_key("index.html")
+    }
+
     pub(crate) fn load(dir: &Path) -> Self {
         let mut bundle = Self::default();
         let mut total = 0_u64;
@@ -267,6 +272,12 @@ mod tests {
 
     use super::{WebBundle, respond};
     use crate::http::contract::WebBuildJson;
+
+    #[test]
+    fn a_loaded_build_is_available_and_an_empty_one_is_not() {
+        assert!(WebBundle::load(&bundle_dir()).is_available());
+        assert!(!WebBundle::default().is_available());
+    }
 
     fn bundle_dir() -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

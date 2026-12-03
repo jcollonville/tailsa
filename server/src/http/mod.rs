@@ -16,6 +16,7 @@ mod dark_wheels;
 mod edits;
 mod format;
 pub(crate) mod forwarded;
+pub(crate) mod home;
 mod markup;
 mod next;
 mod overview;
@@ -100,7 +101,7 @@ pub(crate) fn router(state: AppState) -> Router {
         .merge(account::routes())
         .merge(assets::routes())
         .merge(web::routes())
-        .merge(ui::routes())
+        .merge(ui::routes().route_layer(from_fn_with_state(state.clone(), home::prefer_tailsa)))
         .merge(api)
         .layer(from_fn_with_state(state.clone(), security_headers))
         .layer(from_fn_with_state(state.clone(), forwarded::normalize))

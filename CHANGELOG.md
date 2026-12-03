@@ -6,6 +6,9 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 ## Unreleased
 
 ### Features
+- Tailsa is the interface: when the image carries it, `/` and the console pages it
+  replaces redirect to the same page under `/app` (filters kept). `/debug`, CSV exports
+  and Tesla OAuth stay where they are.
 - Push notifications to ntfy or a JSON webhook: charge complete or interrupted, low
   battery, software update, car left unlocked (`NOTIFY_*`, `tesla-logger notify-test`).
 

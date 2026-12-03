@@ -635,7 +635,7 @@ mod tests {
         .fetch_one(&db.pool)
         .await
         .unwrap();
-        assert!(value.is_empty());
+        assert_eq!(value, "");
         assert!(!String::from_utf8_lossy(&sealed.unwrap()).contains("wizard-secret"));
 
         let mut map = BTreeMap::new();

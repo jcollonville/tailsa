@@ -454,14 +454,14 @@ mod tests {
         let mut ev = event();
         ev.charging_state = Some("Charging".into());
         ev.battery_level = Some(70.0);
-        assert!(detector.observe(&ev, &config(), at(0)).is_empty());
+        assert_eq!(detector.observe(&ev, &config(), at(0)), []);
         ev.charging_state = Some("Complete".into());
         ev.battery_level = Some(80.0);
         let notices = detector.observe(&ev, &config(), at(1));
         assert_eq!(notices.len(), 1);
         assert_eq!(notices[0].kind, Kind::ChargeComplete);
         assert!(notices[0].message.contains("80 %"));
-        assert!(detector.observe(&ev, &config(), at(2)).is_empty());
+        assert_eq!(detector.observe(&ev, &config(), at(2)), []);
     }
 
     #[test]
@@ -489,14 +489,14 @@ mod tests {
             Kind::LowBattery
         );
         ev.battery_level = Some(18.0);
-        assert!(detector.observe(&ev, &config(), at(30)).is_empty());
+        assert_eq!(detector.observe(&ev, &config(), at(30)), []);
 
         let mut charging = Detector::default();
         ev.charging_state = Some("Charging".into());
         ev.battery_level = Some(21.0);
         charging.observe(&ev, &config(), at(0));
         ev.battery_level = Some(19.0);
-        assert!(charging.observe(&ev, &config(), at(1)).is_empty());
+        assert_eq!(charging.observe(&ev, &config(), at(1)), []);
     }
 
     #[test]
@@ -504,17 +504,17 @@ mod tests {
         let mut detector = Detector::default();
         let mut ev = event();
         ev.locked = Some(false);
-        assert!(detector.observe(&ev, &config(), at(0)).is_empty());
-        assert!(detector.observe(&ev, &config(), at(5)).is_empty());
+        assert_eq!(detector.observe(&ev, &config(), at(0)), []);
+        assert_eq!(detector.observe(&ev, &config(), at(5)), []);
         assert_eq!(
             detector.observe(&ev, &config(), at(11))[0].kind,
             Kind::LeftUnlocked
         );
-        assert!(detector.observe(&ev, &config(), at(12)).is_empty());
+        assert_eq!(detector.observe(&ev, &config(), at(12)), []);
         ev.locked = Some(true);
         detector.observe(&ev, &config(), at(13));
         ev.locked = Some(false);
-        assert!(detector.observe(&ev, &config(), at(14)).is_empty());
+        assert_eq!(detector.observe(&ev, &config(), at(14)), []);
         assert_eq!(
             detector.observe(&ev, &config(), at(30))[0].kind,
             Kind::LeftUnlocked
@@ -534,7 +534,7 @@ mod tests {
         );
 
         let mut fresh = Detector::default();
-        assert!(fresh.observe(&ev, &config(), at(0)).is_empty());
+        assert_eq!(fresh.observe(&ev, &config(), at(0)), []);
     }
 
     #[test]
@@ -547,7 +547,7 @@ mod tests {
         ev.charging_state = Some("Charging".into());
         detector.observe(&ev, &only_low, at(0));
         ev.charging_state = Some("Complete".into());
-        assert!(detector.observe(&ev, &only_low, at(1)).is_empty());
+        assert_eq!(detector.observe(&ev, &only_low, at(1)), []);
 
         for (key, value) in [
             ("NOTIFY_EVENTS", "everything"),

@@ -265,7 +265,7 @@ mod tests {
         assert!(is_trusted(&rules, ip("2001:db8:1::5")));
         assert!(parse_rules(Some("10.0.0.0/33")).is_err());
         assert!(parse_rules(Some("proxy.local")).is_err());
-        assert!(parse_rules(Some("none")).unwrap().is_empty());
+        assert_eq!(parse_rules(Some("none")).unwrap(), []);
     }
 
     #[test]

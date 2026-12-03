@@ -294,8 +294,8 @@ async fn security_lists_are_for_admins_and_writes_need_the_csrf_header() {
     let (status, body, _) = send(&state, "GET", "/api/v1/security", &session, None, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["admin"], false);
-    assert!(body["sessions"].as_array().unwrap().is_empty());
-    assert!(body["audit"].as_array().unwrap().is_empty());
+    assert_eq!(body["sessions"], json!([]));
+    assert_eq!(body["audit"], json!([]));
     let (status, _, _) = send(
         &state,
         "POST",

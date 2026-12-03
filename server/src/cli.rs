@@ -85,6 +85,25 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             );
         }
         Command::Healthcheck { url } => healthcheck(&url).await?,
+        Command::NotifyTest => {
+            let config = crate::app::configure(false).await?;
+            if config.notify.url.is_none() {
+                return Err(AppError::message("NOTIFY_URL is not set").into());
+            }
+            let sender = crate::notify::Sender::new(config.notify.clone())?;
+            sender
+                .send(
+                    0,
+                    "tesla-logger",
+                    &crate::notify::Notice {
+                        kind: crate::notify::Kind::ChargeComplete,
+                        title: "tesla-logger : test".to_owned(),
+                        message: "Les notifications fonctionnent.".to_owned(),
+                    },
+                )
+                .await?;
+            println!("notification sent");
+        }
     }
     Ok(())
 }
@@ -267,6 +286,9 @@ enum Command {
         #[arg(long, default_value = "http://127.0.0.1:4000/healthz")]
         url: String,
     },
+    /// Send a test notification to NOTIFY_URL.
+    #[command(name = "notify-test")]
+    NotifyTest,
 }
 
 async fn rebuild_drive(
@@ -550,6 +572,7 @@ mod tests {
                 }
                 Command::Serve
                 | Command::Healthcheck { .. }
+                | Command::NotifyTest
                 | Command::RepairDriveEnds { .. }
                 | Command::RebuildDrive { .. }
                 | Command::RebuildCharge { .. }
@@ -590,6 +613,7 @@ mod tests {
             Command::RepairDriveEnds { apply } => assert!(!apply),
             Command::Serve
             | Command::ImportTeslaMate { .. }
+            | Command::NotifyTest
             | Command::Healthcheck { .. }
             | Command::RebuildDrive { .. }
             | Command::RebuildCharge { .. }
@@ -608,6 +632,7 @@ mod tests {
             Command::RepairDriveEnds { apply } => assert!(apply),
             Command::Serve
             | Command::ImportTeslaMate { .. }
+            | Command::NotifyTest
             | Command::Healthcheck { .. }
             | Command::RebuildDrive { .. }
             | Command::RebuildCharge { .. }

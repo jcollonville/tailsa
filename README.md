@@ -259,6 +259,12 @@ Optional:
 | `DRIVE_PARK_GRACE_SECS` | `300` | Close a drive after this long at exact 0 km/h when the gear is unknown. 15–900. A known `D`/`R`/`N` stop does not use this timer |
 | `DRIVE_P_CONFIRM_SECS` | `60` | Close a drive after shift `P` with speed at or below 1 km/h, or unknown, held this long. 15–300. `end_at` is the `P` transition, or the first exact 0 km/h sample within 2 minutes before it. `D`/`R` before the timer ends keeps the drive. `D`/`R` within 2 minutes at the same place (under 50 m) reopens it |
 | `DRIVE_STOP_IN_GEAR_SECS` | `1800` | Close a drive that stays at 0 km/h in `D`, `R`, or `N` this long. 300–7200. Going offline or asleep still uses `DRIVE_END_GRACE_SECS` |
+| `NOTIFY_URL` | unset | Push notifications. An [ntfy](https://ntfy.sh) topic URL (`https://ntfy.sh/<topic>` or your own server), or any URL that accepts a JSON `POST` with `NOTIFY_TARGET=webhook`. Unset disables notifications. Test with `tesla-logger notify-test` |
+| `NOTIFY_TARGET` | `ntfy` | `ntfy` (title, tags and priority headers, text body) or `webhook` (JSON `{event, vehicle_id, vehicle, title, message, at}`) |
+| `NOTIFY_TOKEN` | unset | Sent as `Authorization: Bearer …` (ntfy access token, webhook secret) |
+| `NOTIFY_EVENTS` | all | Comma-separated: `charge_complete`, `charge_interrupted` (stopped more than 1 % below the limit), `low_battery`, `software_update`, `left_unlocked`. Each is sent at most once per 10 minutes per car |
+| `NOTIFY_LOW_BATTERY_PCT` | `20` | Threshold for `low_battery`, sent when the level crosses it while not charging. `0` disables |
+| `NOTIFY_UNLOCKED_AFTER_SECS` | `600` | `left_unlocked` after the car is parked and unlocked this long. 60–86400 |
 | `NOMINATIM_ENABLED` | `true` | Reverse geocoding. The URL must be `https` when enabled |
 | `NOMINATIM_URL` | `https://nominatim.openstreetmap.org` | Nominatim base URL |
 | `NOMINATIM_CONTACT` | unset | Included in the User-Agent: `tesla-logger/0.1 (self-hosted; …)` |

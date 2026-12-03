@@ -97,6 +97,8 @@ pub(crate) struct Config {
     pub proxy_allowlist: Vec<String>,
     /// Peers whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed (`TRUSTED_PROXIES`).
     pub trusted_proxies: Vec<crate::http::forwarded::ProxyRule>,
+    /// `NOTIFY_*`: ntfy or webhook notifications.
+    pub notify: crate::notify::NotifyConfig,
     pub oidc_issuer: Option<String>,
     /// Keys present in the environment or dotenv file. Values are not stored here.
     explicit_env: BTreeSet<String>,
@@ -436,6 +438,7 @@ impl Config {
                 optional(map, "TRUSTED_PROXIES").as_deref(),
             )
             .map_err(AppError::message)?,
+            notify: crate::notify::NotifyConfig::from_map(map)?,
             oidc_issuer: optional(map, "AUTH_OIDC_ISSUER"),
             explicit_env: map.keys().cloned().collect(),
         })

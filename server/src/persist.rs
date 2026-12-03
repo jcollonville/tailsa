@@ -59,7 +59,7 @@ pub(crate) struct Runtime {
 }
 
 /// Push payload for the read API websocket and the MQTT publisher.
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, Default, serde::Serialize)]
 pub(crate) struct LiveEvent {
     #[serde(rename = "type")]
     pub kind: &'static str,

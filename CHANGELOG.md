@@ -5,6 +5,10 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### Features
+- Push notifications to ntfy or a JSON webhook: charge complete or interrupted, low
+  battery, software update, car left unlocked (`NOTIFY_*`, `tesla-logger notify-test`).
+
 ### Security
 - `X-Forwarded-For` / `X-Forwarded-Proto` are believed only from `TRUSTED_PROXIES`.
 - Failed logins slow an account down (at most 60 s) but never lock it.

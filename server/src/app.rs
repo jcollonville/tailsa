@@ -132,6 +132,11 @@ pub(crate) async fn serve(logs: LogBuffer) -> Result<(), AppError> {
         )
         .await;
     });
+    let notify_task = tokio::spawn(crate::notify::run(
+        state.inner.config.notify.clone(),
+        state.inner.events.subscribe(),
+        shutdown_rx.clone(),
+    ));
     let grace_state = state.clone();
     let mut grace_rx = shutdown_rx.clone();
     let grace_task = tokio::spawn(async move {
@@ -168,6 +173,7 @@ pub(crate) async fn serve(logs: LogBuffer) -> Result<(), AppError> {
     let _ = poll.await;
     let _ = telemetry_task.await;
     let _ = mqtt_task.await;
+    let _ = notify_task.await;
     let _ = grace_task.await;
     Ok(())
 }

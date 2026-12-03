@@ -33,6 +33,7 @@ mod ingest;
 mod install;
 mod logs;
 mod mqtt;
+mod notify;
 mod partner;
 mod passkeys;
 mod persist;

@@ -32,7 +32,9 @@ npm run check      # lint, typecheck, unit tests, production build
   `prefers-color-scheme`). Unit tests require 4.5:1 for text pairs and 3:1 for controls.
 - Accessibility baseline: native controls, label and control in the same shadow root, visible focus,
   44 px touch targets, `prefers-reduced-motion`, layouts from 360 px wide, French UI.
-- No service worker yet: Web Push comes with the notifications phase.
+- The service worker (`sw/service-worker.js`, emitted as `dist/sw.js`) caches only the app shell, the
+  hashed assets and the icons, so the app installs and opens offline. API responses and map tiles are
+  never cached. Push notifications are sent by the server (ntfy or webhook), not by Web Push.
 
 ## Release
 

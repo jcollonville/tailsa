@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AuthRequiredError, type Info, type Me, type Session, type Vehicle } from "../api/client.js";
 import { boot, type BootApi } from "./boot.js";
 
-const info: Info = { api_version: 1, server_version: "0.1.0", server_revision: "abc", web: null };
+const info: Info = { api_version: 2, server_version: "0.1.0", server_revision: "abc", web: null };
 const me: Me = { username: "jean", admin: true, sudo: false, last_vehicle: 2, csrf: "t" };
 const vehicles = [{ id: 2, vin: "V", car_render: false }] as Vehicle[];
 const signedIn: Session = {
@@ -52,7 +52,7 @@ describe("boot", () => {
   });
 
   it("stops on an API major version mismatch", async () => {
-    const state = await boot(api({ info: () => Promise.resolve({ ...info, api_version: 2 }) }));
+    const state = await boot(api({ info: () => Promise.resolve({ ...info, api_version: 3 }) }));
     expect(state.kind).toBe("incompatible");
   });
 

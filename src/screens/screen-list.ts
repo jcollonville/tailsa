@@ -6,6 +6,7 @@ import "../components/ts-rows.js";
 import "../components/ts-summary-strip.js";
 import { dayKey, dayLabel } from "../lib/format.js";
 import { t } from "../i18n/i18n.js";
+import { chargeTotalFacts, driveTotalFacts } from "../lib/describe.js";
 import { Screen, dayEnd, dayStart, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 
 type Listing = DriveList | ChargeList;
@@ -175,9 +176,10 @@ export class ScreenList extends Screen {
   private listing(route: ListRoute, listing: Listing): TemplateResult {
     const timeZone = localTimeZone();
     const drives = route.name === "drives";
-    const totals = listing.totals.length > 0
+    const facts = "distance_km" in listing.totals ? driveTotalFacts(listing.totals) : chargeTotalFacts(listing.totals);
+    const totals = listing.totals.count > 0
       ? html`<section class="card" aria-labelledby="totals"><h2 id="totals">${t("list.totals")}</h2>
-          <ts-summary-strip .facts=${listing.totals}></ts-summary-strip></section>`
+          <ts-summary-strip .facts=${facts}></ts-summary-strip></section>`
       : nothing;
     if (listing.items.length === 0) {
       return html`${totals}<p class="notice">${drives ? t("list.noDrive") : t("list.noCharge")}</p>`;

@@ -4,6 +4,8 @@ import { confirmDialog, openDialog, type Confirmation } from "../components/conf
 import { field, focusFirstError, formStyles, text, type FieldErrors } from "../components/forms.js";
 import "../components/ts-summary-strip.js";
 import { t } from "../i18n/i18n.js";
+import { bytes, dateTime, lookupText } from "../lib/describe.js";
+import { number } from "../lib/format.js";
 import { Screen, type Load, type RefreshOptions } from "./common.js";
 
 const STATUS: Record<string, () => string> = {
@@ -60,13 +62,13 @@ export class ScreenSystem extends Screen {
         ${this.statusRegion()}
         <section class="card" aria-labelledby="db">
           <h2 id="db">${t("system.db")}</h2>
-          ${system.storage_alert ? html`<p class="notice alert" role="alert"><strong>${t("common.warningLabel")}</strong> ${system.storage_alert}</p>` : nothing}
+          ${system.storage_alert ? html`<p class="notice alert" role="alert"><strong>${t("common.warningLabel")}</strong> ${lookupText("system.alert.", system.storage_alert)}</p>` : nothing}
           <ts-summary-strip .facts=${[
-            { label: t("system.size"), value: system.database_size },
-            { label: t("system.migrations"), value: String(system.migrations) },
-            { label: t("system.rows"), value: String(system.default_rows) },
+            { label: t("system.size"), value: bytes(system.database_bytes) },
+            { label: t("system.migrations"), value: number(system.migrations, 0) },
+            { label: t("system.rows"), value: number(system.default_rows, 0) },
             { label: t("system.auth"), value: t("system.oidc", system.auth_mode, system.oidc_configured) },
-            { label: t("system.proxies"), value: String(system.proxy_allowlist) },
+            { label: t("system.proxies"), value: number(system.proxy_allowlist, 0) },
           ]}></ts-summary-strip>
           ${system.sudo
             ? html`<p><a class="button" href="/system/backup" download>${t("system.backup")}</a></p>`
@@ -74,15 +76,15 @@ export class ScreenSystem extends Screen {
         </section>
         <section class="card" aria-labelledby="fleet">
           <h2 id="fleet">Fleet API</h2>
-          ${fleet.pause ? html`<p class="notice alert" role="alert"><strong>${t("system.paused")}</strong> ${fleet.pause}</p>` : nothing}
+          ${fleet.pause ? html`<p class="notice alert" role="alert"><strong>${t("system.paused")}</strong> ${lookupText("system.pause.", fleet.pause)}</p>` : nothing}
           <ts-summary-strip .facts=${[
-            { label: "Aujourd'hui", value: `${fleet.today_calls} appels (${fleet.today_cost_usd} USD)` },
-            { label: t("system.thisMonth"), value: t("system.calls", fleet.month_calls, fleet.month_cost_usd) },
-            { label: t("system.dailyCap"), value: fleet.daily_cap },
-            { label: t("system.monthlyCap"), value: fleet.monthly_cap },
+            { label: t("system.today"), value: t("system.calls", number(fleet.today_calls, 0), number(fleet.today_cost_usd, 3)) },
+            { label: t("system.thisMonth"), value: t("system.calls", number(fleet.month_calls, 0), number(fleet.month_cost_usd, 3)) },
+            { label: t("system.dailyCap"), value: number(fleet.daily_cap, 0) },
+            { label: t("system.monthlyCap"), value: number(fleet.monthly_cap, 0) },
           ]}></ts-summary-strip>
           <p class="muted">${t("system.estimate")}</p>
-          ${fleet.blocked_since ? html`<p>${t("system.blocked", fleet.blocked_since, fleet.next_probe ?? "—")}</p>` : nothing}
+          ${fleet.blocked_since ? html`<p>${t("system.blocked", dateTime(fleet.blocked_since), fleet.next_probe ? dateTime(fleet.next_probe) : "—")}</p>` : nothing}
           ${system.admin && fleet.billing_paused
             ? html`<button type="button" class="primary" ?disabled=${this.busy} @click=${this.onResume}>${t("system.resume")}</button>`
             : nothing}

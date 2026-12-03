@@ -21,7 +21,15 @@ export type ChargeRow = Schemas["ChargeListRow"];
 export type DriveList = Schemas["DriveListJson"];
 export type ChargeList = Schemas["ChargeListJson"];
 export type ListCursor = Schemas["ListCursorJson"];
-export type Fact = Schemas["FactJson"];
+export type RecentDrive = Schemas["RecentDriveJson"];
+export type RecentCharge = Schemas["RecentChargeJson"];
+export type Month = Schemas["MonthJson"];
+export type Schedule = Schemas["Schedule"];
+export type Notice = Schemas["NoticeJson"];
+export type DriveTotals = Schemas["DriveTotalsJson"];
+export type ChargeTotals = Schemas["ChargeTotalsJson"];
+export type WheelOption = Schemas["WheelOptionJson"];
+export type CarLine = Schemas["CarLineJson"];
 export type SplitCandidate = Schemas["SplitCandidateJson"];
 export type Quality = Schemas["QualityJson"];
 export type Wheels = Schemas["WheelsJson"];
@@ -78,6 +86,35 @@ const REFUSALS: [RegExp, (match: RegExpExecArray) => string][] = [
   [/^charge cannot be edited$/, () => t("refusal.chargeEdit")],
   [/^charge cannot be deleted$/, () => t("refusal.chargeDelete")],
   [/^this setting cannot be changed here$/, () => t("refusal.settingHere")],
+  [/^invalid credentials or code$/, () => t("refusal.credentials")],
+  [/^too many attempts$/, () => t("refusal.tooMany")],
+  [/^passwords do not match$/, () => t("refusal.mismatch")],
+  [/^password must have at least 12 characters$/, () => t("refusal.short")],
+  [/^password is too long$/, () => t("refusal.long")],
+  [/^current password is incorrect$/, () => t("refusal.current")],
+  [/^change the password first$/, () => t("refusal.changeFirst")],
+  [/^two-factor authentication is already on; sudo is required to replace it$/, () => t("refusal.totpOn")],
+  [/^incorrect code$/, () => t("refusal.code")],
+  [/^the secret has expired$/, () => t("refusal.secretExpired")],
+  [/^incorrect password$/, () => t("refusal.password")],
+  [/^token name is required \(80 characters at most\)$/, () => t("refusal.tokenName")],
+  [/^unknown scope$/, () => t("refusal.scope")],
+  [/^user name is required \(64 characters at most\)$/, () => t("refusal.userName")],
+  [/^an administrator must register the domain$/, () => t("refusal.adminDomain")],
+  [/^domain registration was refused$/, () => t("refusal.domainRefused")],
+  [/^telemetry is not enabled$/, () => t("refusal.telemetryOff")],
+  [/^the Fleet budget is paused$/, () => t("refusal.budgetPaused")],
+  [/^the telemetry certificate is not loaded$/, () => t("refusal.certificate")],
+  [/^the Fleet client could not be opened$/, () => t("refusal.fleetClient")],
+  [/^the configuration was not sent$/, () => t("refusal.configNotSent")],
+  [/^confirm the disconnection$/, () => t("refusal.confirmDisconnect")],
+  [/^not all tokens were erased$/, () => t("refusal.tokensLeft")],
+  [/^the name does not match$/, () => t("refusal.nameMismatch")],
+  [/^deletion failed$/, () => t("refusal.deleteFailed")],
+  [/^Fleet refresh was refused$/, () => t("refusal.refreshRefused")],
+  [/^resume failed$/, () => t("refusal.resumeFailed")],
+  [/^label required$/, () => t("refusal.labelRequired")],
+  [/^label too long$/, () => t("refusal.labelLong")],
   [/^\S+ must be true or false$/, () => t("refusal.bool")],
   [/^\S+ must be an integer$/, () => t("refusal.integer")],
   [/^\S+ must be between (\d+) and (\d+)$/, (m) => t("refusal.between", m[1] ?? "", m[2] ?? "")],
@@ -191,7 +228,7 @@ export function createApi(options: ApiOptions = {}) {
     if (error !== undefined || data === undefined) {
       const message =
         typeof error === "object" && error !== null && "error" in error ? String(error.error) : response.statusText;
-      throw new ApiError(response.status, message);
+      throw new ApiError(response.status, response.status === 422 ? refusalMessage(message) : message);
     }
     return data;
   }
@@ -236,7 +273,7 @@ export function createApi(options: ApiOptions = {}) {
         return data;
       }
       const message = (error as { error?: string } | undefined)?.error ?? response.statusText;
-      if (response.status === 401 || response.status === 429) throw new ApiError(422, message);
+      if (response.status === 401 || response.status === 429) throw new ApiError(422, refusalMessage(message));
       throw new ApiError(response.status, message);
     },
     signOut: () => done(client.POST("/api/v1/session/logout")),
@@ -364,6 +401,6 @@ export function compatibility(info: Info, expected: number): Compatibility {
   if (info.api_version === expected) return { ok: true };
   return {
     ok: false,
-    message: `Le serveur (${info.server_version}) parle la version ${info.api_version} de l'API, Tailsa attend la version ${expected}. Rechargez la page ; si le message reste, l'image du serveur et celle de Tailsa ne correspondent pas.`,
+    message: t("boot.incompatible", info.server_version, info.api_version, expected),
   };
 }

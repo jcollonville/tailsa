@@ -1,5 +1,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { LocaleController, t } from "../i18n/i18n.js";
+import { fmt } from "../lib/format.js";
+import { carFacts, carName, liveNote, scheduleText, statusLabel, updatedText } from "../lib/describe.js";
 import type { Summary } from "../api/client.js";
 import { shared } from "../theme/shared.js";
 import "./ts-battery.js";
@@ -125,28 +127,32 @@ export class TsVehicleCard extends LitElement {
     if (car === null) return nothing;
     const model = car.model ?? t("card.car");
     const charging = car.status === "charging";
+    const name = carName(car);
+    const schedule = scheduleText(car.schedule);
+    const note = liveNote(car);
+    const facts = carFacts(car);
     return html`<article class="card" aria-labelledby="name">
       <div class="head">
         <div>
           <p class="eyebrow muted">${car.trim ? `${model} · ${car.trim}` : model}</p>
-          <h2 id="name">${this.href ? html`<a href=${this.href}>${car.name}</a>` : car.name}</h2>
+          <h2 id="name">${this.href ? html`<a href=${this.href}>${name}</a>` : name}</h2>
         </div>
         <div>
-          <span class=${`chip ${TONE[car.status]}`}><span class="dot" aria-hidden="true"></span>${car.status_label}</span>
-          ${car.schedule ? html`<p class="schedule muted">${car.schedule}</p>` : nothing}
+          <span class=${`chip ${TONE[car.status]}`}><span class="dot" aria-hidden="true"></span>${statusLabel(car.status)}</span>
+          ${schedule ? html`<p class="schedule muted">${schedule}</p>` : nothing}
         </div>
       </div>
-      <ts-car-image .src=${car.image_url ?? ""} .alt=${car.name}></ts-car-image>
+      <ts-car-image .src=${car.image_url ?? ""} .alt=${name}></ts-car-image>
       <div class="energy">
         <p><span class="figure">${typeof car.battery_pct === "number" ? `${String(Math.round(car.battery_pct))} %` : "—"}</span><span class="muted">${t("card.battery")}</span></p>
-        <p><span class="figure">${car.range}</span><span class="muted">${t("card.range")}</span></p>
+        <p><span class="figure">${fmt.distance(car.range_km)}</span><span class="muted">${t("card.range")}</span></p>
       </div>
       <ts-battery .level=${car.battery_pct ?? null} .limit=${car.limit_pct ?? null} .charging=${charging}></ts-battery>
-      ${car.note ? html`<p class="note">${car.note}</p>` : nothing}
-      ${car.facts.length > 0
-        ? html`<dl>${car.facts.map((fact) => html`<div><dt>${fact.label}</dt><dd>${fact.value}</dd></div>`)}</dl>`
+      ${note ? html`<p class="note">${note}</p>` : nothing}
+      ${facts.length > 0
+        ? html`<dl>${facts.map((fact) => html`<div><dt>${fact.label}</dt><dd>${fact.value}</dd></div>`)}</dl>`
         : nothing}
-      <p class="muted">${car.updated}</p>
+      <p class="muted">${updatedText(car.updated_at)}</p>
     </article>`;
   }
 }

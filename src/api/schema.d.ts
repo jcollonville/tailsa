@@ -170,6 +170,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/debug": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["debug"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/drives": {
         parameters: {
             query?: never;
@@ -964,6 +980,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             label: string;
+            /** @description `connected`, `disconnected`, `error` or `pending`. */
             status: string;
         };
         AccountJson: {
@@ -1008,12 +1025,24 @@ export interface components {
             wh_per_km?: number | null;
         };
         CarLineJson: {
-            config: string;
-            health: string;
+            /** @description `skipped`, `sent`, `not_sent` or `not_requested`. */
+            config?: string | null;
+            /** @description Telemetry health code. */
+            health?: string | null;
+            /** @description `ok`, `warn` or `bad`. */
             health_tone: string;
-            key: string;
+            /** @description `paired`, `unpaired` or `unknown`. */
+            key?: string | null;
+            /**
+             * Format: int64
+             * @description Seconds since the last telemetry message.
+             */
+            message_age_s?: number | null;
+            /** @description The last message is too old to replace polling. */
+            message_stale: boolean;
             name: string;
-            stream: string;
+            /** @description Tesla's skip reason code. */
+            skip_reason?: string | null;
         };
         ChargeDetail: components["schemas"]["ChargeJson"] & {
             samples: components["schemas"]["ChargeSampleJson"][];
@@ -1083,7 +1112,7 @@ export interface components {
         ChargeListJson: {
             items: components["schemas"]["ChargeListRow"][];
             next?: components["schemas"]["ListCursorJson"] | null;
-            totals: components["schemas"]["FactJson"][];
+            totals: components["schemas"]["ChargeTotalsJson"];
         };
         ChargeListRow: {
             address?: string | null;
@@ -1130,6 +1159,25 @@ export interface components {
             /** Format: date-time */
             recorded_at: string;
         };
+        /** @description Totals over the whole filtered range of charges, ignoring the page cursor. */
+        ChargeTotalsJson: {
+            /** Format: double */
+            cost?: number | null;
+            /** Format: int64 */
+            count: number;
+            /**
+             * Format: double
+             * @description Share of the energy added on DC chargers.
+             */
+            dc_share_pct?: number | null;
+            /**
+             * Format: int64
+             * @description Time plugged in.
+             */
+            duration_s: number;
+            /** Format: double */
+            energy_added_kwh: number;
+        };
         CodeJson: {
             code: string;
         };
@@ -1142,7 +1190,8 @@ export interface components {
         ConnectionJson: {
             admin: boolean;
             deletions: components["schemas"]["DeletableVehicleJson"][];
-            progress: string;
+            /** Format: int32 */
+            required: number;
             revoke_url?: string | null;
             /** @description Other vehicles that share the Tesla account. */
             shared_names: string[];
@@ -1150,8 +1199,14 @@ export interface components {
             show_disconnect: boolean;
             steps: components["schemas"]["GuideStepJson"][];
             sudo: boolean;
+            /**
+             * Format: int32
+             * @description Required steps done, out of `required`.
+             */
+            validated: number;
         };
         CopyJson: {
+            /** @description `domain`, `public_key`, `redirect_uri`, `link`, `port` or `variable`. */
             label: string;
             value: string;
         };
@@ -1164,6 +1219,54 @@ export interface components {
             /** Format: int64 */
             cursor: number;
             source: string;
+        };
+        /**
+         * @description Where the live state comes from.
+         * @enum {string}
+         */
+        DataSource: "polling" | "telemetry" | "fallback";
+        DebugEvent: {
+            /** Format: date-time */
+            at: string;
+            direction: string;
+            /** Format: int64 */
+            id: number;
+            kind: string;
+            text: string;
+        };
+        /** @description Diagnostics for an admin: subsystem status, recent Fleet calls, recent log lines. */
+        DebugJson: {
+            board: components["schemas"]["DebugSnapshot"];
+            logs: components["schemas"]["LogLine"][];
+        };
+        /** @description Everything the board knows, already redacted. */
+        DebugSnapshot: {
+            budget_banner?: string | null;
+            /** @description Most recent last. */
+            events: components["schemas"]["DebugEvent"][];
+            fleet_last_error?: string | null;
+            /** Format: date-time */
+            fleet_last_poll_at?: string | null;
+            /** Format: int32 */
+            fleet_last_status?: number | null;
+            mqtt: components["schemas"]["ServiceJson"];
+            /** @description Poll intervals in seconds: driving, charging, parked, asleep. */
+            poll_intervals_s: number[];
+            telemetry: components["schemas"]["ServiceJson"];
+            /** Format: date-time */
+            token_expires_at?: string | null;
+            /** Format: date-time */
+            token_last_refresh_at?: string | null;
+            token_last_refresh_error?: string | null;
+            token_last_refresh_ok?: boolean | null;
+            token_present?: boolean | null;
+            token_readable: boolean;
+        };
+        /** @description A wheel the car declares. */
+        DeclaredWheelJson: {
+            /** Format: int32 */
+            inches: number;
+            name: string;
         };
         DeletableVehicleJson: {
             /** Format: int64 */
@@ -1278,12 +1381,11 @@ export interface components {
             /** Format: int64 */
             vehicle_id: number;
         };
-        /** @description One page of the console list (same filters, sort and cursor as `/v/{id}/drives`). */
+        /** @description One page of drives, with the list filters, sort and cursor. */
         DriveListJson: {
             items: components["schemas"]["DriveListRow"][];
             next?: components["schemas"]["ListCursorJson"] | null;
-            /** @description Totals over the whole filtered range, formatted in French. */
-            totals: components["schemas"]["FactJson"][];
+            totals: components["schemas"]["DriveTotalsJson"];
         };
         DriveListRow: {
             /** Format: double */
@@ -1331,13 +1433,26 @@ export interface components {
             /** Format: double */
             outside_min_c?: number | null;
         };
+        /** @description Totals over the whole filtered range of drives, ignoring the page cursor. */
+        DriveTotalsJson: {
+            /** Format: int64 */
+            count: number;
+            /** Format: double */
+            distance_km: number;
+            /** Format: int64 */
+            duration_s: number;
+            /** Format: double */
+            energy_kwh?: number | null;
+            /** Format: double */
+            wh_per_km?: number | null;
+        };
         /** @description A setting an admin may change without a restart. */
         EditableSettingJson: {
+            /** @description `polling`, `fleet`, `nominatim`, `mqtt` or `misc`. */
             group: string;
             key: string;
             /** @description `bool`, `integer`, `number` or `text`. */
             kind: string;
-            label: string;
             /** Format: int64 */
             max?: number | null;
             /** Format: int64 */
@@ -1352,23 +1467,30 @@ export interface components {
         ErrorBody: {
             error: string;
         };
-        /** @description A labelled value, already formatted in French as on the server console. */
-        FactJson: {
-            label: string;
-            value: string;
-        };
-        /** @description Fleet API budget, already formatted for display. */
+        /** @description Fleet API budget. */
         FleetFacts: {
             billing_paused: boolean;
+            /**
+             * Format: date-time
+             * @description Tesla has been rejecting calls since then (billing limit).
+             */
             blocked_since?: string | null;
-            daily_cap: string;
-            month_calls: string;
-            month_cost_usd: string;
-            monthly_cap: string;
+            /** Format: int64 */
+            daily_cap: number;
+            /** Format: int64 */
+            month_calls: number;
+            /** Format: double */
+            month_cost_usd: number;
+            /** Format: int64 */
+            monthly_cap: number;
+            /** Format: date-time */
             next_probe?: string | null;
+            /** @description Why `vehicle_data` is paused: `daily_cap`, `monthly_cap`, `billing` or `counters`. */
             pause?: string | null;
-            today_calls: string;
-            today_cost_usd: string;
+            /** Format: int64 */
+            today_calls: number;
+            /** Format: double */
+            today_cost_usd: number;
         };
         FleetUsageJson: {
             /** Format: date-time */
@@ -1417,27 +1539,42 @@ export interface components {
             /** Format: double */
             session_fee?: number | null;
         };
-        /** @description One step of the Tesla connection guide. */
+        /**
+         * @description One step of the Tesla connection guide. Codes only, see
+         *     `crate::connection::build` for the detail codes of each step.
+         */
         GuideStepJson: {
             /** @description `register_partner`, `connect`, `pair` or `resend_telemetry`. */
             action?: string | null;
             cars: components["schemas"]["CarLineJson"][];
+            /** @description What the state rests on, per step. */
             detail: string;
-            help: string;
+            /** @description The Fleet token expires within the hour. */
+            expiring: boolean;
+            /** @description Public key fingerprint, once the `domain` step is done. */
+            fingerprint?: string | null;
+            /** @description `domain`, `app`, `partner`, `account`, `key` or `telemetry`. */
+            id: string;
             /** Format: int32 */
             index: number;
-            /** @description Status word shown next to the title. */
-            label: string;
             manual?: components["schemas"]["ManualJson"] | null;
+            /** @description Scopes the Fleet token lacks. */
+            missing_scopes: string[];
+            /**
+             * Format: int32
+             * @description Step to finish first, when `blocked`.
+             */
+            needs?: number | null;
             optional: boolean;
             /** @description QR code of `pair_url` as an SVG data URL, for an `<img>`. */
             pair_qr?: string | null;
             /** @description Link to open on the phone for `pair`. */
             pair_url?: string | null;
+            /** @description The last token refresh failed. */
+            refresh_failed: boolean;
             show_refresh: boolean;
-            title: string;
-            /** @description `ok`, `warn`, `bad` or `muted`; always paired with `label`. */
-            tone: string;
+            /** @description `done`, `todo`, `error` or `blocked`. */
+            state: string;
         };
         InfoJson: {
             /**
@@ -1455,6 +1592,49 @@ export interface components {
             /** Format: int64 */
             before_id: number;
         };
+        /** @description What the car reports now, beyond its status. */
+        LiveJson: {
+            /** Format: double */
+            charge_energy_added_kwh?: number | null;
+            /** @description The plug state is too old to trust. */
+            charge_unknown: boolean;
+            /**
+             * Format: double
+             * @description While charging.
+             */
+            charger_power_kw?: number | null;
+            data_source: components["schemas"]["DataSource"];
+            /** Format: double */
+            inside_temp_c?: number | null;
+            /** @description DC (Supercharger) session. */
+            is_dc?: boolean | null;
+            locked?: boolean | null;
+            /** Format: double */
+            odometer_km?: number | null;
+            /** Format: double */
+            outside_temp_c?: number | null;
+            sentry?: boolean | null;
+            software_version?: string | null;
+            /**
+             * Format: double
+             * @description While driving.
+             */
+            speed_kmh?: number | null;
+            /**
+             * Format: int64
+             * @description Time to reach the charge limit, while charging.
+             */
+            time_to_full_s?: number | null;
+        };
+        /** @description One stored log line. The text has already been redacted. */
+        LogLine: {
+            /** Format: date-time */
+            at: string;
+            level: string;
+            /** Format: int64 */
+            seq: number;
+            text: string;
+        };
         /** @description A charge typed by hand (no measurements). */
         ManualChargeJson: {
             /** Format: double */
@@ -1467,7 +1647,6 @@ export interface components {
         };
         ManualJson: {
             copies: components["schemas"]["CopyJson"][];
-            text: string;
         };
         MeJson: {
             admin: boolean;
@@ -1496,14 +1675,33 @@ export interface components {
             heading?: number | null;
             /** Format: double */
             height: number;
-            label: string;
             moving: boolean;
             roads: string[];
-            scale_label: string;
+            /**
+             * Format: double
+             * @description Length the scale bar stands for, in metres (0 without a map).
+             */
+            scale_m: number;
             /** Format: double */
             scale_width: number;
             /** Format: double */
             width: number;
+        };
+        /** @description This month's totals for one vehicle, since the first in the car's zone. */
+        MonthJson: {
+            /**
+             * Format: double
+             * @description Absent when no charge has a cost.
+             */
+            cost?: number | null;
+            /** Format: double */
+            distance_km: number;
+            /** Format: int64 */
+            drives: number;
+            /** Format: double */
+            energy_charged_kwh: number;
+            /** Format: double */
+            wh_per_km?: number | null;
         };
         NewTokenJson: {
             /** Format: int64 */
@@ -1525,11 +1723,25 @@ export interface components {
             role: string;
             username: string;
         };
+        /** @description A telemetry problem for one vehicle. */
         NoticeJson: {
             /** @description `true` for a problem (role `alert`), `false` for information. */
             alert: boolean;
-            icon: string;
-            text: string;
+            /**
+             * Format: int64
+             * @description Refused TLS handshakes, for `tls_rejected`.
+             */
+            count?: number | null;
+            /**
+             * @description Tesla's skip reason code (`missing_key`, `unsupported_hardware`,
+             *     `unsupported_firmware`, `max_configs` or another), or the receiver's error.
+             */
+            detail?: string | null;
+            /**
+             * @description `silent_while_online`, `config_skipped`, `config_missing`,
+             *     `retry_scheduled`, `listener_error` or `tls_rejected`.
+             */
+            kind: string;
         };
         Page_ChargeJson: {
             data: {
@@ -1666,6 +1878,7 @@ export interface components {
         };
         PlaceJson: {
             detail?: string | null;
+            /** @description Geofence name, or the address without its house number. */
             name: string;
         };
         PurgeJson: {
@@ -1698,17 +1911,43 @@ export interface components {
             count: number;
             source: string;
         };
-        RecentJson: {
-            from?: string | null;
+        /** @description The newest charge, for the overview. */
+        RecentChargeJson: {
+            /**
+             * Format: int64
+             * @description Elapsed time so far while the charge is in progress.
+             */
+            duration_s?: number | null;
+            /** Format: double */
+            end_battery_level?: number | null;
+            /** Format: double */
+            energy_added_kwh?: number | null;
+            /** Format: int64 */
+            id: number;
+            is_dc?: boolean | null;
+            open: boolean;
+            place?: components["schemas"]["PlaceJson"] | null;
+            /** Format: date-time */
+            start_at: string;
+            /** Format: double */
+            start_battery_level?: number | null;
+        };
+        /** @description The newest drive, for the overview. */
+        RecentDriveJson: {
+            /** Format: double */
+            distance_km?: number | null;
+            /** Format: int32 */
+            duration_s?: number | null;
+            from?: components["schemas"]["PlaceJson"] | null;
             /** Format: int64 */
             id: number;
             /** @description Still in progress. */
             open: boolean;
-            primary: string;
-            secondary: string;
-            to: string;
-            /** @description Local day and time, e.g. « Aujourd'hui · 10:27 ». */
-            when: string;
+            /** Format: date-time */
+            start_at: string;
+            to?: components["schemas"]["PlaceJson"] | null;
+            /** Format: double */
+            wh_per_km?: number | null;
         };
         /** @description Count of drives a bulk recompute touched. */
         RecomputedJson: {
@@ -1730,6 +1969,30 @@ export interface components {
             longitude: number;
             /** Format: date-time */
             recorded_at: string;
+        };
+        /**
+         * @description Charge schedule set in the car, in its local clock. A time is `None` when the
+         *     mode is set without one. Tailsa words it.
+         */
+        Schedule: {
+            /** @description Scheduled charging start is on. */
+            charge: boolean;
+            /** Format: int32 */
+            charge_minute?: number | null;
+            /** @description Scheduled departure is on. */
+            departure: boolean;
+            /**
+             * Format: int32
+             * @description Minutes after midnight of the departure.
+             */
+            departure_minute?: number | null;
+            /** @description Off-peak charging is on. */
+            off_peak: boolean;
+            /**
+             * Format: int32
+             * @description Minutes after midnight when off-peak hours end.
+             */
+            off_peak_end_minute?: number | null;
         };
         /** @description The Sécurité screen. Lists other than `devices` are filled for admins only. */
         SecurityJson: {
@@ -1775,6 +2038,13 @@ export interface components {
             buckets: components["schemas"]["Bucket"][];
             period: string;
         };
+        /** @description State of a background service (MQTT, Fleet Telemetry). */
+        ServiceJson: {
+            detail?: string | null;
+            /** Format: date-time */
+            since?: string | null;
+            state: string;
+        };
         /** @description Who is signed in, what the first sign-in still needs, and the CSRF token. */
         SessionJson: {
             admin: boolean;
@@ -1801,12 +2071,17 @@ export interface components {
         };
         /** @description One row of the effective settings table. */
         SettingJson: {
-            /** @description Key to send to `PUT /api/v1/settings/{key}`, empty when read-only. */
+            /** @description Can be changed with `PUT /api/v1/settings/{key}` (admins). */
+            editable: boolean;
+            /** @description Environment variable, or `DATA_SOURCE` (`polling` or `telemetry`). */
             key: string;
-            label: string;
-            /** @description Where the value comes from: environment, default or réglage. */
+            /**
+             * @description `env`, `default`, `setting`, or `setting_env_hidden` (a stored value
+             *     hides an explicit environment value).
+             */
             source: string;
-            value: string;
+            /** @description Value in force; absent when unset. */
+            value?: string | null;
         };
         /** @description New value for one setting. Blank goes back to the environment. */
         SettingValueJson: {
@@ -1838,8 +2113,11 @@ export interface components {
             earlier_id: number;
             /** Format: date-time */
             earlier_start: string;
-            /** @description Distance between the two endpoints, formatted ("120 m"). */
-            gap: string;
+            /**
+             * Format: double
+             * @description Distance between the end of the first drive and the start of the second.
+             */
+            gap_m?: number | null;
             /** Format: int64 */
             gap_secs: number;
             /** Format: date-time */
@@ -1848,8 +2126,11 @@ export interface components {
             later_id: number;
             /** Format: date-time */
             later_start: string;
-            /** @description Odometer difference, formatted. */
-            odometer_delta: string;
+            /**
+             * Format: double
+             * @description Odometer difference over the gap.
+             */
+            odometer_delta_km?: number | null;
         };
         SplitJson: {
             /**
@@ -2004,42 +2285,45 @@ export interface components {
         SummaryJson: {
             /** Format: double */
             battery_pct?: number | null;
-            facts: components["schemas"]["FactJson"][];
             /** Format: int64 */
             id: number;
             /** @description Same-origin official render, absent when there is none. */
             image_url?: string | null;
-            last_charge?: components["schemas"]["RecentJson"] | null;
-            last_drive?: components["schemas"]["RecentJson"] | null;
+            last_charge?: components["schemas"]["RecentChargeJson"] | null;
+            last_drive?: components["schemas"]["RecentDriveJson"] | null;
+            /** @description Last error Tesla or the poller reported, as received. */
             last_error?: string | null;
             /** Format: double */
             limit_pct?: number | null;
+            live: components["schemas"]["LiveJson"];
             /** @description Projected mini-map; no coordinates leave the server. */
             mini_map: components["schemas"]["MiniMapModel"];
             model?: string | null;
             /** @description This month's totals for the vehicle. */
-            month: components["schemas"]["FactJson"][];
-            name: string;
-            /** @description One line under the battery, such as the charging power and time to full. */
-            note?: string | null;
+            month: components["schemas"]["MonthJson"];
+            /** @description Name given in the Tesla app; absent when the car has none. */
+            name?: string | null;
             place?: components["schemas"]["PlaceJson"] | null;
-            /** @description Formatted range, e.g. « 349 km ». */
-            range: string;
-            schedule?: string | null;
+            /** Format: double */
+            range_km?: number | null;
+            schedule?: components["schemas"]["Schedule"] | null;
             status: components["schemas"]["StatusKey"];
-            status_label: string;
             telemetry_notice?: components["schemas"]["NoticeJson"] | null;
             trim?: string | null;
-            /** @description « il y a 3 min ». */
-            updated: string;
+            /** @description Last time the car reported data. */
             updated_at?: string | null;
         };
-        /** @description Facts the System screen shows, shared by the console and Tailsa. */
+        /** @description Facts the System screen shows. */
         SystemFacts: {
             accounts: components["schemas"]["AccountFacts"][];
+            /** @description `local`, `oidc` or `both`, as configured. */
             auth_mode: string;
             cursors: components["schemas"]["CursorFacts"][];
-            database_size: string;
+            /**
+             * Format: int64
+             * @description Size of the database on disk; absent when it could not be read.
+             */
+            database_bytes?: number | null;
             /** Format: int64 */
             default_rows: number;
             fleet: components["schemas"]["FleetFacts"];
@@ -2047,6 +2331,7 @@ export interface components {
             migrations: number;
             oidc_configured: boolean;
             proxy_allowlist: number;
+            /** @description `default_partition` or `partition_horizon`. */
             storage_alert?: string | null;
         };
         /** @description The System screen, with what this session may do. */
@@ -2138,17 +2423,21 @@ export interface components {
         WheelOptionJson: {
             /** @description Code to send to `PUT /api/v1/vehicles/{id}/wheels` and as `?wheel=` of `car.png`. */
             code: string;
-            /** @description French label of what the render draws. */
-            label: string;
+            /** @description `silver`, `black`, `grey`, `grey_covers` or `black_silver`. */
+            finish?: string | null;
+            /** Format: int32 */
+            inches?: number | null;
+            /** @description Tesla's design name, when it has one. */
+            name?: string | null;
+            red_calipers: boolean;
         };
         /** @description The wheel preference of one vehicle. */
         WheelsJson: {
-            /** @description Text of the Automatique option, naming the wheel the car declares. */
-            auto_label: string;
             /** @description The code Automatique resolves to, `null` when the car has no render. */
             auto_wheel?: string | null;
             /** @description Whether this session may change the preference (an admin session). */
             can_edit: boolean;
+            declared?: components["schemas"]["DeclaredWheelJson"] | null;
             /** @description Wheels the render can draw for this body; empty when there is no render. */
             options: components["schemas"]["WheelOptionJson"][];
             /** @description The wheel picked in Réglages, `null` for Automatique. */
@@ -2523,6 +2812,33 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    debug: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DebugJson"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

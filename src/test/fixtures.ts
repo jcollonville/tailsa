@@ -4,10 +4,12 @@ import type {
   Charge,
   ChargeDetail,
   ChargeRow,
+  ChargeTotals,
   Connection,
   Drive,
   DriveDetail,
   DriveRow,
+  DriveTotals,
   Info,
   Me,
   Security,
@@ -22,7 +24,7 @@ import type {
   Wheels,
 } from "../api/client.js";
 
-export const info: Info = { api_version: 1, server_version: "0.1.0", server_revision: "test", web: null };
+export const info: Info = { api_version: 2, server_version: "0.1.0", server_revision: "test", web: null };
 export const me: Me = { username: "demo", admin: false, sudo: false, last_vehicle: 1, csrf: "csrf-test" };
 export const session: Session = {
   signed_in: true,
@@ -128,15 +130,22 @@ export function summary(id: number): Summary {
     name: id === 1 ? "Voiture A" : "Voiture B",
     model: "Model 3",
     status: "parked",
-    status_label: "Garée",
     battery_pct: 75,
     limit_pct: 80,
-    range: "300 km",
-    updated: "Mis à jour à l'instant",
-    facts: [{ label: "Portes", value: "Verrouillées" }],
-    month: [{ label: "Distance", value: "500 km" }],
-    mini_map: { empty: true, roads: [], label: "Position inconnue", moving: false, width: 360, height: 220, scale_label: "", scale_width: 0 },
-    last_drive: { id: 41, when: "Hier · 09:00", from: "Maison", to: "Bureau", primary: "23,4 km", secondary: "30 min", open: false },
+    range_km: 300,
+    updated_at: new Date().toISOString(),
+    live: { locked: true, charge_unknown: false, data_source: "polling" },
+    month: { distance_km: 500, drives: 12, wh_per_km: 150, energy_charged_kwh: 80, cost: null },
+    mini_map: { empty: true, roads: [], moving: false, width: 360, height: 220, scale_m: 0, scale_width: 0 },
+    last_drive: {
+      id: 41,
+      start_at: new Date(Date.now() - 86_400_000).toISOString(),
+      open: false,
+      from: { name: "Maison" },
+      to: { name: "Bureau" },
+      distance_km: 23.4,
+      duration_s: 1800,
+    },
   };
 }
 
@@ -170,10 +179,8 @@ export const chargeRow: ChargeRow = {
   source: "poll",
 };
 
-export const totals = [
-  { label: "Trajets", value: "1" },
-  { label: "Distance", value: "23,4 km" },
-];
+export const driveTotals: DriveTotals = { count: 1, distance_km: 23.4, duration_s: 1800, energy_kwh: 3.5, wh_per_km: 150 };
+export const chargeTotals: ChargeTotals = { count: 1, energy_added_kwh: 30, duration_s: 10800, cost: 6.3, dc_share_pct: 0 };
 
 export const candidate: SplitCandidate = {
   earlier_id: 40,
@@ -182,9 +189,9 @@ export const candidate: SplitCandidate = {
   later_id: 41,
   later_start: "2026-11-30T07:22:00Z",
   later_end: "2026-11-30T07:50:00Z",
-  gap: "40 m",
+  gap_m: 40,
   gap_secs: 120,
-  odometer_delta: "0,1 km",
+  odometer_delta_km: 0.1,
 };
 
 export const quality: Quality = {
@@ -196,30 +203,30 @@ export const quality: Quality = {
 
 export const wheels: Wheels = {
   selected: null,
-  auto_label: "Automatique (d'après la voiture : Gemini 19 pouces)",
+  declared: { name: "Gemini", inches: 19 },
   auto_wheel: "WY19B",
   options: [
-    { code: "WY18B", label: "Aero 18 pouces" },
-    { code: "WY19B", label: "Gemini 19 pouces, enjoliveurs gris" },
-    { code: "WY20P", label: "Induction 20 pouces, noires" },
+    { code: "WY18B", name: "Aero", inches: 18, red_calipers: false },
+    { code: "WY19B", name: "Gemini", inches: 19, finish: "grey_covers", red_calipers: false },
+    { code: "WY20P", name: "Induction", inches: 20, finish: "black", red_calipers: false },
   ],
   can_edit: true,
 };
 
 export const settings: Settings = {
   rows: [
-    { key: "POLL_PARKED_SECS", label: "Poll à l'arrêt (s)", value: "900", source: "défaut" },
-    { key: "", label: "Base de données", value: "configurée", source: "environnement" },
+    { key: "POLL_PARKED_SECS", value: "900", source: "default", editable: true },
+    { key: "TESLA_DOMAIN", value: "logger.example", source: "env", editable: false },
   ],
   editable: [
-    { key: "POLL_PARKED_SECS", label: "Poll à l'arrêt", group: "Polling", kind: "integer", min: 60, max: 86400 },
-    { key: "ENERGY_PRICE_PER_KWH", label: "Prix du kWh", group: "Divers", kind: "number" },
-    { key: "MQTT_ENABLED", label: "MQTT", group: "MQTT", kind: "bool" },
+    { key: "POLL_PARKED_SECS", group: "polling", kind: "integer", min: 60, max: 86400 },
+    { key: "ENERGY_PRICE_PER_KWH", group: "misc", kind: "number" },
+    { key: "MQTT_ENABLED", group: "mqtt", kind: "bool" },
   ],
 };
 
 export const system: SystemInfo = {
-  database_size: "120 MB",
+  database_bytes: 125_829_120,
   migrations: 20,
   default_rows: 0,
   storage_alert: null,
@@ -229,12 +236,12 @@ export const system: SystemInfo = {
   fleet: {
     pause: null,
     billing_paused: false,
-    today_calls: "12",
-    today_cost_usd: "0,024",
-    month_calls: "300",
-    month_cost_usd: "0,600",
-    daily_cap: "1 000",
-    monthly_cap: "20 000",
+    today_calls: 12,
+    today_cost_usd: 0.024,
+    month_calls: 300,
+    month_cost_usd: 0.6,
+    daily_cap: 1000,
+    monthly_cap: 20000,
     blocked_since: null,
     next_probe: null,
   },
@@ -247,33 +254,37 @@ export const system: SystemInfo = {
 export const connection: Connection = {
   admin: true,
   sudo: false,
-  progress: "3 étapes sur 5",
+  validated: 3,
+  required: 5,
   steps: [
     {
       index: 1,
-      title: "Domaine",
+      id: "app",
       optional: false,
-      label: "Validé",
-      tone: "ok",
-      detail: "Clé publique trouvée.",
-      help: "",
+      state: "done",
+      detail: "configured",
+      missing_scopes: [],
+      expiring: false,
+      refresh_failed: false,
       action: null,
       show_refresh: false,
       cars: [],
     },
     {
-      index: 2,
-      title: "Clé virtuelle",
+      index: 4,
+      id: "key",
       optional: false,
-      label: "À faire",
-      tone: "warn",
-      detail: "Ajoutez la clé sur la voiture.",
-      help: "Ouvrez le lien sur le téléphone.",
+      state: "todo",
+      detail: "add_key",
+      missing_scopes: [],
+      expiring: false,
+      refresh_failed: false,
       action: "pair",
       pair_url: "https://example.invalid/pair",
       pair_qr: "data:image/svg+xml;base64,PHN2Zy8+",
+      manual: { copies: [{ label: "link", value: "https://example.invalid/pair" }] },
       show_refresh: true,
-      cars: [{ name: "Voiture A", key: "à faire", config: "—", stream: "—", health: "Inconnu", health_tone: "muted" }],
+      cars: [{ name: "Voiture A", key: "unpaired", message_stale: false, health_tone: "" }],
     },
   ],
   shared_names: [],
@@ -324,8 +335,8 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
       }),
     temperatureBins: () => Promise.resolve([{ temp_c_bucket: 5, distance_km: 300, wh_per_km: 170 }]),
     stats: () => Promise.reject(new Error("unused")),
-    driveList: () => Promise.resolve({ items: [driveRow], totals, next: null }),
-    chargeList: () => Promise.resolve({ items: [chargeRow], totals, next: null }),
+    driveList: () => Promise.resolve({ items: [driveRow], totals: driveTotals, next: null }),
+    chargeList: () => Promise.resolve({ items: [chargeRow], totals: chargeTotals, next: null }),
     splitCandidates: () => Promise.resolve([candidate]),
     quality: () => Promise.resolve(quality),
     editDrive: () => Promise.resolve(),

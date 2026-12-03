@@ -1,10 +1,11 @@
 import { LitElement, css, html, nothing, svg } from "lit";
 import { LocaleController, t } from "../i18n/i18n.js";
-import type { Charge, ChargeRow, Drive, DriveRow, Schemas } from "../api/client.js";
+import type { Charge, ChargeRow, Drive, DriveRow } from "../api/client.js";
 import { clock, dayLabel, duration, efficiency, fmt, number, place, unit } from "../lib/format.js";
 import { shared } from "../theme/shared.js";
 
-export type Recent = Schemas["RecentJson"];
+export type { RecentView as Recent } from "../lib/describe.js";
+import type { RecentView as Recent } from "../lib/describe.js";
 
 const rowStyles = css`
   :host {
@@ -284,7 +285,7 @@ export class TsRecentCard extends LitElement {
       ${recent === null
         ? html`<p class="muted">${this.empty}</p>`
         : html`<a class="item" href=${this.href}>
-            <p class="muted">${recent.when}${recent.open ? " · en cours" : ""}</p>
+            <p class="muted">${recent.when}${recent.open ? ` · ${t("charge.ongoing")}` : ""}</p>
             <p class="route">${recent.from ? html`${recent.from} → ` : nothing}${recent.to}</p>
             <p class="metrics"><span>${recent.primary}</span><span class="muted">${recent.secondary}</span></p>
           </a>`}

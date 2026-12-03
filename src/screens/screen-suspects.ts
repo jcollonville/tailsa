@@ -5,6 +5,7 @@ import { confirmDialog, openDialog, type Confirmation } from "../components/conf
 import { formStyles } from "../components/forms.js";
 import { clock, dayLabel } from "../lib/format.js";
 import { t } from "../i18n/i18n.js";
+import { gapDistance, odometerDelta } from "../lib/describe.js";
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 
 /** "Trajets peut-être coupés": consecutive drives close in time and place, each pair can be merged. */
@@ -71,7 +72,7 @@ export class ScreenSuspects extends Screen {
                     <a href=${href({ name: "drive", vehicle: v, id: item.earlier_id })}>Trajet ${clock(item.earlier_start, timeZone)} → ${clock(item.earlier_end, timeZone)}</a><br />
                     <a href=${href({ name: "drive", vehicle: v, id: item.later_id })}>Trajet ${clock(item.later_start, timeZone)} → ${clock(item.later_end, timeZone)}</a>
                   </p>
-                  <p class="muted">${t("suspects.gap", Math.round(item.gap_secs / 60), item.gap, item.odometer_delta)}</p>
+                  <p class="muted">${t("suspects.gap", Math.round(item.gap_secs / 60), gapDistance(item.gap_m), odometerDelta(item.odometer_delta_km))}</p>
                   <button type="button" ?disabled=${this.busy}
                     @click=${(event: Event) => {
                       this.opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;

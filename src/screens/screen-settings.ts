@@ -2,9 +2,19 @@ import { css, html, nothing, type PropertyValues } from "lit";
 import type { EditableSetting, Settings, Vehicle, Wheels } from "../api/client.js";
 import "../components/ts-car-image.js";
 import { field, focusFirstError, formStyles, text, type FieldErrors } from "../components/forms.js";
+import { autoWheelLabel, settingGroup, settingLabel, settingSource, settingValue, wheelLabel } from "../lib/describe.js";
 import { localePreference, setLocalePreference, t, type LocalePreference } from "../i18n/i18n.js";
 import { setThemePreference, themePreference, type ThemePreference } from "../app/theme-preference.js";
 import { Screen, type Load, type RefreshOptions } from "./common.js";
+
+/** A refusal about the value itself, shown next to the field rather than above the form. */
+function isFieldRefusal(text: string): boolean {
+  const between = t("refusal.between", "\u0000", "\u0001").replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace("\u0000", "\\d+").replace("\u0001", "\\d+");
+  return (
+    new RegExp(`^${between}$`).test(text) ||
+    [t("refusal.bool"), t("refusal.integer"), t("refusal.number"), t("refusal.https"), t("refusal.url")].includes(text)
+  );
+}
 
 /** Unit shown in the label, read from the setting key. */
 export function settingUnit(key: string): string | undefined {
@@ -182,7 +192,7 @@ export class ScreenSettings extends Screen {
           <table>
             <thead><tr><th scope="col">${t("settings.colSetting")}</th><th scope="col">${t("settings.colValue")}</th><th scope="col">${t("settings.colSource")}</th></tr></thead>
             <tbody>
-              ${settings.rows.map((row) => html`<tr><th scope="row">${row.label}</th><td>${row.value}</td><td>${row.source}</td></tr>`)}
+              ${settings.rows.map((row) => html`<tr><th scope="row">${settingLabel(row.key)}</th><td>${settingValue(row.key, row.value)}</td><td>${settingSource(row.source)}</td></tr>`)}
             </tbody>
           </table>
         </div>
@@ -269,10 +279,10 @@ export class ScreenSettings extends Screen {
           <label for="key">${t("settings.colSetting")}</label>
           <select id="key" name="key" @change=${this.onKey}>
             ${groups.map(
-              (group) => html`<optgroup label=${group}>
+              (group) => html`<optgroup label=${settingGroup(group)}>
                 ${settings.editable
                   .filter((item) => item.group === group)
-                  .map((item) => html`<option value=${item.key} ?selected=${item.key === spec.key}>${item.label}</option>`)}
+                  .map((item) => html`<option value=${item.key} ?selected=${item.key === spec.key}>${settingLabel(item.key)}</option>`)}
               </optgroup>`,
             )}
           </select>
@@ -303,8 +313,9 @@ export class ScreenSettings extends Screen {
   private wheelForm(car: Vehicle, wheels: Wheels) {
     const name = car.name ?? t("nav.carN", car.id);
     const picked = this.picked[car.id] ?? "";
-    const pickedLabel =
-      picked === "" ? wheels.auto_label : (wheels.options.find((wheel) => wheel.code === picked)?.label ?? wheels.auto_label);
+    const auto = autoWheelLabel(wheels.declared);
+    const pickedWheel = wheels.options.find((wheel) => wheel.code === picked);
+    const pickedLabel = picked === "" || pickedWheel === undefined ? auto : wheelLabel(pickedWheel);
     const url = (code: string | null | undefined) => (code ? `/api/v1/vehicles/${String(car.id)}/car.png?wheel=${code}` : "");
     const option = (value: string, label: string, preview: string | null | undefined) => html`<label class="wheel-option">
       <input type="radio" name="wheel-${String(car.id)}" value=${value} .checked=${picked === value} @change=${() => {
@@ -320,8 +331,8 @@ export class ScreenSettings extends Screen {
       <div class="wheel-layout">
         <fieldset class="wheel-picker" ?disabled=${!wheels.can_edit}>
           <legend>${t("settings.wheels")}</legend>
-          ${option("", wheels.auto_label, wheels.auto_wheel)}
-          ${wheels.options.map((wheel) => option(wheel.code, wheel.label, wheel.code))}
+          ${option("", auto, wheels.auto_wheel)}
+          ${wheels.options.map((wheel) => option(wheel.code, wheelLabel(wheel), wheel.code))}
         </fieldset>
         <ts-car-image class="wheel-preview" src=${url(picked === "" ? wheels.auto_wheel : picked)} alt=${t("settings.preview", name, pickedLabel)}></ts-car-image>
       </div>
@@ -373,7 +384,7 @@ export class ScreenSettings extends Screen {
     if (problem === null) {
       const failure = await this.perform(
         (api) => api.saveSetting(spec.key, value, vehicle),
-        value === "" ? t("settings.resetDone", spec.label) : t("settings.saved", spec.label, value),
+        value === "" ? t("settings.resetDone", settingLabel(spec.key)) : t("settings.saved", settingLabel(spec.key), value),
       );
       if (failure === null) {
         this.editing = false;
@@ -382,7 +393,7 @@ export class ScreenSettings extends Screen {
         if (load.state === "ready") this.load = load;
         return;
       }
-      if (/^Indiquez|^Cette adresse|^L'adresse/.test(failure)) this.errors = { value: failure };
+      if (isFieldRefusal(failure)) this.errors = { value: failure };
       else this.formError = failure;
     }
     await this.updateComplete;

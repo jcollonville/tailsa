@@ -1,5 +1,6 @@
 import { LitElement, css, nothing, svg } from "lit";
 import { LocaleController, t } from "../i18n/i18n.js";
+import { scaleLabel } from "../lib/describe.js";
 import type { Schemas } from "../api/client.js";
 import { shared } from "../theme/shared.js";
 
@@ -79,13 +80,16 @@ export class TsMiniMap extends LitElement {
     `,
   ];
 
-  static override properties = { model: { attribute: false } };
+  static override properties = { model: { attribute: false }, place: {} };
 
   declare model: MiniMapModel | null;
+  /** Name of the place, read out with the map. */
+  declare place: string;
 
   constructor() {
     super();
     this.model = null;
+    this.place = "";
   }
 
   override render() {
@@ -96,7 +100,7 @@ export class TsMiniMap extends LitElement {
     const cx = width / 2;
     const cy = height / 2;
     const heading = model.heading;
-    return svg`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label=${model.label || t("map.unknown")}>
+    return svg`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label=${model.empty ? t("map.unknown") : t("map.at", this.place || t("rows.unknownPlace"))}>
       <rect class="bg" width=${width} height=${height}></rect>
       ${model.empty ? nothing : model.roads.map((road) => svg`<path class="road" d=${road}></path>`)}
       ${model.moving ? svg`<circle class="pulse" cx=${cx} cy=${cy} r="26"></circle>` : nothing}
@@ -108,10 +112,10 @@ export class TsMiniMap extends LitElement {
                 transform=${`rotate(${String(Math.round(heading))} ${String(cx)} ${String(cy)})`}></path>`
             : nothing}
           <circle class="car" cx=${cx} cy=${cy} r="7"></circle>
-          ${model.scale_label
+          ${model.scale_m > 0
             ? svg`<g class="scale" transform=${`translate(16 ${String(Math.round(height - 16))})`}>
                 <path d=${`M0 -4 V0 H${model.scale_width.toFixed(1)} V-4`}></path>
-                <text x=${(model.scale_width + 6).toFixed(1)} y="-2">${model.scale_label}</text></g>`
+                <text x=${(model.scale_width + 6).toFixed(1)} y="-2">${scaleLabel(model.scale_m)}</text></g>`
             : nothing}`}
     </svg>`;
   }

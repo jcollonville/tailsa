@@ -4,6 +4,7 @@ import { href } from "../app/routes.js";
 import { confirmDialog, openDialog, type Confirmation } from "../components/confirm.js";
 import { formStyles } from "../components/forms.js";
 import { t } from "../i18n/i18n.js";
+import { carLineText, copyLabel, stepDetail, stepHelp, stepManual, stepState, stepTitle, stepTone } from "../lib/describe.js";
 import { Screen, type Load, type RefreshOptions } from "./common.js";
 
 /** Status words always come with a shape (✓, !, ✕, ·): never colour alone. */
@@ -54,7 +55,7 @@ export class ScreenConnection extends Screen {
     return this.show(this.load, t("conn.title"), (connection) => html`<div class="stack">
       <h1>${t("conn.title")}</h1>
       ${this.statusRegion()}
-      <p><strong>${t("conn.progress")}</strong> ${connection.progress}</p>
+      <p><strong>${t("conn.progress")}</strong> ${t("conn.progressText", connection.validated, connection.required)}</p>
       ${connection.shared_ok && connection.shared_names.length > 0
         ? html`<p class="muted">${t("conn.shared", connection.shared_names.join(", "))}</p>`
         : nothing}
@@ -69,15 +70,15 @@ export class ScreenConnection extends Screen {
   private step(step: GuideStep) {
     const id = `step-${String(step.index)}`;
     return html`<li class="card" aria-labelledby=${id}>
-      <h2 id=${id}>${String(step.index + 1)}. ${step.title}${step.optional ? t("conn.optional") : ""}</h2>
-      <p><strong>${TONE_MARK[step.tone] ?? "·"} ${step.label}</strong></p>
-      ${step.detail ? html`<p>${step.detail}</p>` : nothing}
-      ${step.help ? html`<p class="muted">${step.help}</p>` : nothing}
+      <h2 id=${id}>${String(step.index + 1)}. ${stepTitle(step)}${step.optional ? t("conn.optional") : ""}</h2>
+      <p><strong>${TONE_MARK[stepTone(step)] ?? "·"} ${stepState(step)}</strong></p>
+      <p>${stepDetail(step)}</p>
+      ${stepHelp(step) ? html`<p class="muted">${stepHelp(step)}</p>` : nothing}
       ${step.cars.length > 0
         ? html`<ul>
             ${step.cars.map(
               (car) => html`<li>
-                <strong>${car.name}</strong>${car.key ? t("conn.key", car.key) : ""}${car.config ? t("conn.config", car.config) : ""}${car.stream ? ` — ${car.stream}` : ""}${car.health ? ` — ${TONE_MARK[car.health_tone] ?? "·"} ${car.health}` : ""}
+                <strong>${car.name}</strong>${carLineText(car) ? ` — ${carLineText(car)}` : ""}
               </li>`,
             )}
           </ul>`
@@ -89,7 +90,7 @@ export class ScreenConnection extends Screen {
           : nothing}
       </div>
       ${step.manual
-        ? html`<p class="muted">${step.manual.text}${step.manual.copies.map((copy) => html`<br />${copy.label} <code>${copy.value}</code>`)}</p>`
+        ? html`<p class="muted">${stepManual(step)}${step.manual.copies.map((copy) => html`<br />${copyLabel(copy.label)} <code>${copy.value}</code>`)}</p>`
         : nothing}
     </li>`;
   }

@@ -6,7 +6,8 @@ import "../components/ts-rows.js";
 import "../components/ts-summary-strip.js";
 import "../components/ts-vehicle-card.js";
 import { t } from "../i18n/i18n.js";
-import { Screen, type Load, type RefreshOptions } from "./common.js";
+import { carName, monthFacts, noticeText, recentCharge, recentDrive } from "../lib/describe.js";
+import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 
 /** Vehicle overview: hero card, position, last drive and charge, month totals. */
 export class ScreenOverview extends Screen {
@@ -31,21 +32,21 @@ export class ScreenOverview extends Screen {
     const load = await this.fetch((api) => api.summary(vehicle));
     if (vehicle !== this.vehicle) return;
     this.load = this.settle(this.load, load, quiet);
-    if (!quiet && load.state === "ready") this.announceTitle(load.data.name);
+    if (!quiet && load.state === "ready") this.announceTitle(carName(load.data));
   }
 
   override render() {
     return this.show(this.load, t("overview.title"), (car) => {
       const v = this.vehicle;
       return html`<div class="stack">
-        <h1 class="visually-hidden">${t("overview.heading", car.name)}</h1>
+        <h1 class="visually-hidden">${t("overview.heading", carName(car))}</h1>
         ${car.telemetry_notice ? this.telemetryNotice(car.telemetry_notice) : nothing}
         ${car.last_error ? html`<p class="notice alert" role="alert"><strong>${t("common.errorLabel")}</strong> ${car.last_error}</p>` : nothing}
         <div class="grid-2">
           <ts-vehicle-card .summary=${car}></ts-vehicle-card>
           <section class="card" aria-labelledby="where">
             <h2 id="where">${t("overview.position")}</h2>
-            <ts-mini-map .model=${car.mini_map}></ts-mini-map>
+            <ts-mini-map .model=${car.mini_map} place=${car.place?.name ?? ""}></ts-mini-map>
             ${car.place
               ? html`<p><strong>${car.place.name}</strong>${car.place.detail ? html`<br /><span class="muted">${car.place.detail}</span>` : nothing}</p>`
               : html`<p class="muted">${t("overview.unknownPosition")}</p>`}
@@ -55,7 +56,7 @@ export class ScreenOverview extends Screen {
           <ts-recent-card
             heading=${t("overview.lastDrive")}
             empty=${t("overview.noDrive")}
-            .recent=${car.last_drive ?? null}
+            .recent=${car.last_drive ? recentDrive(car.last_drive, localTimeZone()) : null}
             href=${car.last_drive ? href({ name: "drive", vehicle: v, id: car.last_drive.id }) : ""}
             list-href=${href(listRoute("drives", v))}
             list-label=${t("overview.allDrives")}
@@ -63,25 +64,23 @@ export class ScreenOverview extends Screen {
           <ts-recent-card
             heading=${t("overview.lastCharge")}
             empty=${t("overview.noCharge")}
-            .recent=${car.last_charge ?? null}
+            .recent=${car.last_charge ? recentCharge(car.last_charge, localTimeZone()) : null}
             href=${car.last_charge ? href({ name: "charge", vehicle: v, id: car.last_charge.id }) : ""}
             list-href=${href(listRoute("charges", v))}
             list-label=${t("overview.allCharges")}
           ></ts-recent-card>
         </div>
-        ${car.month.length > 0
-          ? html`<section class="card" aria-labelledby="month">
-              <h2 id="month">${t("overview.month")}</h2>
-              <ts-summary-strip .facts=${car.month}></ts-summary-strip>
-            </section>`
-          : nothing}
+        <section class="card" aria-labelledby="month">
+          <h2 id="month">${t("overview.month")}</h2>
+          <ts-summary-strip .facts=${monthFacts(car.month)}></ts-summary-strip>
+        </section>
       </div>`;
     });
   }
 
   private telemetryNotice(notice: NonNullable<Summary["telemetry_notice"]>) {
     return html`<p class=${notice.alert ? "notice alert" : "notice"} role=${notice.alert ? "alert" : "status"}>
-      ${notice.alert ? html`<strong>${t("common.warningLabel")}</strong> ` : nothing}${notice.text}
+      ${notice.alert ? html`<strong>${t("common.warningLabel")}</strong> ` : nothing}${noticeText(notice)}
     </p>`;
   }
 }

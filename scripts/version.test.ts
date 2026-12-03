@@ -8,7 +8,7 @@ describe("versionInfo", () => {
       name: "tailsa-web",
       version: "0.1.0",
       revision: "0123456789abcdef0123456789abcdef01234567",
-      api: 1,
+      api: 2,
     });
   });
 

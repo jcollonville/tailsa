@@ -267,6 +267,246 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["security"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["set_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/devices/{family}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revoke_device"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/passkeys/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["passkey_finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/passkeys/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["passkey_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["change_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/sessions/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revoke_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/sudo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sudo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/tokens/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revoke_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["start_totp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/totp/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirm_totp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["session_state"];
+        put?: never;
+        post: operations["sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sign_out"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -703,6 +943,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccessChangeJson: {
+            /** @description `owner`, `viewer`, or null to remove the access. */
+            role?: string | null;
+            /** Format: int64 */
+            user_id: number;
+            /** Format: int64 */
+            vehicle_id: number;
+        };
+        AccessJson: {
+            role: string;
+            /** Format: int64 */
+            user_id: number;
+            username: string;
+            vehicle: string;
+            /** Format: int64 */
+            vehicle_id: number;
+        };
         AccountFacts: {
             /** Format: int64 */
             id: number;
@@ -711,6 +968,12 @@ export interface components {
         };
         AccountJson: {
             label: string;
+        };
+        AuditJson: {
+            action: string;
+            /** Format: date-time */
+            at: string;
+            outcome: string;
         };
         Bucket: {
             /** Format: double */
@@ -867,6 +1130,9 @@ export interface components {
             /** Format: date-time */
             recorded_at: string;
         };
+        CodeJson: {
+            code: string;
+        };
         /** @description Typed confirmation for a destructive action. */
         ConfirmJson: {
             /** @description `disconnect` for the Fleet tokens, the vehicle name for a deletion. */
@@ -904,6 +1170,14 @@ export interface components {
             id: number;
             /** @description Name to type back to confirm the deletion. */
             name: string;
+        };
+        DeviceJson: {
+            /** Format: date-time */
+            expires: string;
+            family_id: string;
+            label: string;
+            /** Format: date-time */
+            last_used: string;
         };
         DriveDetail: components["schemas"]["DriveJson"] & {
             elevation: components["schemas"]["DriveElevation"];
@@ -1231,6 +1505,26 @@ export interface components {
             /** Format: double */
             width: number;
         };
+        NewTokenJson: {
+            /** Format: int64 */
+            expires_days?: number | null;
+            name: string;
+            /** @description Among `read`, `read:live`, `write`, `admin`. Empty: `read` and `read:live`. */
+            scopes?: string[];
+            /** @description Limit to these vehicles. Empty: all the vehicles the token's user sees. */
+            vehicle_ids?: number[];
+        };
+        /** @description The new token, shown once. */
+        NewTokenSecretJson: {
+            token: string;
+        };
+        NewUserJson: {
+            /** @description At least 12 characters; the user changes it at first sign-in. */
+            password: string;
+            /** @description `admin` or `user`. */
+            role: string;
+            username: string;
+        };
         NoticeJson: {
             /** @description `true` for a problem (role `alert`), `false` for information. */
             alert: boolean;
@@ -1365,6 +1659,11 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        PasswordJson: {
+            confirm: string;
+            current: string;
+            password: string;
+        };
         PlaceJson: {
             detail?: string | null;
             name: string;
@@ -1416,6 +1715,10 @@ export interface components {
             /** Format: int64 */
             drives: number;
         };
+        /** @description Shown once: each code signs in once in place of the authenticator. */
+        RecoveryCodesJson: {
+            recovery_codes: string[];
+        };
         RefreshJson: {
             /** @description Anti-CSRF token to send as `X-CSRF-Token` on state-changing requests. */
             csrf: string;
@@ -1427,6 +1730,20 @@ export interface components {
             longitude: number;
             /** Format: date-time */
             recorded_at: string;
+        };
+        /** @description The Sécurité screen. Lists other than `devices` are filled for admins only. */
+        SecurityJson: {
+            access: components["schemas"]["AccessJson"][];
+            admin: boolean;
+            audit: components["schemas"]["AuditJson"][];
+            /** @description This user's remembered devices. */
+            devices: components["schemas"]["DeviceJson"][];
+            sessions: components["schemas"]["SessionLineJson"][];
+            sudo: boolean;
+            tokens: components["schemas"]["TokenJson"][];
+            totp_enabled: boolean;
+            username: string;
+            users: components["schemas"]["UserJson"][];
         };
         SeriesPoint: {
             /** Format: double */
@@ -1458,6 +1775,30 @@ export interface components {
             buckets: components["schemas"]["Bucket"][];
             period: string;
         };
+        /** @description Who is signed in, what the first sign-in still needs, and the CSRF token. */
+        SessionJson: {
+            admin: boolean;
+            /** @description Echo in `X-CSRF-Token` on every state-changing request. */
+            csrf: string;
+            /** @description The password must be changed before anything else. */
+            must_change_password: boolean;
+            /** @description The first sign-in is not finished: only the security setup routes answer. */
+            needs_setup: boolean;
+            signed_in: boolean;
+            sudo: boolean;
+            /** @description Two-factor authentication is set up. */
+            totp_enabled: boolean;
+            username?: string | null;
+        };
+        SessionLineJson: {
+            /** @description This browser's own session. */
+            current: boolean;
+            /** @description Pass to `/api/v1/security/sessions/{id}/revoke`. */
+            id: string;
+            /** Format: date-time */
+            last_seen: string;
+            username: string;
+        };
         /** @description One row of the effective settings table. */
         SettingJson: {
             /** @description Key to send to `PUT /api/v1/settings/{key}`, empty when read-only. */
@@ -1480,6 +1821,14 @@ export interface components {
             /** @description Empty unless the session is an admin. */
             editable: components["schemas"]["EditableSettingJson"][];
             rows: components["schemas"]["SettingJson"][];
+        };
+        SignInJson: {
+            password: string;
+            /** @description Remember this device (only after a full sign-in with a second factor). */
+            remember?: boolean;
+            /** @description Authenticator or recovery code, when two-factor authentication is on. */
+            totp?: string;
+            username?: string;
         };
         /** @description A pair of drives that look split by a short moving gap. */
         SplitCandidateJson: {
@@ -1648,6 +1997,9 @@ export interface components {
         };
         /** @enum {string} */
         StatusKey: "driving" | "charging" | "plugged" | "parked" | "asleep" | "offline" | "updating" | "unknown";
+        SudoJson: {
+            password: string;
+        };
         /** @description Everything the overview and fleet cards show for one vehicle. */
         SummaryJson: {
             /** Format: double */
@@ -1709,6 +2061,34 @@ export interface components {
             temp_c_bucket: number;
             /** Format: double */
             wh_per_km?: number | null;
+        };
+        TokenJson: {
+            active: boolean;
+            /** Format: date-time */
+            expires_at?: string | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            scopes: string[];
+        };
+        /** @description A pending authenticator secret, to scan or type, then confirm with a code. */
+        TotpSecretJson: {
+            /** @description The secret in groups of four, easier to type. */
+            grouped: string;
+            otpauth_uri: string;
+            /** @description QR code of `otpauth_uri`, as an SVG document. */
+            qr_svg: string;
+            secret: string;
+        };
+        TotpStartJson: {
+            /** @description Draw a new secret even if one is pending (or to replace the current one). */
+            reset?: boolean;
+        };
+        UserJson: {
+            /** Format: int64 */
+            id: number;
+            role: string;
+            username: string;
         };
         VehicleJson: {
             activity?: string | null;
@@ -2355,6 +2735,462 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
+            };
+        };
+    };
+    security: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityJson"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessChangeJson"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    revoke_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                family: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_finish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The PublicKeyCredential from the browser, as JSON */
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WebAuthn creation options (pass to navigator.credentials.create) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    change_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordJson"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    revoke_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    sudo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SudoJson"];
+            };
+        };
+        responses: {
+            /** @description Sudo active for a few minutes */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTokenJson"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewTokenSecretJson"];
+                };
+            };
+            /** @description Admin with sudo only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    revoke_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_totp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpStartJson"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpSecretJson"];
+                };
+            };
+            /** @description Change the password first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    confirm_totp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeJson"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodesJson"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewUserJson"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    session_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionJson"];
+                };
+            };
+        };
+    };
+    sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInJson"];
+            };
+        };
+        responses: {
+            /** @description Signed in; the session cookie is set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionJson"];
+                };
+            };
+            /** @description Wrong user name, password or code */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description CSRF token missing, or address not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many failures; retry later */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    sign_out: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out; cookies cleared */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

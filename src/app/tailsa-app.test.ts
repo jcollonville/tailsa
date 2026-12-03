@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { AuthRequiredError } from "../api/client.js";
-import { a11yProblems, fakeApi, info, me, settle, vehicles } from "../test/fixtures.js";
+import { ApiError, AuthRequiredError } from "../api/client.js";
+import { a11yProblems, fakeApi, info, me, session, settle, vehicles } from "../test/fixtures.js";
 import "./tailsa-app.js";
 import { TailsaApp, isTextEntry } from "./tailsa-app.js";
 
@@ -50,11 +50,91 @@ describe("<tailsa-app> with an API", () => {
     return el;
   }
 
-  it("asks to sign in through the console, then comes back to the same page", async () => {
-    const el = await start("/app/v/1/drives?from=2026-11-01", fakeApi({ info: () => Promise.reject(new AuthRequiredError()) }));
-    const link = el.shadowRoot?.querySelector<HTMLAnchorElement>("main a.button");
-    expect(el.shadowRoot?.querySelector("h1")?.textContent).toBe("Connexion requise");
-    expect(link?.getAttribute("href")).toBe("/?next=%2Fapp%2Fv%2F1%2Fdrives%3Ffrom%3D2026-11-01");
+  it("signs in inside Tailsa, then shows the page that was asked for", async () => {
+    const signedOut = { ...session, signed_in: false, username: null };
+    let signedIn = false;
+    let sent: unknown = null;
+    const api = fakeApi({
+      session: () => Promise.resolve(signedIn ? session : signedOut),
+      info: () => (signedIn ? Promise.resolve(info) : Promise.reject(new AuthRequiredError())),
+      signIn: (body) => {
+        sent = body;
+        signedIn = true;
+        return Promise.resolve(session);
+      },
+    });
+    const el = await start("/app/v/1/drives?from=2026-11-01", api);
+    const login = el.shadowRoot?.querySelector("screen-login");
+    expect(login).not.toBeNull();
+    const root = login?.shadowRoot;
+    expect(a11yProblems(root as ShadowRoot)).toEqual([]);
+    (root?.querySelector("#username") as HTMLInputElement).value = "demo";
+    (root?.querySelector("#password") as HTMLInputElement).value = "a-long-password";
+    root?.querySelector<HTMLFormElement>("form")?.requestSubmit();
+    await settle(el);
+    await settle(el);
+    expect(sent).toEqual({ username: "demo", password: "a-long-password", totp: "", remember: false });
+    expect(el.shadowRoot?.querySelector("screen-list")).not.toBeNull();
+    expect(location.pathname + location.search).toBe("/app/v/1/drives?from=2026-11-01");
+  });
+
+  it("shows a refused sign-in without clearing the user name", async () => {
+    const signedOut = { ...session, signed_in: false, username: null };
+    const api = fakeApi({
+      session: () => Promise.resolve(signedOut),
+      info: () => Promise.reject(new AuthRequiredError()),
+      signIn: () => Promise.reject(new ApiError(422, "Identifiants ou code incorrects.")),
+    });
+    const el = await start("/app/", api);
+    const root = el.shadowRoot?.querySelector("screen-login")?.shadowRoot;
+    (root?.querySelector("#username") as HTMLInputElement).value = "demo";
+    (root?.querySelector("#password") as HTMLInputElement).value = "wrong";
+    root?.querySelector<HTMLFormElement>("form")?.requestSubmit();
+    await settle(el);
+    expect(root?.querySelector("[role=alert]")?.textContent).toBe("Identifiants ou code incorrects.");
+    expect((root?.querySelector("#username") as HTMLInputElement).value).toBe("demo");
+    expect((root?.querySelector("#password") as HTMLInputElement).value).toBe("");
+  });
+
+  it("runs the first sign-in: password, authenticator, recovery codes", async () => {
+    let current = { ...session, must_change_password: true, totp_enabled: false, needs_setup: true };
+    const calls: string[] = [];
+    const api = fakeApi({
+      session: () => Promise.resolve(current),
+      changePassword: () => {
+        calls.push("password");
+        return Promise.resolve();
+      },
+      confirmTotp: (code) => {
+        calls.push(`totp ${code}`);
+        current = session;
+        return Promise.resolve({ recovery_codes: ["aaaa-bbbb"] });
+      },
+    });
+    const el = await start("/app/v/1", api);
+    const setup = el.shadowRoot?.querySelector("screen-setup");
+    const root = setup?.shadowRoot;
+    expect(a11yProblems(root as ShadowRoot)).toEqual([]);
+    (root?.querySelector("#current") as HTMLInputElement).value = "old-password";
+    (root?.querySelector("#password") as HTMLInputElement).value = "correct-horse-1";
+    (root?.querySelector("#confirm") as HTMLInputElement).value = "correct-horse-1";
+    root?.querySelector<HTMLFormElement>("form")?.requestSubmit();
+    await settle(el);
+    await settle(el);
+    expect(root?.querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/svg\+xml;base64,/);
+    (root?.querySelector("#code") as HTMLInputElement).value = "123 456";
+    root?.querySelector<HTMLFormElement>("form")?.requestSubmit();
+    await settle(el);
+    expect(root?.querySelector("ol.codes")?.textContent).toContain("aaaa-bbbb");
+    const done = [...(root?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === "Terminer");
+    expect(done?.disabled).toBe(true);
+    root?.querySelector<HTMLInputElement>("#saved")?.click();
+    await settle(el);
+    done?.click();
+    await settle(el);
+    await settle(el);
+    expect(calls).toEqual(["password", "totp 123456"]);
+    expect(el.shadowRoot?.querySelector("screen-overview")).not.toBeNull();
   });
 
   it("lists the ported admin screens in the menu and keeps Debug in the console", async () => {
@@ -125,17 +205,26 @@ describe("<tailsa-app> with an API", () => {
     expect(tabs?.items.find((item) => item.current)?.label).toBe("Trajets");
     expect(root?.querySelector<HTMLSelectElement>("#car")?.value).toBe("2");
     expect(root?.querySelector("label[for=car]")?.textContent).toBe("Voiture");
-    const form = root?.querySelector<HTMLFormElement>("form[action='/logout']");
-    expect(form?.method).toBe("post");
-    expect(form?.querySelector<HTMLInputElement>("input[name=csrf]")?.value).toBe("csrf-test");
+    const logout = [...(root?.querySelectorAll("details.menu button") ?? [])].find((b) => b.textContent.trim() === "Se déconnecter");
+    expect(logout).toBeDefined();
     expect(a11yProblems(root as ShadowRoot)).toEqual([]);
   });
 
   it("hides admin console pages from other users", async () => {
     const el = await start("/app/v/1");
     const labels = [...(el.shadowRoot?.querySelectorAll("details.menu a") ?? [])].map((a) => a.textContent.trim());
-    expect(labels).toContain("Sécurité (console)");
-    expect(labels).not.toContain("Système (console)");
+    expect(labels).toContain("Sécurité");
+    expect(labels).not.toContain("Debug (console)");
+  });
+
+  it("signs out through the API and shows the sign-in", async () => {
+    let out = 0;
+    const el = await start("/app/v/1", fakeApi({ signOut: () => ((out += 1), Promise.resolve()) }));
+    const logout = [...(el.shadowRoot?.querySelectorAll<HTMLButtonElement>("details.menu button") ?? [])].find((b) => b.textContent.trim() === "Se déconnecter");
+    logout?.click();
+    await settle(el);
+    expect(out).toBe(1);
+    expect(el.shadowRoot?.querySelector("screen-login")).not.toBeNull();
   });
 
   it("routes in-app links without reloading and keeps console links native", async () => {
@@ -211,12 +300,12 @@ describe("<tailsa-app> on a phone", () => {
       ["Connexion Tesla", "/app/v/2/connection"],
       ["Réglages", "/app/settings"],
       ["Système", "/app/system"],
-      ["Sécurité (console)", "/security"],
+      ["Sécurité", "/app/security"],
       ["Debug (console)", "/debug"],
       ["Console classique", "/v/2"],
     ]);
     expect(dialog?.querySelector<HTMLSelectElement>("select")?.value).toBe("2");
-    expect(dialog?.querySelector<HTMLInputElement>("form[action='/logout'] input[name=csrf]")?.value).toBe("csrf-test");
+    expect([...(dialog?.querySelectorAll("button") ?? [])].some((b) => b.textContent.trim() === "Se déconnecter")).toBe(true);
     expect(dialog?.getAttribute("aria-label")).toBe("Menu");
     expect(a11yProblems(root as ShadowRoot)).toEqual([]);
     dialog?.close();

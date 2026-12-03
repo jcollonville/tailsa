@@ -739,6 +739,562 @@
         ]
       }
     },
+    "/api/v1/security": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "security",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/access": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "set_access",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessChangeJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/devices/{family}/revoke": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "revoke_device",
+        "parameters": [
+          {
+            "name": "family",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/passkeys/finish": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "passkey_finish",
+        "requestBody": {
+          "description": "The PublicKeyCredential from the browser, as JSON",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/passkeys/start": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "passkey_start",
+        "responses": {
+          "200": {
+            "description": "WebAuthn creation options (pass to navigator.credentials.create)"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/password": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/sessions/{id}/revoke": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "revoke_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/sudo": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "sudo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SudoJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Sudo active for a few minutes"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/tokens": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "create_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTokenJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewTokenSecretJson"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin with sudo only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/tokens/{id}/revoke": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "revoke_token",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/totp": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "start_totp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpStartJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpSecretJson"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Change the password first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/totp/confirm": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "confirm_totp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodesJson"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/users": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "create_user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewUserJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/session": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "session_state",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionJson"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; the session cookie is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong user name, password or code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF token missing, or address not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failures; retry later",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/logout": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "sign_out",
+        "responses": {
+          "204": {
+            "description": "Signed out; cookies cleared"
+          }
+        }
+      }
+    },
     "/api/v1/settings": {
       "get": {
         "tags": [
@@ -2312,6 +2868,59 @@
   },
   "components": {
     "schemas": {
+      "AccessChangeJson": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "vehicle_id"
+        ],
+        "properties": {
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`owner`, `viewer`, or null to remove the access."
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "vehicle_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AccessJson": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "username",
+          "vehicle_id",
+          "vehicle",
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "username": {
+            "type": "string"
+          },
+          "vehicle": {
+            "type": "string"
+          },
+          "vehicle_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "AccountFacts": {
         "type": "object",
         "required": [
@@ -2339,6 +2948,26 @@
         ],
         "properties": {
           "label": {
+            "type": "string"
+          }
+        }
+      },
+      "AuditJson": {
+        "type": "object",
+        "required": [
+          "at",
+          "action",
+          "outcome"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "outcome": {
             "type": "string"
           }
         }
@@ -2888,6 +3517,17 @@
           }
         }
       },
+      "CodeJson": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        }
+      },
       "ConfirmJson": {
         "type": "object",
         "description": "Typed confirmation for a destructive action.",
@@ -3012,6 +3652,31 @@
           "name": {
             "type": "string",
             "description": "Name to type back to confirm the deletion."
+          }
+        }
+      },
+      "DeviceJson": {
+        "type": "object",
+        "required": [
+          "family_id",
+          "label",
+          "last_used",
+          "expires"
+        ],
+        "properties": {
+          "expires": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "family_id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "last_used": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -4086,6 +4751,72 @@
           }
         }
       },
+      "NewTokenJson": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "expires_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Among `read`, `read:live`, `write`, `admin`. Empty: `read` and `read:live`."
+          },
+          "vehicle_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Limit to these vehicles. Empty: all the vehicles the token's user sees."
+          }
+        }
+      },
+      "NewTokenSecretJson": {
+        "type": "object",
+        "description": "The new token, shown once.",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        }
+      },
+      "NewUserJson": {
+        "type": "object",
+        "required": [
+          "username",
+          "password",
+          "role"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "At least 12 characters; the user changes it at first sign-in."
+          },
+          "role": {
+            "type": "string",
+            "description": "`admin` or `user`."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
       "NoticeJson": {
         "type": "object",
         "required": [
@@ -4554,6 +5285,25 @@
           }
         }
       },
+      "PasswordJson": {
+        "type": "object",
+        "required": [
+          "current",
+          "password",
+          "confirm"
+        ],
+        "properties": {
+          "confirm": {
+            "type": "string"
+          },
+          "current": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
       "PlaceJson": {
         "type": "object",
         "required": [
@@ -4698,6 +5448,21 @@
           }
         }
       },
+      "RecoveryCodesJson": {
+        "type": "object",
+        "description": "Shown once: each code signs in once in place of the authenticator.",
+        "required": [
+          "recovery_codes"
+        ],
+        "properties": {
+          "recovery_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "RefreshJson": {
         "type": "object",
         "required": [
@@ -4729,6 +5494,73 @@
           "recorded_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "SecurityJson": {
+        "type": "object",
+        "description": "The Sécurité screen. Lists other than `devices` are filled for admins only.",
+        "required": [
+          "username",
+          "admin",
+          "sudo",
+          "totp_enabled",
+          "devices",
+          "sessions",
+          "tokens",
+          "users",
+          "access",
+          "audit"
+        ],
+        "properties": {
+          "access": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessJson"
+            }
+          },
+          "admin": {
+            "type": "boolean"
+          },
+          "audit": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditJson"
+            }
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceJson"
+            },
+            "description": "This user's remembered devices."
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionLineJson"
+            }
+          },
+          "sudo": {
+            "type": "boolean"
+          },
+          "tokens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TokenJson"
+            }
+          },
+          "totp_enabled": {
+            "type": "boolean"
+          },
+          "username": {
+            "type": "string"
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserJson"
+            }
           }
         }
       },
@@ -4820,6 +5652,78 @@
           }
         }
       },
+      "SessionJson": {
+        "type": "object",
+        "description": "Who is signed in, what the first sign-in still needs, and the CSRF token.",
+        "required": [
+          "signed_in",
+          "csrf",
+          "admin",
+          "sudo",
+          "must_change_password",
+          "totp_enabled",
+          "needs_setup"
+        ],
+        "properties": {
+          "admin": {
+            "type": "boolean"
+          },
+          "csrf": {
+            "type": "string",
+            "description": "Echo in `X-CSRF-Token` on every state-changing request."
+          },
+          "must_change_password": {
+            "type": "boolean",
+            "description": "The password must be changed before anything else."
+          },
+          "needs_setup": {
+            "type": "boolean",
+            "description": "The first sign-in is not finished: only the security setup routes answer."
+          },
+          "signed_in": {
+            "type": "boolean"
+          },
+          "sudo": {
+            "type": "boolean"
+          },
+          "totp_enabled": {
+            "type": "boolean",
+            "description": "Two-factor authentication is set up."
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SessionLineJson": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "last_seen",
+          "current"
+        ],
+        "properties": {
+          "current": {
+            "type": "boolean",
+            "description": "This browser's own session."
+          },
+          "id": {
+            "type": "string",
+            "description": "Pass to `/api/v1/security/sessions/{id}/revoke`."
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
       "SettingJson": {
         "type": "object",
         "description": "One row of the effective settings table.",
@@ -4882,6 +5786,28 @@
             "items": {
               "$ref": "#/components/schemas/SettingJson"
             }
+          }
+        }
+      },
+      "SignInJson": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "remember": {
+            "type": "boolean",
+            "description": "Remember this device (only after a full sign-in with a second factor)."
+          },
+          "totp": {
+            "type": "string",
+            "description": "Authenticator or recovery code, when two-factor authentication is on."
+          },
+          "username": {
+            "type": "string"
           }
         }
       },
@@ -5454,6 +6380,17 @@
           "unknown"
         ]
       },
+      "SudoJson": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        }
+      },
       "SummaryJson": {
         "type": "object",
         "description": "Everything the overview and fleet cards show for one vehicle.",
@@ -5710,6 +6647,95 @@
               "null"
             ],
             "format": "double"
+          }
+        }
+      },
+      "TokenJson": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "scopes",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TotpSecretJson": {
+        "type": "object",
+        "description": "A pending authenticator secret, to scan or type, then confirm with a code.",
+        "required": [
+          "secret",
+          "grouped",
+          "otpauth_uri",
+          "qr_svg"
+        ],
+        "properties": {
+          "grouped": {
+            "type": "string",
+            "description": "The secret in groups of four, easier to type."
+          },
+          "otpauth_uri": {
+            "type": "string"
+          },
+          "qr_svg": {
+            "type": "string",
+            "description": "QR code of `otpauth_uri`, as an SVG document."
+          },
+          "secret": {
+            "type": "string"
+          }
+        }
+      },
+      "TotpStartJson": {
+        "type": "object",
+        "properties": {
+          "reset": {
+            "type": "boolean",
+            "description": "Draw a new secret even if one is pending (or to replace the current one)."
+          }
+        }
+      },
+      "UserJson": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "role": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
           }
         }
       },

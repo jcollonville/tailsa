@@ -10,6 +10,9 @@ import type {
   DriveRow,
   Info,
   Me,
+  Security,
+  Session,
+  TotpSecret,
   Quality,
   Settings,
   SplitCandidate,
@@ -21,6 +24,37 @@ import type {
 
 export const info: Info = { api_version: 1, server_version: "0.1.0", server_revision: "test", web: null };
 export const me: Me = { username: "demo", admin: false, sudo: false, last_vehicle: 1, csrf: "csrf-test" };
+export const session: Session = {
+  signed_in: true,
+  csrf: "csrf-test",
+  username: "demo",
+  admin: false,
+  sudo: false,
+  must_change_password: false,
+  totp_enabled: true,
+  needs_setup: false,
+};
+export const security: Security = {
+  username: "demo",
+  admin: true,
+  sudo: false,
+  totp_enabled: true,
+  devices: [{ family_id: "f".repeat(43), label: "Firefox sur Linux", last_used: "2026-12-01T10:00:00Z", expires: "2027-01-01T00:00:00Z" }],
+  sessions: [{ id: "a".repeat(64), username: "demo", last_seen: "2026-12-03T10:00:00Z", current: true }],
+  tokens: [{ id: 3, name: "Home Assistant", scopes: ["read", "read:live"], active: true, expires_at: null }],
+  users: [
+    { id: 1, username: "demo", role: "admin" },
+    { id: 2, username: "invité", role: "user" },
+  ],
+  access: [{ user_id: 2, username: "invité", vehicle_id: 1, vehicle: "Voiture A", role: "viewer" }],
+  audit: [{ at: "2026-12-03T10:00:00Z", action: "login", outcome: "ok" }],
+};
+export const totpSecret: TotpSecret = {
+  secret: "JBSWY3DPEHPK3PXP",
+  grouped: "JBSW Y3DP EHPK 3PXP",
+  otpauth_uri: "otpauth://totp/Tailsa:demo?secret=JBSWY3DPEHPK3PXP",
+  qr_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>',
+};
 export const vehicles = [
   { id: 1, vin: "TESTVIN0000000001", name: "Voiture A", car_render: false },
   { id: 2, vin: "TESTVIN0000000002", name: "Voiture B", car_render: false },
@@ -256,6 +290,22 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
   const api = {
     raw: { client: undefined as never, fetch: () => Promise.reject(new Error("raw not used")) },
     info: () => Promise.resolve(info),
+    session: () => Promise.resolve(session),
+    signIn: () => Promise.resolve(session),
+    signOut: () => Promise.resolve(),
+    security: () => Promise.resolve(security),
+    changePassword: () => Promise.resolve(),
+    startTotp: () => Promise.resolve(totpSecret),
+    confirmTotp: () => Promise.resolve({ recovery_codes: ["aaaa-bbbb", "cccc-dddd"] }),
+    sudo: () => Promise.resolve(),
+    passkeyStart: () => Promise.resolve({}),
+    passkeyFinish: () => Promise.resolve(),
+    revokeDevice: () => Promise.resolve(),
+    revokeSession: () => Promise.resolve(),
+    createToken: () => Promise.resolve({ token: "tl_secret" }),
+    revokeToken: () => Promise.resolve(),
+    createUser: () => Promise.resolve(),
+    setAccess: () => Promise.resolve(),
     me: () => Promise.resolve(me),
     vehicles: () => Promise.resolve(vehicles),
     summary: (id: number) => Promise.resolve(summary(id)),

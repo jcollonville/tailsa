@@ -22,7 +22,7 @@ export function errorMessage(error: unknown): string {
 export function writeError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 422) return error.message;
-    if (error.status === 403) return "Action réservée : il faut être administrateur, avec le mode sudo actif pour certaines actions (à activer dans la console, page Sécurité).";
+    if (error.status === 403) return "Action réservée : il faut être administrateur, avec le mode sudo actif pour certaines actions (à activer dans Sécurité).";
     if (error.status === 404) return "Cet élément n'existe plus ou n'est pas accessible.";
     if (error.status === 400) return "La demande n'est pas valide (texte trop long ou caractère interdit ?).";
     return `Le serveur a répondu par une erreur (${String(error.status)}). Rien n'a été modifié.`;

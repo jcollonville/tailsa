@@ -5,8 +5,8 @@ Les écrans non portés restent accessibles depuis le menu utilisateur de Tailsa
 
 | # | Écran console | URL console | Tailsa | État |
 |---|---|---|---|---|
-| 1 | Connexion (mot de passe, TOTP, passkey) | `/` | lien `/?next=/app/…` | reste dans la console (sécurité) ; retour automatique vers la page Tailsa demandée (chemins `/app/…` relatifs uniquement) |
-| 2 | Première connexion | `/security/setup` | — | reste dans la console |
+| 1 | Connexion (mot de passe, TOTP) | `/` | écran de connexion de Tailsa | fait : `POST /api/v1/session`, appareil mémorisé, retour sur la page demandée |
+| 2 | Première connexion | `/security/setup` | écran de première connexion | fait : mot de passe, application d'authentification (QR), codes de secours |
 | 3 | Flotte | `/` | `/app/` | fait, temps réel |
 | 4 | Vue d'ensemble | `/v/{id}` | `/app/v/{id}` | fait, temps réel |
 | 5 | Trajets (liste) | `/v/{id}/drives` | `/app/v/{id}/drives` | fait : dates, source, distance min., durée min., tri (date, distance, durée), suspects (0 km, sans énergie, non terminé), totaux, pages « Plus anciens », CSV filtré |
@@ -19,7 +19,7 @@ Les écrans non portés restent accessibles depuis le menu utilisateur de Tailsa
 | 11 | Connexion Tesla | `/v/{id}/connection`, `/connection` | `/app/v/{id}/connection`, `/app/connection` | fait : étapes, enregistrement partenaire, clé virtuelle (lien + QR), télémétrie, actualisation, déconnexion, suppression d'une voiture (admin + sudo, nom à retaper) ; la connexion OAuth Tesla elle-même reste `/auth/login` (console) |
 | 12 | Réglages | `/settings` | `/app/settings` | fait : valeurs et sources pour tous, modification par un admin (même liste blanche, même audit) ; section « Véhicule » : jantes affichées sur le rendu officiel, par voiture (admin) |
 | 13 | Système | `/system` | `/app/system` | fait : base, migrations, quotas Fleet, reprise, comptes Tesla (ajout/déconnexion avec sudo), curseurs d'import, lien sauvegarde (sudo) |
-| 14 | Sécurité | `/security` | lien console | reste dans la console |
+| 14 | Sécurité | `/security` | `/app/security` | fait : sudo, mot de passe, changement d'application, passkeys, appareils ; admin : sessions, jetons d'API, utilisateurs et accès, journal d'audit |
 | 15 | Debug | `/debug` | lien console (admin) | **non porté** : outil de diagnostic brut, peu utile en dehors de la console |
 | 16 | Introuvable | toute URL inconnue | `/app/…` inconnue | fait |
 

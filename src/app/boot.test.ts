@@ -1,13 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { AuthRequiredError, type Info, type Me, type Vehicle } from "../api/client.js";
+import { AuthRequiredError, type Info, type Me, type Session, type Vehicle } from "../api/client.js";
 import { boot, type BootApi } from "./boot.js";
 
 const info: Info = { api_version: 1, server_version: "0.1.0", server_revision: "abc", web: null };
 const me: Me = { username: "jean", admin: true, sudo: false, last_vehicle: 2, csrf: "t" };
 const vehicles = [{ id: 2, vin: "V", car_render: false }] as Vehicle[];
+const signedIn: Session = {
+  signed_in: true,
+  csrf: "t",
+  username: "jean",
+  admin: true,
+  sudo: false,
+  must_change_password: false,
+  totp_enabled: true,
+  needs_setup: false,
+};
+const signedOut: Session = { ...signedIn, signed_in: false, username: null, admin: false, totp_enabled: false };
 
 function api(overrides: Partial<BootApi> = {}): BootApi {
   return {
+    session: () => Promise.resolve(signedIn),
     info: () => Promise.resolve(info),
     me: () => Promise.resolve(me),
     vehicles: () => Promise.resolve(vehicles),
@@ -20,9 +32,23 @@ describe("boot", () => {
     expect(await boot(api())).toEqual({ kind: "ready", info, me, vehicles });
   });
 
-  it("asks to sign in when the session is missing", async () => {
-    const state = await boot(api({ info: () => Promise.reject(new AuthRequiredError()) }));
+  it("asks to sign in when there is no session and no remembered device", async () => {
+    const state = await boot(
+      api({ session: () => Promise.resolve(signedOut), info: () => Promise.reject(new AuthRequiredError()) }),
+    );
     expect(state).toEqual({ kind: "login" });
+  });
+
+  it("goes on when a remembered device renewed the session", async () => {
+    const answers = [signedOut, signedIn];
+    const state = await boot(api({ session: () => Promise.resolve(answers.shift() ?? signedIn) }));
+    expect(state.kind).toBe("ready");
+  });
+
+  it("sends a session that still needs setup to the first sign-in", async () => {
+    const pending = { ...signedIn, must_change_password: true, needs_setup: true };
+    const state = await boot(api({ session: () => Promise.resolve(pending) }));
+    expect(state).toEqual({ kind: "setup", session: pending });
   });
 
   it("stops on an API major version mismatch", async () => {

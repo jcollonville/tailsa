@@ -69,7 +69,7 @@ export class ScreenSystem extends Screen {
           ]}></ts-summary-strip>
           ${system.sudo
             ? html`<p><a class="button" href="/system/backup" download>Télécharger une sauvegarde (SQL)</a></p>`
-            : html`<p class="muted">La sauvegarde demande un administrateur avec le mode sudo actif (console, page Sécurité).</p>`}
+            : html`<p class="muted">La sauvegarde demande un administrateur avec le mode sudo actif (<a href="/app/security">Sécurité</a>).</p>`}
         </section>
         <section class="card" aria-labelledby="fleet">
           <h2 id="fleet">Fleet API</h2>
@@ -114,7 +114,7 @@ export class ScreenSystem extends Screen {
                 <div class="actions"><button type="submit" ?disabled=${this.busy}>Ajouter un compte Fleet</button></div>
               </form>`
             : system.admin
-              ? html`<p class="muted">Ajouter ou déconnecter un compte demande le mode sudo (console, page Sécurité).</p>`
+              ? html`<p class="muted">Ajouter ou déconnecter un compte demande le mode sudo (<a href="/app/security">Sécurité</a>).</p>`
               : nothing}
         </section>
         <section class="card" aria-labelledby="cursors">

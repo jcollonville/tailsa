@@ -32,6 +32,13 @@ export type GuideStep = Schemas["GuideStepJson"];
 export type DriveEdit = Schemas["DriveEditJson"];
 export type ChargeEdit = Schemas["ChargeEditJson"];
 export type ManualCharge = Schemas["ManualChargeJson"];
+export type Session = Schemas["SessionJson"];
+export type SignIn = Schemas["SignInJson"];
+export type Security = Schemas["SecurityJson"];
+export type TotpSecret = Schemas["TotpSecretJson"];
+export type NewToken = Schemas["NewTokenJson"];
+export type NewUser = Schemas["NewUserJson"];
+export type AccessChange = Schemas["AccessChangeJson"];
 export type VehicleListQuery = NonNullable<paths["/api/v1/vehicles/{id}/drives"]["get"]["parameters"]["query"]>;
 
 type ListQuery = NonNullable<paths["/api/v1/drives"]["get"]["parameters"]["query"]>;
@@ -212,6 +219,43 @@ export function createApi(options: ApiOptions = {}) {
       },
     },
     info: () => unwrap(client.GET("/api/v1/info")),
+
+    /** Who is signed in (never 401) and the CSRF token, which it keeps for later writes. */
+    session: async () => {
+      const session = await unwrap(client.GET("/api/v1/session"));
+      csrf = session.csrf;
+      return session;
+    },
+    /** Signs in. A wrong password or code is a 422-like ApiError(401) with a French message. */
+    signIn: async (body: SignIn) => {
+      const { data, error, response } = await client.POST("/api/v1/session", { body });
+      if (data !== undefined) {
+        csrf = data.csrf;
+        return data;
+      }
+      const message = (error as { error?: string } | undefined)?.error ?? response.statusText;
+      if (response.status === 401 || response.status === 429) throw new ApiError(422, message);
+      throw new ApiError(response.status, message);
+    },
+    signOut: () => done(client.POST("/api/v1/session/logout")),
+    security: () => unwrap(client.GET("/api/v1/security")),
+    changePassword: (current: string, password: string, confirm: string) =>
+      done(client.POST("/api/v1/security/password", { body: { current, password, confirm } })),
+    startTotp: (reset = false) => unwrap(client.POST("/api/v1/security/totp", { body: { reset } })).catch(refused),
+    confirmTotp: (code: string) =>
+      unwrap(client.POST("/api/v1/security/totp/confirm", { body: { code } })).catch(refused),
+    sudo: (password: string) => done(client.POST("/api/v1/security/sudo", { body: { password } })),
+    passkeyStart: () => unwrap(client.POST("/api/v1/security/passkeys/start")).catch(refused) as Promise<unknown>,
+    passkeyFinish: (credential: unknown) =>
+      done(client.POST("/api/v1/security/passkeys/finish", { body: credential as Record<string, never> })),
+    revokeDevice: (family: string) =>
+      done(client.POST("/api/v1/security/devices/{family}/revoke", { params: { path: { family } } })),
+    revokeSession: (session: string) =>
+      done(client.POST("/api/v1/security/sessions/{id}/revoke", { params: { path: { id: session } } })),
+    createToken: (body: NewToken) => unwrap(client.POST("/api/v1/security/tokens", { body })).catch(refused),
+    revokeToken: (token: number) => done(client.POST("/api/v1/security/tokens/{id}/revoke", id(token))),
+    createUser: (body: NewUser) => done(client.POST("/api/v1/security/users", { body })),
+    setAccess: (body: AccessChange) => done(client.POST("/api/v1/security/access", { body })),
     me: async () => {
       const me = await unwrap(client.GET("/api/v1/me"));
       csrf = me.csrf;

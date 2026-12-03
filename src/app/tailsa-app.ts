@@ -9,6 +9,9 @@ import "../screens/screen-connection.js";
 import "../screens/screen-drive.js";
 import "../screens/screen-fleet.js";
 import "../screens/screen-list.js";
+import "../screens/screen-login.js";
+import "../screens/screen-security.js";
+import "../screens/screen-setup.js";
 import "../screens/screen-overview.js";
 import "../screens/screen-settings.js";
 import "../screens/screen-stats.js";
@@ -23,7 +26,6 @@ import { href, listRoute, parseRoute, type Route } from "./routes.js";
 
 /** Console pages not ported: Tailsa links to them instead (same session). */
 const CONSOLE_LINKS: { label: string; path: string; admin: boolean }[] = [
-  { label: "Sécurité", path: "/security", admin: false },
   { label: "Debug", path: "/debug", admin: true },
 ];
 
@@ -344,6 +346,7 @@ export class TailsaApp extends LitElement {
     this.addEventListener("ts-navigate", this.onNavigate);
     this.addEventListener("ts-title", this.onTitle);
     this.addEventListener("ts-auth-required", this.onAuthRequired);
+    this.addEventListener("ts-signed-in", this.onSignedIn);
     this.addEventListener("focusin", this.onFocusIn);
     this.addEventListener("focusout", this.onFocusOut);
   }
@@ -355,6 +358,7 @@ export class TailsaApp extends LitElement {
     this.removeEventListener("ts-navigate", this.onNavigate);
     this.removeEventListener("ts-title", this.onTitle);
     this.removeEventListener("ts-auth-required", this.onAuthRequired);
+    this.removeEventListener("ts-signed-in", this.onSignedIn);
     this.removeEventListener("focusin", this.onFocusIn);
     this.removeEventListener("focusout", this.onFocusOut);
     document.removeEventListener("visibilitychange", this.onVisible);
@@ -470,7 +474,24 @@ export class TailsaApp extends LitElement {
   };
 
   private readonly onAuthRequired = () => {
+    this.feed?.stop();
+    this.feed = null;
     this.state = { kind: "login" };
+  };
+
+  /** Signed in, or first sign-in finished: boot again, staying on the requested page. */
+  private readonly onSignedIn = () => {
+    void this.start();
+  };
+
+  private readonly onSignOut = async () => {
+    try {
+      await this.api?.signOut();
+    } catch {
+      // Signed out or not, the login screen is the right place now.
+    }
+    this.closeMenu();
+    this.onAuthRequired();
   };
 
   override render() {
@@ -522,16 +543,12 @@ export class TailsaApp extends LitElement {
       <li><a href=${href({ name: "connection", vehicle })}>Connexion Tesla</a></li>
       <li><a href=${href({ name: "settings" })}>Réglages</a></li>
       <li><a href=${href({ name: "system" })}>Système</a></li>
+      <li><a href=${href({ name: "security" })}>Sécurité</a></li>
       ${CONSOLE_LINKS.filter((link) => state.me.admin || !link.admin).map(
         (link) => html`<li><a href=${link.path}>${link.label} (console)</a></li>`,
       )}
       <li><a href=${vehicle === null ? "/" : `/v/${String(vehicle)}`}>Console classique</a></li>
-      <li>
-        <form method="post" action="/logout">
-          <input type="hidden" name="csrf" .value=${state.me.csrf} />
-          <button type="submit">Se déconnecter</button>
-        </form>
-      </li>`;
+      <li><button type="button" @click=${this.onSignOut}>Se déconnecter</button></li>`;
   }
 
   private header(): TemplateResult {
@@ -664,11 +681,9 @@ export class TailsaApp extends LitElement {
       case "loading":
         return html`<p class="center" role="status">Chargement…</p>`;
       case "login":
-        return html`<div class="center card">
-          <h1>Connexion requise</h1>
-          <p>Connectez-vous : vous reviendrez ensuite sur cette page de Tailsa.</p>
-          <p><a class="button primary" href=${`/?next=${encodeURIComponent(location.pathname + location.search)}`}>Se connecter</a></p>
-        </div>`;
+        return html`<screen-login .api=${this.api}></screen-login>`;
+      case "setup":
+        return html`<screen-setup .api=${this.api} .session=${state.session}></screen-setup>`;
       case "incompatible":
         return html`<div class="center card" role="alert">
           <h1>Mise à jour nécessaire</h1>
@@ -707,6 +722,8 @@ export class TailsaApp extends LitElement {
         return html`<screen-settings .api=${api} .vehicles=${state.vehicles}></screen-settings>`;
       case "system":
         return html`<screen-system .api=${api}></screen-system>`;
+      case "security":
+        return html`<screen-security .api=${api}></screen-security>`;
       case "connection":
         return html`<screen-connection .api=${api} .vehicle=${route.vehicle}></screen-connection>`;
       case "charge":

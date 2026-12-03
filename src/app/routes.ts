@@ -24,6 +24,7 @@ export type Route =
   | { name: "missing" }
   | { name: "settings" }
   | { name: "system" }
+  | { name: "security" }
   | { name: "connection"; vehicle: number | null }
   | { name: "overview"; vehicle: number }
   | ListRoute
@@ -102,7 +103,9 @@ export function parseRoute(pathname: string, search: string): Route {
   const parts = pathname.slice(BASE.length).split("/").filter(Boolean);
   const query = new URLSearchParams(search);
   if (parts.length === 0) return { name: "home" };
-  if (parts.length === 1 && (parts[0] === "settings" || parts[0] === "system")) return { name: parts[0] };
+  if (parts.length === 1 && (parts[0] === "settings" || parts[0] === "system" || parts[0] === "security")) {
+    return { name: parts[0] };
+  }
   if (parts.length === 1 && parts[0] === "connection") return { name: "connection", vehicle: null };
   if (parts[0] !== "v") return { name: "missing" };
   const vehicle = positiveInt(parts[1]);
@@ -154,6 +157,7 @@ export function href(route: Route): string {
       return BASE;
     case "settings":
     case "system":
+    case "security":
       return `${BASE}${route.name}`;
     case "connection":
       return route.vehicle === null ? `${BASE}connection` : `${v(route.vehicle)}/connection`;

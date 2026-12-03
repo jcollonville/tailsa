@@ -1,7 +1,8 @@
-import { AuthRequiredError, compatibility, type Info, type Me, type Vehicle } from "../api/client.js";
+import { AuthRequiredError, compatibility, type Info, type Me, type Session, type Vehicle } from "../api/client.js";
 import { API_VERSION } from "../api/version.js";
 
 export interface BootApi {
+  session(): Promise<Session>;
   info(): Promise<Info>;
   me(): Promise<Me>;
   vehicles(): Promise<Vehicle[]>;
@@ -10,13 +11,25 @@ export interface BootApi {
 export type BootState =
   | { kind: "loading" }
   | { kind: "login" }
+  | { kind: "setup"; session: Session }
   | { kind: "incompatible"; message: string }
   | { kind: "error"; message: string }
   | { kind: "ready"; info: Info; me: Me; vehicles: Vehicle[] };
 
-/** Startup: version check through /api/v1/info, then the signed-in user and the vehicles. */
+/**
+ * Startup: who is signed in (`/api/v1/session` answers without a session), then the version
+ * check through `/api/v1/info`, then the user and the vehicles. Without a session, `info()` is
+ * still tried once: a remembered device renews the session there (see `createApi`).
+ */
 export async function boot(api: BootApi): Promise<BootState> {
   try {
+    let session = await api.session();
+    if (!session.signed_in) {
+      await api.info();
+      session = await api.session();
+      if (!session.signed_in) return { kind: "login" };
+    }
+    if (session.needs_setup) return { kind: "setup", session };
     const info = await api.info();
     const compat = compatibility(info, API_VERSION);
     if (!compat.ok) return { kind: "incompatible", message: compat.message };

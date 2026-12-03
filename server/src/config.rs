@@ -95,6 +95,8 @@ pub(crate) struct Config {
     /// HTTPS origin of the basemap, or `None` when `TILE_UPSTREAM=off`.
     pub tile_upstream: Option<String>,
     pub proxy_allowlist: Vec<String>,
+    /// Peers whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed (`TRUSTED_PROXIES`).
+    pub trusted_proxies: Vec<crate::http::forwarded::ProxyRule>,
     pub oidc_issuer: Option<String>,
     /// Keys present in the environment or dotenv file. Values are not stored here.
     explicit_env: BTreeSet<String>,
@@ -187,7 +189,7 @@ impl Config {
         let domain = required(map, "TESLA_DOMAIN")?;
         if domain.contains("://") || domain.contains('/') || domain.contains(' ') {
             return Err(AppError::message(
-                "TESLA_DOMAIN must be a bare hostname, for example tsl.b-612.fr",
+                "TESLA_DOMAIN must be a bare hostname, for example tesla.example.com",
             ));
         }
         let audience = required(map, "TESLA_FLEET_AUDIENCE")?;
@@ -425,9 +427,59 @@ impl Config {
             dem_base_url: dem_base_url_from(map),
             tile_upstream: tile_upstream(map)?,
             proxy_allowlist: proxy_allowlist(map),
+            trusted_proxies: crate::http::forwarded::parse_rules(
+                optional(map, "TRUSTED_PROXIES").as_deref(),
+            )
+            .map_err(AppError::message)?,
             oidc_issuer: optional(map, "AUTH_OIDC_ISSUER"),
             explicit_env: map.keys().cloned().collect(),
         })
+    }
+
+    /// File that holds the generated encryption key when `TESLA_TOKEN_ENCRYPTION_KEY` is unset:
+    /// `secret.key` next to `TESLA_TOKEN_STORE_PATH` (the `/data` volume in Docker).
+    pub(crate) fn generated_key_path(&self) -> PathBuf {
+        self.token_store_path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map_or_else(|| PathBuf::from("secret.key"), |dir| dir.join("secret.key"))
+    }
+
+    /// Makes sure secrets at rest are always encrypted. Without `TESLA_TOKEN_ENCRYPTION_KEY`,
+    /// a random key is read from [`Config::generated_key_path`], or created there (mode 0600).
+    /// Returns where the key came from, for the startup log.
+    pub(crate) fn ensure_encryption_key(&mut self) -> Result<&'static str, AppError> {
+        if self
+            .token_encryption_key
+            .as_deref()
+            .is_some_and(|key| !key.trim().is_empty())
+        {
+            return Ok("environment");
+        }
+        let path = self.generated_key_path();
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                let key = text.trim().to_owned();
+                if key.is_empty() {
+                    return Err(AppError::message(format!(
+                        "{} is empty; delete it only if no token was ever stored with it",
+                        path.display()
+                    )));
+                }
+                self.token_encryption_key = Some(key);
+                Ok("file")
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                let key = crate::crypto::generate_key_hex()?;
+                write_new_secret(&path, &key)?;
+                self.token_encryption_key = Some(key);
+                Ok("generated")
+            }
+            Err(err) => Err(AppError::message(format!(
+                "cannot read {}: {err}",
+                path.display()
+            ))),
+        }
     }
 
     pub(crate) fn public_settings(&self, admin: bool) -> Vec<PublicSetting> {
@@ -682,6 +734,29 @@ fn unquote(value: &str) -> String {
         }
     }
     value.to_owned()
+}
+
+/// Creates `path` with `contents`, readable by the owner only. Fails if it already exists.
+fn write_new_secret(path: &std::path::Path, contents: &str) -> Result<(), AppError> {
+    use std::io::Write;
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)
+            .map_err(|err| AppError::message(format!("cannot create {}: {err}", dir.display())))?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(path)
+        .map_err(|err| AppError::message(format!("cannot create {}: {err}", path.display())))?;
+    file.write_all(contents.as_bytes())
+        .and_then(|()| file.write_all(b"\n"))
+        .and_then(|()| file.sync_all())
+        .map_err(|err| AppError::message(format!("cannot write {}: {err}", path.display())))
 }
 
 fn required(map: &BTreeMap<String, String>, key: &'static str) -> Result<String, AppError> {
@@ -1180,5 +1255,50 @@ mod tests {
         );
         let err = Config::from_map(&map).unwrap_err().to_string();
         assert!(!err.contains("secret"));
+    }
+
+    #[test]
+    fn a_missing_encryption_key_is_generated_once_and_reused() {
+        let dir = std::env::temp_dir().join(format!(
+            "tesla-logger-key-{}-{}",
+            std::process::id(),
+            crate::crypto::random_token().unwrap()
+        ));
+        let mut map = base_map();
+        map.insert(
+            "TESLA_TOKEN_STORE_PATH".into(),
+            dir.join("tokens.json").display().to_string(),
+        );
+        let mut first = Config::from_map(&map).unwrap();
+        assert_eq!(first.ensure_encryption_key().unwrap(), "generated");
+        let key = first.token_encryption_key.clone().unwrap();
+        assert_eq!(key.len(), 64);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join("secret.key"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        let mut second = Config::from_map(&map).unwrap();
+        assert_eq!(second.ensure_encryption_key().unwrap(), "file");
+        assert_eq!(second.token_encryption_key.as_deref(), Some(key.as_str()));
+
+        map.insert("TESLA_TOKEN_ENCRYPTION_KEY".into(), "from-env".into());
+        let mut explicit = Config::from_map(&map).unwrap();
+        assert_eq!(explicit.ensure_encryption_key().unwrap(), "environment");
+        assert_eq!(explicit.token_encryption_key.as_deref(), Some("from-env"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn trusted_proxies_default_and_reject_garbage() {
+        let map = base_map();
+        assert_eq!(Config::from_map(&map).unwrap().trusted_proxies.len(), 2);
+        let mut bad = base_map();
+        bad.insert("TRUSTED_PROXIES".into(), "my-proxy".into());
+        assert!(Config::from_map(&bad).is_err());
     }
 }

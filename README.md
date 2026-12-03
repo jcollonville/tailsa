@@ -223,7 +223,8 @@ Optional:
 | --- | --- | --- |
 | `TESLA_PUBLIC_BASE_URL` | `https://<TESLA_DOMAIN>` | `https://` origin, or `http://` on `localhost`, `127.0.0.1`, or `::1`. The UI session cookie is marked `Secure` when this starts with `https://` |
 | `TESLA_LISTEN_ADDR` | `0.0.0.0:4000` | HTTP listen socket |
-| `TESLA_TOKEN_ENCRYPTION_KEY` | unset | Encrypts the Fleet token file with AES-256-GCM. 64 hex characters are the raw key. Any other value is hashed with SHA-256 |
+| `TESLA_TOKEN_ENCRYPTION_KEY` | generated | Encrypts Fleet tokens and authenticator secrets with AES-256-GCM. 64 hex characters are the raw key; any other value is derived with Argon2id. When unset, the logger reads `secret.key` next to `TESLA_TOKEN_STORE_PATH`, or creates it (mode `0600`) on first start. Back that file up with the database: without it the stored tokens cannot be read. Tokens stored in plaintext by older builds are encrypted at their next refresh |
+| `TRUSTED_PROXIES` | `loopback,private` | Peers whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed: comma-separated IP addresses, CIDR blocks, `loopback`, `private` (RFC 1918, CGNAT, IPv6 ULA and link-local) or `none`. From any other peer these headers are ignored, so login throttling and the audit log use the real client address |
 | `TESLA_LOGGER_ENV_FILE` | `.env` | Dotenv path. Relative to the current directory |
 | `POLL_DRIVE_FALLBACK_SECS` | `120` | `vehicle_data` interval while driving without fresh Fleet Telemetry. 60–3600. The old 15 second drive cadence is not used |
 | `POLL_CHARGE_SECS` | `900` | Poll interval while charging, and only in polling mode. 60–86400. Telemetry mode does not poll `vehicle_data` on this interval |
@@ -364,7 +365,7 @@ Compose reads `server/.env` (the `env_file` path is relative to the compose file
 | `TESLA_TOKEN_STORE_PATH` | `/data/tokens.json` |
 | `TESLA_PRIVATE_KEY_PATH` | `/keys/private-key.pem` |
 
-`POSTGRES_PASSWORD` in `server/.env` is the Postgres role password. It defaults to `change-me` when unset. The `DATABASE_URL` line in that file is not the URL the container uses; the override above is. The host port is `4000`. Postgres is not published to the host.
+`POSTGRES_PASSWORD` in `server/.env` is the Postgres role password. It has no default: Compose refuses to start until it is set (`openssl rand -hex 24`). Compose builds `DATABASE_URL` from it. The host port is `4000`. Postgres is not published to the host.
 
 The image runs as uid `10001`. `keygen` writes the PEM with mode `0600`, so a file owned by another user is not readable in the container. Make `server/private-key.pem` readable by uid `10001` without making it world-readable. The compose file mounts it read-only at `/keys/private-key.pem`.
 

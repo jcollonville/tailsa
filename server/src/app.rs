@@ -66,7 +66,14 @@ pub(crate) struct Inner {
 }
 
 pub(crate) async fn serve(logs: LogBuffer) -> Result<(), AppError> {
-    let config = Config::load()?;
+    let mut config = Config::load()?;
+    let key_source = config.ensure_encryption_key()?;
+    if key_source == "generated" {
+        tracing::warn!(
+            path = %config.generated_key_path().display(),
+            "generated the encryption key for secrets at rest; back this file up with the database"
+        );
+    }
     logs.install_config(&config);
     let state = build(config, logs).await?;
     let listen = state.inner.config.listen_addr;
@@ -148,13 +155,16 @@ pub(crate) async fn serve(logs: LogBuffer) -> Result<(), AppError> {
     let listener = TcpListener::bind(listen).await?;
     let data_source = state.inner.archive.data_source();
     tracing::info!(data_source, %listen, "fleet data source");
-    axum::serve(listener, http::router(state))
-        .with_graceful_shutdown(async move {
-            shutdown_signal().await;
-            let _ = shutdown_tx.send(true);
-        })
-        .await
-        .map_err(|err| AppError::message(err.to_string()))?;
+    axum::serve(
+        listener,
+        http::router(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        let _ = shutdown_tx.send(true);
+    })
+    .await
+    .map_err(|err| AppError::message(err.to_string()))?;
     let _ = poll.await;
     let _ = telemetry_task.await;
     let _ = mqtt_task.await;
@@ -165,7 +175,7 @@ pub(crate) async fn serve(logs: LogBuffer) -> Result<(), AppError> {
 pub(crate) async fn build(config: Config, logs: LogBuffer) -> Result<AppState, AppError> {
     let public_key_pem = read_public_key(&config.private_key_path)?;
     if config.token_encryption_key.is_none() {
-        tracing::warn!("TESLA_TOKEN_ENCRYPTION_KEY is unset; Fleet tokens are stored in plaintext");
+        tracing::warn!("no encryption key; Fleet tokens are stored in plaintext");
     }
     let db = PgPoolOptions::new()
         .max_connections(10)
@@ -173,6 +183,7 @@ pub(crate) async fn build(config: Config, logs: LogBuffer) -> Result<AppState, A
         .await?;
     sqlx::migrate!("./migrations").run(&db).await?;
     crate::identity::bootstrap(&db, &config).await?;
+    crate::identity::reseal_totp_secrets(&db, &config).await?;
     let imported = accounts::import_token_files(&db, &config).await?;
     let fleet_store = Arc::new(DbTokenStore::open(
         db.clone(),

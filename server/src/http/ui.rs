@@ -1751,6 +1751,7 @@ struct LogCursor {
 
 async fn login(
     State(app): State<AppState>,
+    peer: Option<axum::Extension<super::forwarded::PeerAddr>>,
     headers: HeaderMap,
     Form(form): Form<LoginForm>,
 ) -> Response {
@@ -1758,7 +1759,12 @@ async fn login(
         return (StatusCode::BAD_REQUEST, "csrf mismatch").into_response();
     }
     if app.inner.config.auth_mode == "proxy" {
-        let ip = crate::identity::client_ip(&headers);
+        // The allowlist names the proxies, so it is checked against the TCP peer,
+        // never against a forwarded header the client could have written.
+        let ip = peer.map_or_else(
+            || crate::identity::client_ip(&headers),
+            |axum::Extension(super::forwarded::PeerAddr(addr))| addr.to_string(),
+        );
         if !crate::system::proxy_ip_allowed(&app.inner.config.proxy_allowlist, &ip) {
             return (StatusCode::FORBIDDEN, "proxy address is not allowed").into_response();
         }

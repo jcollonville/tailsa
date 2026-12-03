@@ -144,8 +144,8 @@ pub(crate) async fn login(
         // Spend the same argon2 cost as a real user so timing does not leak
         // whether the username exists.
         let _ = verify_password(dummy_password_hash(), password);
-        throttle_fail(&app.inner.db, &ip_key).await?;
-        throttle_fail(&app.inner.db, &user_key).await?;
+        throttle_fail(&app.inner.db, &ip_key, Lockout::Hard).await?;
+        throttle_fail(&app.inner.db, &user_key, Lockout::Soft).await?;
         audit(&app.inner.db, None, "login", "failure", "{}").await;
         return Ok(LoginResult::Rejected);
     };
@@ -156,14 +156,14 @@ pub(crate) async fn login(
         totp_enabled,
     };
     if !verify_password(&user.password_hash, password) {
-        throttle_fail(&app.inner.db, &ip_key).await?;
-        throttle_fail(&app.inner.db, &user_key).await?;
+        throttle_fail(&app.inner.db, &ip_key, Lockout::Hard).await?;
+        throttle_fail(&app.inner.db, &user_key, Lockout::Soft).await?;
         audit(&app.inner.db, Some(user.id), "login", "failure", "{}").await;
         return Ok(LoginResult::Rejected);
     }
     if user.totp_enabled && !second_factor(&app.inner.db, &user, totp, &app.inner.config).await? {
-        throttle_fail(&app.inner.db, &ip_key).await?;
-        throttle_fail(&app.inner.db, &user_key).await?;
+        throttle_fail(&app.inner.db, &ip_key, Lockout::Hard).await?;
+        throttle_fail(&app.inner.db, &user_key, Lockout::Soft).await?;
         audit(&app.inner.db, Some(user.id), "2fa", "failure", "{}").await;
         return Ok(LoginResult::Rejected);
     }
@@ -713,12 +713,57 @@ fn hasher() -> Argon2<'static> {
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
 }
 
+/// Key for authenticator secrets: the encryption key, which is always set in production
+/// (`Config::ensure_encryption_key`). Secrets sealed by older builds with a key derived from
+/// `TESLA_CLIENT_SECRET` still open, and `reseal_totp_secrets` moves them to the new key at
+/// startup, so rotating the Tesla client secret no longer disables two-factor sign-in.
 fn totp_key(config: &Config) -> Result<crypto::EncryptionKey, AppError> {
-    let material = config
+    let legacy = crypto::derive_encryption_key(config.client_secret.expose_secret())?;
+    match config
         .token_encryption_key
         .as_deref()
-        .unwrap_or_else(|| config.client_secret.expose_secret());
-    crypto::derive_encryption_key(material)
+        .filter(|key| !key.trim().is_empty())
+    {
+        Some(material) => Ok(crypto::derive_encryption_key(material)?.with_fallback(&legacy)),
+        None => Ok(legacy),
+    }
+}
+
+/// Re-seals authenticator secrets that only open with a fallback key.
+pub(crate) async fn reseal_totp_secrets(pool: &PgPool, config: &Config) -> Result<(), AppError> {
+    let key = totp_key(config)?;
+    let rows: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT id, totp_secret FROM users WHERE totp_secret IS NOT NULL")
+            .fetch_all(pool)
+            .await?;
+    let mut moved = 0_u32;
+    for (id, sealed) in rows {
+        if key.opens_with_primary(&sealed) {
+            continue;
+        }
+        let Ok(mut secret) = crypto::open_payload_with(&sealed, Some(&key)) else {
+            tracing::warn!(
+                user_id = id,
+                "authenticator secret does not open with any known key"
+            );
+            continue;
+        };
+        let resealed = crypto::seal(key.primary(), &secret).map_err(AppError::message);
+        zeroize::Zeroize::zeroize(&mut secret);
+        sqlx::query("UPDATE users SET totp_secret = $2 WHERE id = $1")
+            .bind(id)
+            .bind(resealed?)
+            .execute(pool)
+            .await?;
+        moved += 1;
+    }
+    if moved > 0 {
+        tracing::info!(
+            count = moved,
+            "authenticator secrets moved to the encryption key"
+        );
+    }
+    Ok(())
 }
 
 async fn second_factor(
@@ -860,7 +905,19 @@ async fn throttle_blocked(pool: &PgPool, subject: &str) -> Result<bool, AppError
     Ok(locked_until.is_some_and(|until| until > now) || next_at.is_some_and(|until| until > now))
 }
 
-async fn throttle_fail(pool: &PgPool, subject: &str) -> Result<(), AppError> {
+/// How a throttle subject reacts to repeated failures.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lockout {
+    /// A client address: locked for 15 minutes after 8 failures.
+    Hard,
+    /// An account name: never locked, the delay grows to at most a minute. Anyone can
+    /// type a user name, so a hard lock would let a stranger keep the owner out.
+    Soft,
+}
+
+const SOFT_MAX_DELAY_SECS: i64 = 60;
+
+async fn throttle_fail(pool: &PgPool, subject: &str, lockout: Lockout) -> Result<(), AppError> {
     let failures: i32 = sqlx::query_as(
         "INSERT INTO login_throttle (subject, failures) VALUES ($1, 1)
          ON CONFLICT (subject) DO UPDATE SET failures = login_throttle.failures + 1
@@ -870,7 +927,7 @@ async fn throttle_fail(pool: &PgPool, subject: &str) -> Result<(), AppError> {
     .fetch_one(pool)
     .await
     .map(|(count,)| count)?;
-    if failures >= 8 {
+    if lockout == Lockout::Hard && failures >= 8 {
         sqlx::query(
             "UPDATE login_throttle SET locked_until = now() + interval '15 minutes', next_at = NULL WHERE subject = $1",
         )
@@ -879,7 +936,11 @@ async fn throttle_fail(pool: &PgPool, subject: &str) -> Result<(), AppError> {
         .await?;
         tracing::warn!(subject, failures, "login locked for 15 minutes");
     } else if failures >= 5 {
-        let delay = 1_i64 << (failures - 5);
+        let delay = (1_i64 << (failures - 5).min(16)).min(if lockout == Lockout::Soft {
+            SOFT_MAX_DELAY_SECS
+        } else {
+            i64::MAX
+        });
         sqlx::query("UPDATE login_throttle SET next_at = now() + make_interval(secs => $2) WHERE subject = $1")
             .bind(subject)
             .bind(delay)
@@ -1042,6 +1103,79 @@ mod tests {
             .unwrap();
         assert!(loaded.needs_setup());
         assert!(loaded.is_admin());
+    }
+
+    #[tokio::test]
+    async fn authenticator_secrets_sealed_with_the_client_secret_move_to_the_encryption_key() {
+        let Some(db) = crate::test_util::TestDb::migrated("identity-totp-reseal").await else {
+            return;
+        };
+        let state = crate::app::test_state(db.pool.clone()).await;
+        let mut config = state.inner.config.clone();
+        config.token_encryption_key = Some("a-dedicated-encryption-key".to_owned());
+        super::bootstrap(&db.pool, &config).await.unwrap();
+        // What an older build stored when TESLA_TOKEN_ENCRYPTION_KEY was unset.
+        let legacy = crate::crypto::derive_encryption_key(secrecy::ExposeSecret::expose_secret(
+            &config.client_secret,
+        ))
+        .unwrap();
+        let sealed = crate::crypto::seal(legacy.primary(), b"12345678901234567890").unwrap();
+        sqlx::query(
+            "UPDATE users SET totp_secret = $1, totp_enabled = true WHERE username = 'admin'",
+        )
+        .bind(&sealed)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+        super::reseal_totp_secrets(&db.pool, &config).await.unwrap();
+
+        let (stored,): (Vec<u8>,) =
+            sqlx::query_as("SELECT totp_secret FROM users WHERE username = 'admin'")
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+        assert_ne!(stored, sealed);
+        let current = crate::crypto::derive_encryption_key("a-dedicated-encryption-key").unwrap();
+        assert!(current.opens_with_primary(&stored));
+        // A new Tesla client secret no longer matters.
+        config.client_secret = secrecy::SecretString::from("rotated-client-secret".to_owned());
+        let key = super::totp_key(&config).unwrap();
+        assert_eq!(
+            crate::crypto::open_payload_with(&stored, Some(&key)).unwrap(),
+            b"12345678901234567890"
+        );
+    }
+
+    #[tokio::test]
+    async fn failed_logins_never_lock_the_account_itself() {
+        let Some(db) = crate::test_util::TestDb::migrated("identity-soft-lock").await else {
+            return;
+        };
+        for _ in 0..20 {
+            super::throttle_fail(&db.pool, "acct:admin", super::Lockout::Soft)
+                .await
+                .unwrap();
+            super::throttle_fail(&db.pool, "ip:198.51.100.7", super::Lockout::Hard)
+                .await
+                .unwrap();
+        }
+        let (locked, delay): (Option<chrono::DateTime<chrono::Utc>>, Option<f64>) = sqlx::query_as(
+            "SELECT locked_until, EXTRACT(EPOCH FROM next_at - now())::float8
+             FROM login_throttle WHERE subject = 'acct:admin'",
+        )
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert!(locked.is_none());
+        assert!(delay.unwrap() <= 60.0);
+        let (ip_locked,): (Option<chrono::DateTime<chrono::Utc>>,) = sqlx::query_as(
+            "SELECT locked_until FROM login_throttle WHERE subject = 'ip:198.51.100.7'",
+        )
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert!(ip_locked.is_some());
     }
 
     #[tokio::test]

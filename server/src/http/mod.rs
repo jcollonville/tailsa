@@ -12,6 +12,7 @@ mod contract_tests;
 mod dark_wheels;
 mod edits;
 mod format;
+pub(crate) mod forwarded;
 mod markup;
 mod next;
 mod overview;
@@ -98,6 +99,7 @@ pub(crate) fn router(state: AppState) -> Router {
         .merge(ui::routes())
         .merge(api)
         .layer(from_fn_with_state(state.clone(), security_headers))
+        .layer(from_fn_with_state(state.clone(), forwarded::normalize))
         .with_state(state)
 }
 

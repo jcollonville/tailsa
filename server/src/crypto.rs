@@ -60,7 +60,9 @@ impl Drop for TokenFile {
 /// digest is kept so files sealed before that change still open.
 pub(crate) struct EncryptionKey {
     primary: [u8; 32],
-    legacy_sha256: Option<[u8; 32]>,
+    /// Older keys tried after `primary`: the SHA-256 digest of a passphrase, and keys
+    /// added with [`EncryptionKey::with_fallback`]. New data is always sealed with `primary`.
+    legacy: Vec<[u8; 32]>,
 }
 
 impl EncryptionKey {
@@ -69,13 +71,34 @@ impl EncryptionKey {
     }
 
     fn candidates(&self) -> impl Iterator<Item = &[u8; 32]> {
-        std::iter::once(&self.primary).chain(self.legacy_sha256.as_ref())
+        std::iter::once(&self.primary).chain(self.legacy.iter())
+    }
+
+    /// Also accept data sealed with `other` (read only).
+    pub(crate) fn with_fallback(mut self, other: &EncryptionKey) -> Self {
+        for key in other.candidates() {
+            if *key != self.primary && !self.legacy.contains(key) {
+                self.legacy.push(*key);
+            }
+        }
+        self
+    }
+
+    /// True when `sealed` opens with `primary` itself, not with a fallback.
+    pub(crate) fn opens_with_primary(&self, sealed: &[u8]) -> bool {
+        sealed.len() >= 4 + 12 + 16
+            && sealed.starts_with(MAGIC)
+            && Aes256Gcm::new_from_slice(&self.primary).is_ok_and(|cipher| {
+                cipher
+                    .decrypt(Nonce::from_slice(&sealed[4..16]), &sealed[16..])
+                    .is_ok()
+            })
     }
 
     fn zeroize(&mut self) {
         self.primary.zeroize();
-        if let Some(legacy) = self.legacy_sha256.as_mut() {
-            legacy.zeroize();
+        for key in &mut self.legacy {
+            key.zeroize();
         }
     }
 }
@@ -217,6 +240,11 @@ pub(crate) fn sha256_hex(value: &str) -> String {
     hex::encode(Sha256::digest(value.as_bytes()))
 }
 
+/// A new random key for `TESLA_TOKEN_ENCRYPTION_KEY`: 64 hex characters (32 raw bytes).
+pub(crate) fn generate_key_hex() -> Result<String, AppError> {
+    Ok(hex::encode(random_bytes::<32>()?))
+}
+
 /// SHA-256 of the public PEM. The private key is never hashed or returned.
 pub(crate) fn public_key_fingerprint(pem: &str) -> String {
     format!("sha256:{}", hex::encode(Sha256::digest(pem.as_bytes())))
@@ -246,12 +274,12 @@ pub(crate) fn derive_encryption_key(material: &str) -> Result<EncryptionKey, App
             .map_err(|_| AppError::message("TESLA_TOKEN_ENCRYPTION_KEY is not valid hex"))?;
         return Ok(EncryptionKey {
             primary: key,
-            legacy_sha256: None,
+            legacy: Vec::new(),
         });
     }
     Ok(EncryptionKey {
         primary: argon2id_key(material.as_bytes())?,
-        legacy_sha256: Some(sha256_key(material.as_bytes())),
+        legacy: vec![sha256_key(material.as_bytes())],
     })
 }
 

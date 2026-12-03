@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: tesla_logger
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in server/.env}
       POSTGRES_DB: tesla_logger
     volumes:
       - postgres:/var/lib/postgresql/data
@@ -32,7 +32,7 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgres://tesla_logger:${POSTGRES_PASSWORD:-change-me}@postgres:5432/tesla_logger
+      DATABASE_URL: postgres://tesla_logger:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in server/.env}@postgres:5432/tesla_logger
       TESLA_LISTEN_ADDR: 0.0.0.0:4000
       TESLA_TOKEN_STORE_PATH: /data/tokens.json
       TESLA_PRIVATE_KEY_PATH: /keys/private-key.pem

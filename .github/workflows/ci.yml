@@ -40,7 +40,8 @@ jobs:
           set -o pipefail
           cargo clippy --workspace --all-targets --locked --message-format=short -- -D warnings 2>&1 \
             | tee /dev/stderr \
-            | sed -nE 's/^([^ :]+\.rs):([0-9]+):([0-9]+): (error|warning): (.*)$/::error file=\1,line=\2,col=\3::\5/p'
+            | sed -nE -e 's/^([^ :]+\.rs):([0-9]+):([0-9]+): (error|warning): (.*)$/::error file=\1,line=\2,col=\3::\5/p' \
+                -e 's/^(error|thread .* panicked)(.*)$/::error::\1\2/p'
       - run: cargo test --workspace --all-targets --locked
       - run: cargo doc --workspace --no-deps --locked
         env:

@@ -11,6 +11,7 @@
 //! server starts in the same process.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -196,7 +197,7 @@ pub(crate) async fn run(
     let code = std::env::var("TESLA_SETUP_CODE")
         .ok()
         .filter(|code| code.trim().len() >= 12)
-        .map_or_else(|| setup_code(), |code| Ok(code.trim().to_owned()))?;
+        .map_or_else(setup_code, |code| Ok(code.trim().to_owned()))?;
     tracing::warn!(
         %listen,
         setup_code = %code,
@@ -457,10 +458,11 @@ code{background:#ececf2;padding:.1rem .3rem;border-radius:.2rem;word-break:break
 fn render(needs: &Needs, form: &SetupForm, error: Option<&str>) -> String {
     let mut body = String::new();
     if let Some(message) = error {
-        body.push_str(&format!(
+        let _ = write!(
+            body,
             "<p class=\"err\" role=\"alert\">{}</p>",
             escape(message)
-        ));
+        );
     }
     body.push_str(
         "<form method=\"post\" action=\"/\"><fieldset><legend>Code d'installation</legend>\
@@ -491,7 +493,8 @@ fn render(needs: &Needs, form: &SetupForm, error: Option<&str>) -> String {
                 ""
             }
         };
-        body.push_str(&format!(
+        let _ = write!(
+            body,
             "<fieldset><legend>Application Tesla</legend>\
              <p class=\"hint\">Créez une application sur <a href=\"https://developer.tesla.com\" rel=\"noreferrer\">developer.tesla.com</a> \
              (sans le mot « tesla » dans son nom) et déclarez l'URI de redirection \
@@ -509,10 +512,11 @@ fn render(needs: &Needs, form: &SetupForm, error: Option<&str>) -> String {
             na = selected("na"),
             cn = selected("cn"),
             client_id = escape(form.client_id.trim()),
-        ));
+        );
     }
     if needs.admin {
-        body.push_str(&format!(
+        let _ = write!(
+            body,
             "<fieldset><legend>Compte administrateur</legend>\
              <label for=\"username\">Nom d'utilisateur</label>\
              <input id=\"username\" name=\"username\" required value=\"{username}\" autocomplete=\"username\" autocapitalize=\"none\">\
@@ -522,7 +526,7 @@ fn render(needs: &Needs, form: &SetupForm, error: Option<&str>) -> String {
              <input id=\"password_again\" name=\"password_again\" type=\"password\" required minlength=\"12\" autocomplete=\"new-password\">\
              <p class=\"hint\">À la première connexion, vous configurerez la double authentification.</p></fieldset>",
             username = escape(form.username.trim()),
-        ));
+        );
     }
     body.push_str("<button type=\"submit\">Terminer l'installation</button></form>");
     page_shell("Installation", &body)

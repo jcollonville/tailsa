@@ -281,11 +281,7 @@ impl Detector {
                     });
                 }
             }
-            (Some(_), _) => {
-                self.unlocked_since = None;
-                self.unlocked_notified = false;
-            }
-            (None, "driving") => {
+            (Some(_), _) | (None, "driving") => {
                 self.unlocked_since = None;
                 self.unlocked_notified = false;
             }

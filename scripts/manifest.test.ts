@@ -19,7 +19,7 @@ interface Manifest {
 }
 
 const manifest = JSON.parse(readFileSync(new URL("manifest.webmanifest", publicDir), "utf8")) as Manifest;
-const iconFile = (src: string) => new URL(src.replace("/app/", ""), publicDir);
+const iconFile = (src: string) => new URL(src.replace(/^\//, ""), publicDir);
 const iconFor = (purpose: string) => manifest.icons.find((icon) => icon.purpose === purpose);
 
 /** Decodes an 8-bit RGBA, non-interlaced PNG (what scripts/make-icons.py writes). */
@@ -91,12 +91,12 @@ const android = new URL("../android/", import.meta.url);
 const twa = JSON.parse(readFileSync(new URL("twa-manifest.json", android), "utf8")) as TwaManifest;
 
 describe("PWA manifest", () => {
-  it("is branded Tailsa, in French, installable under /app/", () => {
+  it("is branded Tailsa, in French, installable at the root", () => {
     expect(manifest.name).toBe("Tailsa");
     expect(manifest.short_name).toBe("Tailsa");
     expect(manifest.lang).toBe("fr");
-    expect(manifest.start_url).toBe("/app/");
-    expect(manifest.scope).toBe("/app/");
+    expect(manifest.start_url).toBe("/");
+    expect(manifest.scope).toBe("/");
     expect(manifest.display).toBe("standalone");
   });
 
@@ -106,8 +106,8 @@ describe("PWA manifest", () => {
     expect(sizes).toContain("512x512");
     expect(manifest.icons.some((icon) => icon.purpose === "maskable")).toBe(true);
     for (const icon of manifest.icons) {
-      expect(icon.src.startsWith("/app/")).toBe(true);
-      expect(existsSync(new URL(icon.src.replace("/app/", ""), publicDir))).toBe(true);
+      expect(icon.src.startsWith("/icons/")).toBe(true);
+      expect(existsSync(iconFile(icon.src))).toBe(true);
     }
   });
 
@@ -157,14 +157,14 @@ describe("PWA manifest", () => {
 });
 
 describe("Android app (Trusted Web Activity)", () => {
-  it("opens /app/ on tsla.b-612.fr as fr.b612.tailsa", () => {
+  it("opens / on tsla.b-612.fr as fr.b612.tailsa", () => {
     expect(twa.packageId).toBe("fr.b612.tailsa");
     expect(twa.host).toBe("tsla.b-612.fr");
     expect(twa.startUrl).toBe(manifest.start_url);
     expect(twa.name).toBe(manifest.name);
     expect(twa.launcherName).toBe(manifest.short_name);
     expect(twa.display).toBe(manifest.display);
-    expect(twa.webManifestUrl).toBe("https://tsla.b-612.fr/app/manifest.webmanifest");
+    expect(twa.webManifestUrl).toBe("https://tsla.b-612.fr/manifest.webmanifest");
   });
 
   it("uses the web manifest colours and icons", () => {

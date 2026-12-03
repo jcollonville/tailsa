@@ -1,4 +1,4 @@
-// Tailsa service worker, served as /app/sw.js with scope /app/.
+// Tailsa service worker, served as /sw.js with scope /.
 //
 // It only makes the app shell installable and usable offline: the HTML shell,
 // the hashed build assets and the icons. API responses (/api/…) and map tiles are
@@ -6,8 +6,10 @@
 // __TAILSA_CACHE__ is replaced at build time with a name that changes every build.
 
 const CACHE = "__TAILSA_CACHE__";
-const SHELL = "/app/";
-const PRECACHE = [SHELL, "/app/manifest.webmanifest", "/app/icons/icon-192.png", "/app/icons/icon-512.png"];
+const SHELL = "/";
+const PRECACHE = [SHELL, "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+/** Server routes, never handled here: the API, OAuth, map tiles, exports and images. */
+const SERVER = /^\/(api|auth|tiles|\.well-known)(\/|$)|\.(csv|png|json|pem)$|^\/system\/backup$/;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -31,7 +33,7 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || !url.pathname.startsWith("/app/")) return;
+  if (url.origin !== self.location.origin || SERVER.test(url.pathname)) return;
 
   if (request.mode === "navigate") {
     // Network first so a new release shows at once; the cached shell when offline.
@@ -41,7 +43,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.pathname.startsWith("/app/assets/") || url.pathname.startsWith("/app/icons/")) {
+  if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/icons/")) {
     // Hashed or static files: cache first.
     event.respondWith(
       caches.match(request).then(

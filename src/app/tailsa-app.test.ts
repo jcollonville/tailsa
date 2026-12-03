@@ -63,7 +63,7 @@ describe("<tailsa-app> with an API", () => {
         return Promise.resolve(session);
       },
     });
-    const el = await start("/app/v/1/drives?from=2026-11-01", api);
+    const el = await start("/v/1/drives?from=2026-11-01", api);
     const login = el.shadowRoot?.querySelector("screen-login");
     expect(login).not.toBeNull();
     const root = login?.shadowRoot;
@@ -75,7 +75,7 @@ describe("<tailsa-app> with an API", () => {
     await settle(el);
     expect(sent).toEqual({ username: "demo", password: "a-long-password", totp: "", remember: false });
     expect(el.shadowRoot?.querySelector("screen-list")).not.toBeNull();
-    expect(location.pathname + location.search).toBe("/app/v/1/drives?from=2026-11-01");
+    expect(location.pathname + location.search).toBe("/v/1/drives?from=2026-11-01");
   });
 
   it("shows a refused sign-in without clearing the user name", async () => {
@@ -85,7 +85,7 @@ describe("<tailsa-app> with an API", () => {
       info: () => Promise.reject(new AuthRequiredError()),
       signIn: () => Promise.reject(new ApiError(422, "Identifiants ou code incorrects.")),
     });
-    const el = await start("/app/", api);
+    const el = await start("/", api);
     const root = el.shadowRoot?.querySelector("screen-login")?.shadowRoot;
     (root?.querySelector("#username") as HTMLInputElement).value = "demo";
     (root?.querySelector("#password") as HTMLInputElement).value = "wrong";
@@ -111,7 +111,7 @@ describe("<tailsa-app> with an API", () => {
         return Promise.resolve({ recovery_codes: ["aaaa-bbbb"] });
       },
     });
-    const el = await start("/app/v/1", api);
+    const el = await start("/v/1", api);
     const setup = el.shadowRoot?.querySelector("screen-setup");
     const root = setup?.shadowRoot;
     expect(a11yProblems(root as ShadowRoot)).toEqual([]);
@@ -137,17 +137,17 @@ describe("<tailsa-app> with an API", () => {
     expect(el.shadowRoot?.querySelector("screen-overview")).not.toBeNull();
   });
 
-  it("lists the ported admin screens in the menu and keeps Debug in the console", async () => {
-    const el = await start("/app/v/1", fakeApi({ me: () => Promise.resolve({ ...me, admin: true }) }));
+  it("lists the admin screens in the menu", async () => {
+    const el = await start("/v/1", fakeApi({ me: () => Promise.resolve({ ...me, admin: true }) }));
     const links = [...(el.shadowRoot?.querySelectorAll("details.menu a") ?? [])].map((a) => [a.textContent.trim(), a.getAttribute("href")]);
-    expect(links).toContainEqual(["Connexion Tesla", "/app/v/1/connection"]);
-    expect(links).toContainEqual(["Réglages", "/app/settings"]);
-    expect(links).toContainEqual(["Système", "/app/system"]);
-    expect(links).toContainEqual(["Debug (console)", "/debug"]);
+    expect(links).toContainEqual(["Connexion Tesla", "/v/1/connection"]);
+    expect(links).toContainEqual(["Réglages", "/settings"]);
+    expect(links).toContainEqual(["Système", "/system"]);
+    expect(links).toContainEqual(["Sécurité", "/security"]);
   });
 
   it("starts live updates once ready and refreshes the shown screen quietly", async () => {
-    history.replaceState(null, "", "/app/v/1");
+    history.replaceState(null, "", "/v/1");
     const feed: { signal?: (vehicle: number | null) => void } = {};
     let started = 0;
     let summaries = 0;
@@ -179,26 +179,26 @@ describe("<tailsa-app> with an API", () => {
   });
 
   it("shows the message an action leaves for the next screen", async () => {
-    const el = await start("/app/v/1/charges/7");
-    el.dispatchEvent(new CustomEvent("ts-navigate", { detail: { href: "/app/v/1/charges", flash: "La charge a été supprimée." } }));
+    const el = await start("/v/1/charges/7");
+    el.dispatchEvent(new CustomEvent("ts-navigate", { detail: { href: "/v/1/charges", flash: "La charge a été supprimée." } }));
     await settle(el);
-    expect(location.pathname).toBe("/app/v/1/charges");
+    expect(location.pathname).toBe("/v/1/charges");
     expect(el.shadowRoot?.querySelector("main .flash[role=status]")?.textContent).toBe("La charge a été supprimée.");
   });
 
   it("stops with a clear message when the server API is newer", async () => {
-    const el = await start("/app/", fakeApi({ info: () => Promise.resolve({ ...info, api_version: 9 }) }));
+    const el = await start("/", fakeApi({ info: () => Promise.resolve({ ...info, api_version: 9 }) }));
     expect(el.shadowRoot?.querySelector("[role=alert] h1")?.textContent).toBe("Mise à jour nécessaire");
   });
 
   it("goes straight to the overview when there is a single car", async () => {
     const one = vehicles.slice(0, 1);
-    await start("/app/", fakeApi({ vehicles: () => Promise.resolve(one) }));
-    expect(location.pathname).toBe("/app/v/1");
+    await start("/", fakeApi({ vehicles: () => Promise.resolve(one) }));
+    expect(location.pathname).toBe("/v/1");
   });
 
   it("shows the sections of the current car, the car picker and a logout form", async () => {
-    const el = await start("/app/v/2/drives");
+    const el = await start("/v/2/drives");
     const root = el.shadowRoot;
     expect(root?.querySelector("screen-list")).not.toBeNull();
     const tabs = root?.querySelector("ts-tabs");
@@ -211,7 +211,7 @@ describe("<tailsa-app> with an API", () => {
   });
 
   it("hides admin console pages from other users", async () => {
-    const el = await start("/app/v/1");
+    const el = await start("/v/1");
     const labels = [...(el.shadowRoot?.querySelectorAll("details.menu a") ?? [])].map((a) => a.textContent.trim());
     expect(labels).toContain("Sécurité");
     expect(labels).not.toContain("Debug (console)");
@@ -219,7 +219,7 @@ describe("<tailsa-app> with an API", () => {
 
   it("signs out through the API and shows the sign-in", async () => {
     let out = 0;
-    const el = await start("/app/v/1", fakeApi({ signOut: () => ((out += 1), Promise.resolve()) }));
+    const el = await start("/v/1", fakeApi({ signOut: () => ((out += 1), Promise.resolve()) }));
     const logout = [...(el.shadowRoot?.querySelectorAll<HTMLButtonElement>("details.menu button") ?? [])].find((b) => b.textContent.trim() === "Se déconnecter");
     logout?.click();
     await settle(el);
@@ -228,19 +228,19 @@ describe("<tailsa-app> with an API", () => {
   });
 
   it("routes in-app links without reloading and keeps console links native", async () => {
-    const el = await start("/app/v/1");
+    const el = await start("/v/1");
     const link = document.createElement("a");
-    link.href = "/app/v/1/stats";
+    link.href = "/v/1/stats";
     link.textContent = "stats";
     document.body.append(link);
     link.click();
     await settle(el);
-    expect(location.pathname).toBe("/app/v/1/stats");
+    expect(location.pathname).toBe("/v/1/stats");
     expect(el.shadowRoot?.querySelector("screen-stats")).not.toBeNull();
   });
 
   it("shows a not-found page for unknown addresses", async () => {
-    const el = await start("/app/nowhere");
+    const el = await start("/nowhere");
     expect(el.shadowRoot?.querySelector("main h1")?.textContent).toBe("Page introuvable");
   });
 });
@@ -260,7 +260,7 @@ describe("<tailsa-app> on a phone", () => {
   const mobile = () => css().split("@media (max-width: 639.98px)")[1] ?? "";
 
   it("puts the four sections of the car and a Menu button in a bottom bar", async () => {
-    const el = await start("/app/v/2/drives");
+    const el = await start("/v/2/drives");
     const root = el.shadowRoot;
     const nav = root?.querySelector("nav.tabbar");
     expect(nav?.getAttribute("aria-label")).toBe("Sections");
@@ -279,14 +279,14 @@ describe("<tailsa-app> on a phone", () => {
   });
 
   it("keeps only Menu on the fleet page", async () => {
-    const el = await start("/app/");
+    const el = await start("/");
     const nav = el.shadowRoot?.querySelector("nav.tabbar");
     expect(nav?.querySelectorAll("a")).toHaveLength(0);
     expect(nav?.querySelector("button.menu-button")).not.toBeNull();
   });
 
   it("opens a modal panel with everything the header held, then gives focus back to Menu", async () => {
-    const el = await start("/app/v/2/drives", fakeApi({ me: () => Promise.resolve({ ...me, admin: true }) }));
+    const el = await start("/v/2/drives", fakeApi({ me: () => Promise.resolve({ ...me, admin: true }) }));
     const root = el.shadowRoot;
     const menu = root?.querySelector<HTMLButtonElement>("button.menu-button");
     menu?.click();
@@ -296,13 +296,11 @@ describe("<tailsa-app> on a phone", () => {
     expect(menu?.getAttribute("aria-expanded")).toBe("true");
     const links = [...(dialog?.querySelectorAll("a") ?? [])].map((a) => [a.textContent.trim(), a.getAttribute("href")]);
     expect(links).toEqual([
-      ["Flotte", "/app/"],
-      ["Connexion Tesla", "/app/v/2/connection"],
-      ["Réglages", "/app/settings"],
-      ["Système", "/app/system"],
-      ["Sécurité", "/app/security"],
-      ["Debug (console)", "/debug"],
-      ["Console classique", "/v/2"],
+      ["Flotte", "/"],
+      ["Connexion Tesla", "/v/2/connection"],
+      ["Réglages", "/settings"],
+      ["Système", "/system"],
+      ["Sécurité", "/security"],
     ]);
     expect(dialog?.querySelector<HTMLSelectElement>("select")?.value).toBe("2");
     expect([...(dialog?.querySelectorAll("button") ?? [])].some((b) => b.textContent.trim() === "Se déconnecter")).toBe(true);
@@ -315,7 +313,7 @@ describe("<tailsa-app> on a phone", () => {
   });
 
   it("closes the panel with a tap outside it", async () => {
-    const el = await start("/app/v/1");
+    const el = await start("/v/1");
     const root = el.shadowRoot;
     root?.querySelector<HTMLButtonElement>("button.menu-button")?.click();
     await settle(el);
@@ -326,18 +324,18 @@ describe("<tailsa-app> on a phone", () => {
   });
 
   it("closes the panel when one of its links is followed", async () => {
-    const el = await start("/app/v/1");
+    const el = await start("/v/1");
     const root = el.shadowRoot;
     root?.querySelector<HTMLButtonElement>("button.menu-button")?.click();
     await settle(el);
     [...(root?.querySelectorAll<HTMLAnchorElement>("dialog#mobile-menu a") ?? [])].find((a) => a.textContent.trim() === "Réglages")?.click();
     await settle(el);
-    expect(location.pathname).toBe("/app/settings");
+    expect(location.pathname).toBe("/settings");
     expect(root?.querySelector<HTMLDialogElement>("dialog#mobile-menu")?.open).toBe(false);
   });
 
   it("hides the bar while the keyboard is up for a text field", async () => {
-    const el = await start("/app/v/1");
+    const el = await start("/v/1");
     const input = document.createElement("input");
     el.shadowRoot?.querySelector("main")?.append(input);
     input.dispatchEvent(new FocusEvent("focusin", { bubbles: true, composed: true }));

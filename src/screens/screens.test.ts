@@ -31,7 +31,7 @@ describe("overview", () => {
     expect(root.querySelector("ts-vehicle-card")).not.toBeNull();
     const cards = root.querySelectorAll("ts-recent-card");
     expect(cards).toHaveLength(2);
-    expect(cards[0]?.getAttribute("href")).toBe("/app/v/1/drives/41");
+    expect(cards[0]?.getAttribute("href")).toBe("/v/1/drives/41");
     expect(root.querySelector("ts-summary-strip")).not.toBeNull();
     expect(a11yProblems(root)).toEqual([]);
   });
@@ -49,7 +49,7 @@ describe("fleet", () => {
     const api = fakeApi();
     const { root } = await mount("screen-fleet", { api, vehicles: await api.vehicles() });
     const cards = [...root.querySelectorAll("ts-vehicle-card")];
-    expect(cards.map((card) => card.getAttribute("href"))).toEqual(["/app/v/1", "/app/v/2"]);
+    expect(cards.map((card) => card.getAttribute("href"))).toEqual(["/v/1", "/v/2"]);
   });
 });
 
@@ -60,7 +60,7 @@ describe("drive and charge lists", () => {
       route: listRoute("drives", 1, { from: "2026-11-01" }),
     });
     expect(root.querySelectorAll("section.day")).toHaveLength(1);
-    expect(root.querySelector("ts-drive-row")?.getAttribute("href")).toBe("/app/v/1/drives/41");
+    expect(root.querySelector("ts-drive-row")?.getAttribute("href")).toBe("/v/1/drives/41");
     expect(root.querySelector<HTMLInputElement>("#from")?.value).toBe("2026-11-01");
     expect(root.querySelector("a[download]")?.getAttribute("href")).toMatch(/^\/v\/1\/drives\.csv\?from=/);
     expect(a11yProblems(root)).toEqual([]);
@@ -76,7 +76,7 @@ describe("drive and charge lists", () => {
     const from = root.querySelector<HTMLInputElement>("#from");
     if (from) from.value = "2026-10-01";
     root.querySelector("form")?.requestSubmit();
-    expect(targets).toEqual(["/app/v/1/charges?from=2026-10-01"]);
+    expect(targets).toEqual(["/v/1/charges?from=2026-10-01"]);
   });
 });
 

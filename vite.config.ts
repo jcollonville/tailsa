@@ -57,10 +57,10 @@ function serviceWorker(): Plugin {
 
 const devServer = process.env["TAILSA_DEV_SERVER"] ?? "http://127.0.0.1:4000";
 
-// Served by the tesla-rs server under /app. The build must not need any inline
+// Served by the tesla-rs server at the root. The build must not need any inline
 // script or style: the server CSP is `script-src 'self' 'nonce-…'; style-src 'self'`.
 export default defineConfig({
-  base: "/app/",
+  base: "/",
   plugins: [tokens(), version(), serviceWorker()],
   build: {
     outDir: "dist",

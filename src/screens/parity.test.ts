@@ -124,8 +124,8 @@ describe("drive list filters", () => {
       route: listRoute("drives", 1),
     });
     expect(root.querySelector("ts-summary-strip")).not.toBeNull();
-    expect(root.querySelector("a[rel=next]")?.getAttribute("href")).toBe("/app/v/1/drives?before=2026-11-30T08%3A00%3A00Z&before_id=41");
-    expect(root.querySelector('a[href="/app/v/1/drives/suspects"]')).not.toBeNull();
+    expect(root.querySelector("a[rel=next]")?.getAttribute("href")).toBe("/v/1/drives?before=2026-11-30T08%3A00%3A00Z&before_id=41");
+    expect(root.querySelector('a[href="/v/1/drives/suspects"]')).not.toBeNull();
     for (const id of ["source", "min_km", "min_s", "suspect", "sort"]) expect(root.querySelector(`label[for=${id}]`)).not.toBeNull();
     expect(a11yProblems(root)).toEqual([]);
   });
@@ -137,7 +137,7 @@ describe("drive list filters", () => {
     setValue(root, "#min_km", "1,5");
     setValue(root, "#source", "teslamate");
     submit(root, "form.toolbar");
-    expect(seen).toEqual(["/app/v/1/drives?source=teslamate&min_km=1.5&sort=duration"]);
+    expect(seen).toEqual(["/v/1/drives?source=teslamate&min_km=1.5&sort=duration"]);
   });
 
   it("sorted lists are not grouped by day", async () => {
@@ -247,7 +247,7 @@ describe("forms", () => {
     await settleEl(el);
     expect(created).toHaveLength(1);
     expect(created[0]).toMatchObject({ cost: 4.2, note: null });
-    expect(seen).toEqual([{ href: "/app/v/1/charges/99", flash: "La charge a été enregistrée." }]);
+    expect(seen).toEqual([{ href: "/v/1/charges/99", flash: "La charge a été enregistrée." }]);
   });
 
   it("edits the drive note and tag without touching anything else", async () => {
@@ -278,7 +278,7 @@ describe("deletions name what they delete", () => {
     dialog?.querySelector("form")?.requestSubmit();
     await settleEl(el);
     expect(trashed).toEqual([7]);
-    expect(seen).toEqual([{ href: "/app/v/1/charges", flash: "La charge a été supprimée." }]);
+    expect(seen).toEqual([{ href: "/v/1/charges", flash: "La charge a été supprimée." }]);
   });
 
   it("puts a drive in the trash after a named confirmation and can restore it", async () => {

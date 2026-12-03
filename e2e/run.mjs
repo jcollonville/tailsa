@@ -69,9 +69,9 @@ async function smallTargets(page) {
   const { context, page } = await open(ADMIN);
   const sockets = [];
   page.on("websocket", (ws) => sockets.push(ws.url()));
-  const response = await page.goto(`${BASE}/app/v/1`);
+  const response = await page.goto(`${BASE}/v/1`);
   const csp = response?.headers()["content-security-policy"] ?? "";
-  check("CSP stricte servie sur /app", !csp.includes("unsafe") && csp.includes("frame-ancestors 'none'"), csp);
+  check("CSP stricte servie à la racine", !csp.includes("unsafe") && csp.includes("frame-ancestors 'none'"), csp);
   await ready(page);
   check("vue d'ensemble : titre", (await page.title()).length > 0, await page.title());
   await page.waitForTimeout(1500);
@@ -87,7 +87,7 @@ async function smallTargets(page) {
   check("clavier : le premier Tab atteint le lien d'évitement", /Aller au contenu/i.test(first), first);
 
   // Drive list: filters and sort via the form.
-  await page.goto(`${BASE}/app/v/1/drives`);
+  await page.goto(`${BASE}/v/1/drives`);
   await ready(page);
   await page.locator("screen-list details > summary").first().click();
   await page.locator("#sort").selectOption("distance");
@@ -98,7 +98,7 @@ async function smallTargets(page) {
   await ready(page);
   const firstRow = await page.locator("ts-drive-row").first().evaluate((el) => el.shadowRoot?.textContent ?? "");
   check("liste : le plus long trajet en tête", /40/.test(firstRow ?? ""), (firstRow ?? "").replace(/\s+/g, " ").slice(0, 80));
-  await page.goto(`${BASE}/app/v/1/drives`);
+  await page.goto(`${BASE}/v/1/drives`);
   await ready(page);
   const rowTexts = await page.locator("ts-drive-row").evaluateAll((rows) => rows.map((el) => (el.shadowRoot?.textContent ?? "").replace(/\s+/g, " ")));
   check("liste : température extérieure moyenne (« 4 °C »)", rowTexts.some((t) => /Temp\. ext\.-?\d+ °C/.test(t)), rowTexts[0]?.slice(0, 160));
@@ -121,7 +121,7 @@ async function smallTargets(page) {
       basemap[key] = (basemap[key] ?? 0) + 1;
     }
   });
-  await page.goto(`${BASE}/app/v/1/drives/3`);
+  await page.goto(`${BASE}/v/1/drives/3`);
   await ready(page);
   await page.waitForTimeout(4000);
   for (let i = 0; i < 12; i++) {
@@ -167,7 +167,7 @@ async function smallTargets(page) {
   check("température : tableau « non mesurée », ni « — » ni 0", (tempChart?.cells ?? []).includes("non mesurée") && !(tempChart?.cells ?? []).includes("—"), "");
   const figures = await page.locator("ts-summary-strip").evaluate((el) => (el.shadowRoot?.textContent ?? "").replace(/\s+/g, " "));
   check("chiffres : extérieur et habitacle, moy./min./max.", /Température extérieure moy\. [\d,]+ °C ?min\. [\d,]+ °C, max\. [\d,]+ °C/.test(figures) && /Température habitacle moy\./.test(figures), figures.slice(-200));
-  await page.goto(`${BASE}/app/v/1/drives/2`);
+  await page.goto(`${BASE}/v/1/drives/2`);
   await ready(page);
   const bare = await page.locator("screen-drive").evaluate((el) => (el.shadowRoot?.textContent ?? "").replace(/\s+/g, " "));
   const bareFigures = await page.locator("ts-summary-strip").evaluate((el) => (el.shadowRoot?.textContent ?? "").replace(/\s+/g, " "));
@@ -177,13 +177,13 @@ async function smallTargets(page) {
     /Température extérieure ?non mesurée/.test(bareFigures) && /Température : non mesurée sur ce trajet/.test(bare) && !bareCharts.includes("Température"),
     bareFigures.slice(-120),
   );
-  await page.goto(`${BASE}/app/v/1/drives/3`);
+  await page.goto(`${BASE}/v/1/drives/3`);
   await ready(page);
   await page.waitForTimeout(1500);
   await axe(page, "détail d'un trajet");
 
   // Manual charge: errors under fields, focus on first error, then save.
-  await page.goto(`${BASE}/app/v/1/charges/new`);
+  await page.goto(`${BASE}/v/1/charges/new`);
   await ready(page);
   await page.getByRole("button", { name: "Enregistrer la charge" }).click();
   const focused = await page.evaluate(() => {
@@ -201,7 +201,7 @@ async function smallTargets(page) {
   await page.getByRole("button", { name: "Enregistrer la charge" }).click();
   await page.waitForURL(/\/charges\/\d+$/);
   await ready(page);
-  check("saisie : enregistrée puis détail de la charge", /\/app\/v\/1\/charges\/\d+$/.test(page.url()), page.url());
+  check("saisie : enregistrée puis détail de la charge", /\/v\/1\/charges\/\d+$/.test(page.url()), page.url());
   check("saisie : message de confirmation", await page.getByText("La charge a été enregistrée.").isVisible());
   await axe(page, "détail d'une charge");
 
@@ -220,7 +220,7 @@ async function smallTargets(page) {
   check("suppression : retour à la liste avec message", await page.getByText("La charge a été supprimée.").isVisible());
 
   // Admin screens.
-  for (const [path, title] of [["/app/settings", "Réglages"], ["/app/system", "Système"], ["/app/v/1/connection", "Connexion Tesla"], ["/app/v/1/drives/suspects", "Trajets peut-être coupés"], ["/app/v/1/stats", "Statistiques"]]) {
+  for (const [path, title] of [["/settings", "Réglages"], ["/system", "Système"], ["/v/1/connection", "Connexion Tesla"], ["/v/1/drives/suspects", "Trajets peut-être coupés"], ["/v/1/stats", "Statistiques"]]) {
     await page.goto(`${BASE}${path}`);
     await ready(page);
     const h1 = await page.locator("h1").first().textContent();
@@ -229,7 +229,7 @@ async function smallTargets(page) {
   }
 
   // Settings: out-of-range value stays in the form with the error under the field.
-  await page.goto(`${BASE}/app/settings`);
+  await page.goto(`${BASE}/settings`);
   await ready(page);
   if (await page.locator("#value").count()) {
     await page.locator("#key").selectOption({ index: 0 }).catch(() => undefined);
@@ -240,7 +240,7 @@ async function smallTargets(page) {
 
   // Login link carries ?next=
   await context.clearCookies();
-  await page.goto(`${BASE}/app/v/1/drives?sort=duration`);
+  await page.goto(`${BASE}/v/1/drives?sort=duration`);
   await page.waitForTimeout(1500);
   const login = page.locator("a[href^='/?next=']").first();
   const href = (await login.count()) ? await login.getAttribute("href") : null;
@@ -251,7 +251,7 @@ async function smallTargets(page) {
 // 2. 360 px, dark theme.
 {
   const { context, page } = await open(ADMIN, { width: 360, height: 780, scheme: "dark" });
-  for (const path of ["/app/", "/app/v/1", "/app/v/1/drives", "/app/v/1/drives/3", "/app/v/1/charges/new", "/app/v/1/stats", "/app/settings", "/app/system", "/app/v/1/connection"]) {
+  for (const path of ["/", "/v/1", "/v/1/drives", "/v/1/drives/3", "/v/1/charges/new", "/v/1/stats", "/settings", "/system", "/v/1/connection"]) {
     await page.goto(`${BASE}${path}`);
     await ready(page);
     await page.waitForTimeout(400);
@@ -261,7 +261,7 @@ async function smallTargets(page) {
   }
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   check("thème sombre appliqué", bg !== "rgb(255, 255, 255)", bg);
-  for (const path of ["/app/v/1", "/app/v/1/drives", "/app/v/1/charges/new", "/app/settings"]) {
+  for (const path of ["/v/1", "/v/1/drives", "/v/1/charges/new", "/settings"]) {
     await page.goto(`${BASE}${path}`);
     await ready(page);
     await axe(page, `${path} (sombre, 360 px)`);
@@ -272,13 +272,13 @@ async function smallTargets(page) {
 // 3. Reader: no admin menu, admin pages refused politely.
 {
   const { context, page } = await open(READER);
-  await page.goto(`${BASE}/app/v/1`);
+  await page.goto(`${BASE}/v/1`);
   await ready(page);
   check("lecteur : pas de lien Debug (admin)", (await page.locator("a[href='/debug']").count()) === 0);
-  await page.goto(`${BASE}/app/system`);
+  await page.goto(`${BASE}/system`);
   await ready(page);
   check("lecteur : Système sans action d'administration", (await page.locator("screen-system button").count()) === 0, await page.locator("screen-system button").allTextContents());
-  await page.goto(`${BASE}/app/settings`);
+  await page.goto(`${BASE}/settings`);
   await ready(page);
   check("lecteur : réglages sans formulaire", (await page.locator("#setting-form").count()) === 0);
   await context.close();

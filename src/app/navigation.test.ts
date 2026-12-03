@@ -28,19 +28,21 @@ afterEach(() => {
 });
 
 describe("clickTarget", () => {
-  it("routes plain clicks on /app/ links", () => {
-    const event = clickOn({ href: `${origin}/app/v/2/drives?page=2` });
+  it("routes plain clicks on / links", () => {
+    const event = clickOn({ href: `${origin}/v/2/drives?page=2` });
     Object.defineProperty(event, "defaultPrevented", { value: false });
-    expect(clickTarget(event, origin)).toBe("/app/v/2/drives?page=2");
+    expect(clickTarget(event, origin)).toBe("/v/2/drives?page=2");
   });
 
-  it("leaves console links, downloads, new tabs and modified clicks to the browser", () => {
+  it("leaves server routes, downloads, new tabs and modified clicks to the browser", () => {
     const cases: [Record<string, string>, MouseEventInit][] = [
-      [{ href: `${origin}/v/2/drives/4` }, {}],
-      [{ href: `${origin}/app/v/2`, download: "" }, {}],
-      [{ href: `${origin}/app/v/2`, target: "_blank" }, {}],
-      [{ href: `${origin}/app/v/2` }, { ctrlKey: true }],
-      [{ href: "https://other.example/app/v/2" }, {}],
+      [{ href: `${origin}/auth/login` }, {}],
+      [{ href: `${origin}/v/2/drives.csv` }, {}],
+      [{ href: `${origin}/api/v1/info` }, {}],
+      [{ href: `${origin}/v/2`, download: "" }, {}],
+      [{ href: `${origin}/v/2`, target: "_blank" }, {}],
+      [{ href: `${origin}/v/2` }, { ctrlKey: true }],
+      [{ href: "https://other.example/v/2" }, {}],
     ];
     for (const [attrs, init] of cases) {
       const event = clickOn(attrs, init);

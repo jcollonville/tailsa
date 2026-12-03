@@ -95,8 +95,8 @@ describe("<ts-tabs>", () => {
     const { root } = await mount("ts-tabs", {
       label: "Sections",
       items: [
-        { label: "Trajets", href: "/app/v/1/drives", current: true },
-        { label: "Charges", href: "/app/v/1/charges", current: false },
+        { label: "Trajets", href: "/v/1/drives", current: true },
+        { label: "Charges", href: "/v/1/charges", current: false },
       ],
     });
     const links = [...root.querySelectorAll("a")];
@@ -107,9 +107,9 @@ describe("<ts-tabs>", () => {
 
 describe("rows and cards", () => {
   it("renders a drive as one link with places and figures", async () => {
-    const { root } = await mount("ts-drive-row", { drive, href: "/app/v/1/drives/41", timeZone: "UTC" });
+    const { root } = await mount("ts-drive-row", { drive, href: "/v/1/drives/41", timeZone: "UTC" });
     const link = root.querySelector("a");
-    expect(link?.getAttribute("href")).toBe("/app/v/1/drives/41");
+    expect(link?.getAttribute("href")).toBe("/v/1/drives/41");
     expect(link?.textContent).toContain("Maison");
     expect(link?.textContent).toContain("Avenue Fictive");
     expect(link?.textContent).toContain("23,4");
@@ -117,7 +117,7 @@ describe("rows and cards", () => {
   });
 
   it("shows the mean outside temperature after the consumption, muted, or says it was not measured", async () => {
-    const { root } = await mount("ts-drive-row", { drive, href: "/app/v/1/drives/41", timeZone: "UTC" });
+    const { root } = await mount("ts-drive-row", { drive, href: "/v/1/drives/41", timeZone: "UTC" });
     const stats = [...root.querySelectorAll(".stats > span")].map((span) => span.textContent.replace(/\s+/g, " ").trim());
     expect(stats.indexOf("Temp. ext.4 °C")).toBe(stats.findIndex((text) => text.startsWith("Conso.")) + 1);
     expect(root.querySelector(".stats .temp")?.classList.contains("muted")).toBe(true);
@@ -126,7 +126,7 @@ describe("rows and cards", () => {
   });
 
   it("renders a charge with energy added, power and cost", async () => {
-    const { root } = await mount("ts-charge-row", { charge, href: "/app/v/1/charges/7", timeZone: "UTC" });
+    const { root } = await mount("ts-charge-row", { charge, href: "/v/1/charges/7", timeZone: "UTC" });
     const text = root.querySelector("a")?.textContent ?? "";
     expect(text).toContain("+30,0");
     expect(text).toContain("11");

@@ -24,10 +24,6 @@ import { clickTarget } from "./navigation.js";
 import { LiveFeed } from "./live.js";
 import { href, listRoute, parseRoute, type Route } from "./routes.js";
 
-/** Console pages not ported: Tailsa links to them instead (same session). */
-const CONSOLE_LINKS: { label: string; path: string; admin: boolean }[] = [
-  { label: "Debug", path: "/debug", admin: true },
-];
 
 /** Below this width the header gives way to the bottom bar (UX/UI spec). */
 const PHONE = "639.98px";
@@ -539,21 +535,17 @@ export class TailsaApp extends LitElement {
 
   /** Account and admin links: the menu at the user's name, or the mobile menu panel. */
   private menuItems(state: Extract<BootState, { kind: "ready" }>, vehicle: number | null): TemplateResult {
-    return html`${state.vehicles.length > 1 ? html`<li><a href="/app/">Flotte</a></li>` : nothing}
+    return html`${state.vehicles.length > 1 ? html`<li><a href="/">Flotte</a></li>` : nothing}
       <li><a href=${href({ name: "connection", vehicle })}>Connexion Tesla</a></li>
       <li><a href=${href({ name: "settings" })}>Réglages</a></li>
       <li><a href=${href({ name: "system" })}>Système</a></li>
       <li><a href=${href({ name: "security" })}>Sécurité</a></li>
-      ${CONSOLE_LINKS.filter((link) => state.me.admin || !link.admin).map(
-        (link) => html`<li><a href=${link.path}>${link.label} (console)</a></li>`,
-      )}
-      <li><a href=${vehicle === null ? "/" : `/v/${String(vehicle)}`}>Console classique</a></li>
       <li><button type="button" @click=${this.onSignOut}>Se déconnecter</button></li>`;
   }
 
   private header(): TemplateResult {
     const state = this.state;
-    const brand = html`<a class="brand" href="/app/">Tailsa</a>`;
+    const brand = html`<a class="brand" href="/">Tailsa</a>`;
     if (state.kind !== "ready") return html`<div class="bar">${brand}</div>`;
     const vehicle = this.vehicleOf(this.route);
     const sections = this.sections(vehicle);
@@ -734,7 +726,7 @@ export class TailsaApp extends LitElement {
         return html`<div class="center card">
           <h1>Page introuvable</h1>
           <p>Cette adresse ne correspond à aucune page de Tailsa.</p>
-          <p><a class="button" href="/app/">Retour à l'accueil</a></p>
+          <p><a class="button" href="/">Retour à l'accueil</a></p>
         </div>`;
     }
   }

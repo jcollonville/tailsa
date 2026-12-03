@@ -12,10 +12,10 @@
   "navigationDividerColorDark": "#2A2E35",
   "backgroundColor": "#F4F4F4",
   "enableNotifications": false,
-  "startUrl": "/app/",
-  "iconUrl": "https://tsla.b-612.fr/app/icons/icon-512.png",
-  "maskableIconUrl": "https://tsla.b-612.fr/app/icons/maskable-512.png",
-  "monochromeIconUrl": "https://tsla.b-612.fr/app/icons/monochrome-512.png",
+  "startUrl": "/",
+  "iconUrl": "https://tsla.b-612.fr/icons/icon-512.png",
+  "maskableIconUrl": "https://tsla.b-612.fr/icons/maskable-512.png",
+  "monochromeIconUrl": "https://tsla.b-612.fr/icons/monochrome-512.png",
   "splashScreenFadeOutDuration": 300,
   "signingKey": {
     "path": "./android.keystore",
@@ -25,7 +25,7 @@
   "appVersionCode": 1,
   "shortcuts": [],
   "generatorApp": "bubblewrap-core-1.28.0",
-  "webManifestUrl": "https://tsla.b-612.fr/app/manifest.webmanifest",
+  "webManifestUrl": "https://tsla.b-612.fr/manifest.webmanifest",
   "fallbackType": "customtabs",
   "features": {},
   "alphaDependencies": {
@@ -34,7 +34,7 @@
   "enableSiteSettingsShortcut": true,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
-  "fullScopeUrl": "https://tsla.b-612.fr/app/",
+  "fullScopeUrl": "https://tsla.b-612.fr/",
   "minSdkVersion": 24,
   "orientation": "default",
   "fingerprints": [

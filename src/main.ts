@@ -9,7 +9,7 @@ if (app !== null) app.api = createApi();
 // Installable app and offline shell (production builds only; see sw/service-worker.js).
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch((error: unknown) => {
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch((error: unknown) => {
       console.warn("service worker registration failed", error);
     });
   });

@@ -7,21 +7,21 @@ Les écrans non portés restent accessibles depuis le menu utilisateur de Tailsa
 |---|---|---|---|---|
 | 1 | Connexion (mot de passe, TOTP) | `/` | écran de connexion de Tailsa | fait : `POST /api/v1/session`, appareil mémorisé, retour sur la page demandée |
 | 2 | Première connexion | `/security/setup` | écran de première connexion | fait : mot de passe, application d'authentification (QR), codes de secours |
-| 3 | Flotte | `/` | `/app/` | fait, temps réel |
-| 4 | Vue d'ensemble | `/v/{id}` | `/app/v/{id}` | fait, temps réel |
-| 5 | Trajets (liste) | `/v/{id}/drives` | `/app/v/{id}/drives` | fait : dates, source, distance min., durée min., tri (date, distance, durée), suspects (0 km, sans énergie, non terminé), totaux, pages « Plus anciens », CSV filtré |
-| 6 | Détail d'un trajet | `/v/{id}/drives/{id}` | `/app/v/{id}/drives/{id}` | fait : curseur clavier commun carte/courbes, note et étiquette, recalcul, découpage, corbeille/restauration, suppression définitive (admin + sudo) ; **reste** : changer les lieux de départ/arrivée (lien console) |
-| 7 | Trajets peut-être coupés | `/v/{id}/drives/split-candidates` | `/app/v/{id}/drives/suspects` | fait (fusion confirmée) |
-| 8 | Charges (liste) | `/v/{id}/charges` | `/app/v/{id}/charges` | fait : filtres, totaux, pages, CSV |
-| 8b | Saisie manuelle d'une charge | `/v/{id}/charges/new` | `/app/v/{id}/charges/new` | fait |
-| 9 | Détail d'une charge | `/v/{id}/charges/{id}` | `/app/v/{id}/charges/{id}` | fait : coût, DC, type de borne, note, suppression ; **reste** : changer le lieu (lien console) |
-| 10 | Statistiques | `/v/{id}/stats` | `/app/v/{id}/stats` | fait : graphiques, tableau, qualité des données, CSV, recalcul |
-| 11 | Connexion Tesla | `/v/{id}/connection`, `/connection` | `/app/v/{id}/connection`, `/app/connection` | fait : étapes, enregistrement partenaire, clé virtuelle (lien + QR), télémétrie, actualisation, déconnexion, suppression d'une voiture (admin + sudo, nom à retaper) ; la connexion OAuth Tesla elle-même reste `/auth/login` (console) |
-| 12 | Réglages | `/settings` | `/app/settings` | fait : valeurs et sources pour tous, modification par un admin (même liste blanche, même audit) ; section « Véhicule » : jantes affichées sur le rendu officiel, par voiture (admin) |
-| 13 | Système | `/system` | `/app/system` | fait : base, migrations, quotas Fleet, reprise, comptes Tesla (ajout/déconnexion avec sudo), curseurs d'import, lien sauvegarde (sudo) |
-| 14 | Sécurité | `/security` | `/app/security` | fait : sudo, mot de passe, changement d'application, passkeys, appareils ; admin : sessions, jetons d'API, utilisateurs et accès, journal d'audit |
+| 3 | Flotte | `/` | `/` | fait, temps réel |
+| 4 | Vue d'ensemble | `/v/{id}` | `/v/{id}` | fait, temps réel |
+| 5 | Trajets (liste) | `/v/{id}/drives` | `/v/{id}/drives` | fait : dates, source, distance min., durée min., tri (date, distance, durée), suspects (0 km, sans énergie, non terminé), totaux, pages « Plus anciens », CSV filtré |
+| 6 | Détail d'un trajet | `/v/{id}/drives/{id}` | `/v/{id}/drives/{id}` | fait : curseur clavier commun carte/courbes, note et étiquette, recalcul, découpage, corbeille/restauration, suppression définitive (admin + sudo) ; **reste** : changer les lieux de départ/arrivée (lien console) |
+| 7 | Trajets peut-être coupés | `/v/{id}/drives/split-candidates` | `/v/{id}/drives/suspects` | fait (fusion confirmée) |
+| 8 | Charges (liste) | `/v/{id}/charges` | `/v/{id}/charges` | fait : filtres, totaux, pages, CSV |
+| 8b | Saisie manuelle d'une charge | `/v/{id}/charges/new` | `/v/{id}/charges/new` | fait |
+| 9 | Détail d'une charge | `/v/{id}/charges/{id}` | `/v/{id}/charges/{id}` | fait : coût, DC, type de borne, note, suppression ; **reste** : changer le lieu (lien console) |
+| 10 | Statistiques | `/v/{id}/stats` | `/v/{id}/stats` | fait : graphiques, tableau, qualité des données, CSV, recalcul |
+| 11 | Connexion Tesla | `/v/{id}/connection`, `/connection` | `/v/{id}/connection`, `/connection` | fait : étapes, enregistrement partenaire, clé virtuelle (lien + QR), télémétrie, actualisation, déconnexion, suppression d'une voiture (admin + sudo, nom à retaper) ; la connexion OAuth Tesla elle-même reste `/auth/login` (console) |
+| 12 | Réglages | `/settings` | `/settings` | fait : valeurs et sources pour tous, modification par un admin (même liste blanche, même audit) ; section « Véhicule » : jantes affichées sur le rendu officiel, par voiture (admin) |
+| 13 | Système | `/system` | `/system` | fait : base, migrations, quotas Fleet, reprise, comptes Tesla (ajout/déconnexion avec sudo), curseurs d'import, lien sauvegarde (sudo) |
+| 14 | Sécurité | `/security` | `/security` | fait : sudo, mot de passe, changement d'application, passkeys, appareils ; admin : sessions, jetons d'API, utilisateurs et accès, journal d'audit |
 | 15 | Debug | `/debug` | lien console (admin) | **non porté** : outil de diagnostic brut, peu utile en dehors de la console |
-| 16 | Introuvable | toute URL inconnue | `/app/…` inconnue | fait |
+| 16 | Introuvable | toute URL inconnue | `/…` inconnue | fait |
 
 Les écritures passent par `/api/v1` (contrat OpenAPI) avec la session de la console : jeton CSRF,
 origine vérifiée, mêmes règles admin/sudo. Les jetons d'API restent en lecture seule. Aucune

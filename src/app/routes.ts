@@ -32,7 +32,7 @@ export type Route =
   | { name: "suspects" | "charge-new"; vehicle: number }
   | { name: "stats"; vehicle: number; period: Period; count: number };
 
-export const BASE = "/app/";
+export const BASE = "/";
 const DEFAULT_COUNT: Record<Period, number> = { week: 12, month: 12, year: 5 };
 const SOURCES: readonly Source[] = ["poll", "stream", "teslamate", "manual"];
 const SORTS: readonly Sort[] = ["start", "distance", "duration"];
@@ -99,7 +99,7 @@ function filters(query: URLSearchParams): ListFilters {
 }
 
 export function parseRoute(pathname: string, search: string): Route {
-  if (!pathname.startsWith(BASE)) return pathname === "/app" ? { name: "home" } : { name: "missing" };
+  if (!pathname.startsWith(BASE)) return { name: "missing" };
   const parts = pathname.slice(BASE.length).split("/").filter(Boolean);
   const query = new URLSearchParams(search);
   if (parts.length === 0) return { name: "home" };

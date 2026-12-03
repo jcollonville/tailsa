@@ -843,7 +843,7 @@ pub(crate) struct VehicleJson {
     /// A true value can still 404 if Tesla's fetch fails.
     #[sqlx(default)]
     pub car_render: bool,
-    /// What the car declares, and the wheel picked in Réglages: both shape the render.
+    /// What the car declares, and the wheel picked in Settings: both shape the render.
     #[serde(skip)]
     #[schema(ignore)]
     #[sqlx(default)]

@@ -59,10 +59,10 @@ mod tests {
         assert!(!svg.contains("style="));
         let pairing = super::svg_labeled(
             "https://tesla.com/_ak/logger.example",
-            "Code QR pour ajouter la clé virtuelle",
+            "QR code to add the virtual key",
         )
         .expect("pairing qr");
-        assert!(pairing.contains("ajouter la clé virtuelle"));
+        assert!(pairing.contains("add the virtual key"));
         assert!(!pairing.contains("https://"));
         assert!(!pairing.contains("http://"));
     }

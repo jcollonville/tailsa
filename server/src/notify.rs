@@ -17,6 +17,7 @@ use serde::Serialize;
 use tokio::sync::{broadcast, watch};
 
 use crate::error::{AppError, redact_secrets};
+use crate::lang::Lang;
 use crate::persist::LiveEvent;
 
 const REPEAT_GAP: Duration = Duration::from_secs(10 * 60);
@@ -83,6 +84,8 @@ pub(crate) struct NotifyConfig {
     pub kinds: Vec<Kind>,
     pub low_battery_pct: f64,
     pub unlocked_after: Duration,
+    /// `NOTIFY_LANGUAGE`: language of the title and message (`en` by default, or `fr`).
+    pub language: Lang,
 }
 
 impl NotifyConfig {
@@ -145,7 +148,13 @@ impl NotifyConfig {
                 .map(Duration::from_secs)
                 .ok_or_else(|| AppError::message("NOTIFY_UNLOCKED_AFTER_SECS must be 60–86400"))?,
         };
+        let language = match get("NOTIFY_LANGUAGE") {
+            None => Lang::En,
+            Some(code) => Lang::parse(&code)
+                .ok_or_else(|| AppError::message("NOTIFY_LANGUAGE must be en or fr"))?,
+        };
         Ok(Self {
+            language,
             url,
             target,
             token: get("NOTIFY_TOKEN").map(SecretString::from),
@@ -174,16 +183,33 @@ pub(crate) struct Detector {
     last_sent: HashMap<Kind, DateTime<Utc>>,
 }
 
-fn label(event: &LiveEvent) -> String {
+fn label(event: &LiveEvent, lang: Lang) -> String {
     event
         .name
         .clone()
         .filter(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| "La voiture".to_owned())
+        .unwrap_or_else(|| lang.pick("The car", "La voiture").to_owned())
 }
 
-fn pct(value: f64) -> String {
-    format!("{value:.0} %")
+/// `Ellie: charge complete` / `Ellie : charge terminée`.
+fn title(lang: Lang, name: &str, what: (&str, &str)) -> String {
+    match lang {
+        Lang::En => format!("{name}: {}", what.0),
+        Lang::Fr => format!("{name} : {}", what.1),
+    }
+}
+
+impl Notice {
+    /// The notification `notify-test` sends.
+    pub(crate) fn test(lang: Lang) -> Self {
+        Self {
+            kind: Kind::ChargeComplete,
+            title: title(lang, "tesla-logger", ("test", "test")),
+            message: lang
+                .pick("Notifications work.", "Les notifications fonctionnent.")
+                .to_owned(),
+        }
+    }
 }
 
 impl Detector {
@@ -193,20 +219,23 @@ impl Detector {
         config: &NotifyConfig,
         now: DateTime<Utc>,
     ) -> Vec<Notice> {
-        let name = label(event);
+        let lang = config.language;
+        let pct = |value: f64| lang.percent(value);
+        let name = label(event, lang);
         let mut found = Vec::new();
 
         let charging_now = event.charging_state.clone();
         if let (Some(before), Some(after)) = (&self.charging_state, &charging_now) {
             if before == "Charging" && after == "Complete" {
-                let level = event
-                    .battery_level
-                    .map(|b| format!(" à {}", pct(b)))
-                    .unwrap_or_default();
+                let message = match (lang, event.battery_level) {
+                    (Lang::En, Some(level)) => format!("Charge complete at {}.", pct(level)),
+                    (Lang::Fr, Some(level)) => format!("Charge terminée à {}.", pct(level)),
+                    (_, None) => lang.pick("Charge complete.", "Charge terminée.").to_owned(),
+                };
                 found.push(Notice {
                     kind: Kind::ChargeComplete,
-                    title: format!("{name} : charge terminée"),
-                    message: format!("Charge terminée{level}."),
+                    title: title(lang, &name, ("charge complete", "charge terminée")),
+                    message,
                 });
             }
             let below_limit = match (event.battery_level, event.charge_limit_soc) {
@@ -219,12 +248,17 @@ impl Detector {
             {
                 found.push(Notice {
                     kind: Kind::ChargeInterrupted,
-                    title: format!("{name} : charge interrompue"),
-                    message: format!(
-                        "La charge s'est arrêtée à {} (limite {}).",
-                        pct(event.battery_level.unwrap_or_default()),
-                        pct(event.charge_limit_soc.unwrap_or_default())
-                    ),
+                    title: title(lang, &name, ("charge interrupted", "charge interrompue")),
+                    message: {
+                        let level = pct(event.battery_level.unwrap_or_default());
+                        let limit = pct(event.charge_limit_soc.unwrap_or_default());
+                        match lang {
+                            Lang::En => format!("Charging stopped at {level} (limit {limit})."),
+                            Lang::Fr => {
+                                format!("La charge s'est arrêtée à {level} (limite {limit}).")
+                            }
+                        }
+                    },
                 });
             }
         }
@@ -242,8 +276,15 @@ impl Detector {
             {
                 found.push(Notice {
                     kind: Kind::LowBattery,
-                    title: format!("{name} : batterie faible"),
-                    message: format!("Batterie à {} (seuil {}).", pct(level), pct(threshold)),
+                    title: title(lang, &name, ("low battery", "batterie faible")),
+                    message: match lang {
+                        Lang::En => {
+                            format!("Battery at {} (threshold {}).", pct(level), pct(threshold))
+                        }
+                        Lang::Fr => {
+                            format!("Batterie à {} (seuil {}).", pct(level), pct(threshold))
+                        }
+                    },
                 });
             }
             self.battery = Some(level);
@@ -258,8 +299,13 @@ impl Detector {
             {
                 found.push(Notice {
                     kind: Kind::SoftwareUpdate,
-                    title: format!("{name} : mise à jour disponible"),
-                    message: "Une mise à jour logicielle est disponible.".to_owned(),
+                    title: title(lang, &name, ("update available", "mise à jour disponible")),
+                    message: lang
+                        .pick(
+                            "A software update is available.",
+                            "Une mise à jour logicielle est disponible.",
+                        )
+                        .to_owned(),
                 });
             }
             self.update_status = Some(status);
@@ -273,11 +319,18 @@ impl Detector {
                     self.unlocked_notified = true;
                     found.push(Notice {
                         kind: Kind::LeftUnlocked,
-                        title: format!("{name} : non verrouillée"),
-                        message: format!(
-                            "La voiture est à l'arrêt et déverrouillée depuis {} min.",
-                            elapsed.as_secs() / 60
-                        ),
+                        title: title(lang, &name, ("left unlocked", "non verrouillée")),
+                        message: {
+                            let minutes = elapsed.as_secs() / 60;
+                            match lang {
+                                Lang::En => format!(
+                                    "The car is parked and has been unlocked for {minutes} min."
+                                ),
+                                Lang::Fr => format!(
+                                    "La voiture est à l'arrêt et déverrouillée depuis {minutes} min."
+                                ),
+                            }
+                        },
                     });
                 }
             }
@@ -408,7 +461,7 @@ pub(crate) async fn run(
                         .entry(event.vehicle_id)
                         .or_default()
                         .observe(&event, &config, Utc::now());
-                    let vehicle = label(&event);
+                    let vehicle = label(&event, config.language);
                     for notice in notices {
                         match sender.send(event.vehicle_id, &vehicle, &notice).await {
                             Ok(()) => tracing::info!(event = notice.kind.name(), vehicle_id = event.vehicle_id, "notification sent"),
@@ -460,8 +513,28 @@ mod tests {
         let notices = detector.observe(&ev, &config(), at(1));
         assert_eq!(notices.len(), 1);
         assert_eq!(notices[0].kind, Kind::ChargeComplete);
-        assert!(notices[0].message.contains("80 %"));
+        assert_eq!(notices[0].title, "Ellie: charge complete");
+        assert_eq!(notices[0].message, "Charge complete at 80%.");
         assert_eq!(detector.observe(&ev, &config(), at(2)), []);
+    }
+
+    #[test]
+    fn notifications_can_be_written_in_french() {
+        let mut map = std::collections::BTreeMap::new();
+        map.insert("NOTIFY_LANGUAGE".to_owned(), "fr".to_owned());
+        let french = NotifyConfig::from_map(&map).unwrap();
+        let mut detector = Detector::default();
+        let mut ev = event();
+        ev.charging_state = Some("Charging".into());
+        detector.observe(&ev, &french, at(0));
+        ev.charging_state = Some("Complete".into());
+        ev.battery_level = Some(80.0);
+        let notices = detector.observe(&ev, &french, at(1));
+        assert_eq!(notices[0].title, "Ellie : charge terminée");
+        assert_eq!(notices[0].message, "Charge terminée à 80\u{202f}%.");
+        map.insert("NOTIFY_LANGUAGE".to_owned(), "de".to_owned());
+        assert!(NotifyConfig::from_map(&map).is_err());
+        assert_eq!(Notice::test(Lang::En).message, "Notifications work.");
     }
 
     #[test]
@@ -566,5 +639,9 @@ mod tests {
     fn non_ascii_titles_are_encoded_for_ntfy() {
         assert_eq!(encode_header("Ellie"), "Ellie");
         assert!(encode_header("Ellie : charge terminée").starts_with("=?UTF-8?B?"));
+        assert_eq!(
+            encode_header("Ellie: charge complete"),
+            "Ellie: charge complete"
+        );
     }
 }

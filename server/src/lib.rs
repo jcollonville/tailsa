@@ -31,6 +31,7 @@ mod identity;
 mod import;
 mod ingest;
 mod install;
+mod lang;
 mod logs;
 mod mqtt;
 mod notify;

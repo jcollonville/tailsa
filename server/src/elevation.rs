@@ -326,7 +326,7 @@ pub(crate) async fn fill_elevations(
 pub(crate) fn format_elevation_fill(report: &ElevationFill) -> String {
     let mode = if report.applied { "apply" } else { "dry-run" };
     format!(
-        "mode={mode}\nonly_missing_gain={}\nmissing_positions={}\nfillable_positions={}\nupdated_positions={}\nmissing_drives={}\nfillable_drives={}\nfillable_drives_after_positions={}\naprès remplissage des positions : jusqu'à {} trajets\nupdated_drives={}\nbatches={}\n",
+        "mode={mode}\nonly_missing_gain={}\nmissing_positions={}\nfillable_positions={}\nupdated_positions={}\nmissing_drives={}\nfillable_drives={}\nfillable_drives_after_positions={}\nafter filling positions: up to {} drives\nupdated_drives={}\nbatches={}\n",
         report.only_missing_gain,
         report.missing_positions,
         report.fillable_positions,
@@ -380,7 +380,7 @@ mod tests {
         let text = format_elevation_fill(&report);
         assert!(text.contains("fillable_drives=0"));
         assert!(text.contains("fillable_drives_after_positions=34"));
-        assert!(text.contains("après remplissage des positions : jusqu'à 34 trajets"));
+        assert!(text.contains("after filling positions: up to 34 drives"));
     }
 
     #[test]
@@ -470,7 +470,7 @@ mod tests {
         assert_eq!(dry.fillable_drives_after_positions, 1);
         let printed = format_elevation_fill(&dry);
         assert!(
-            printed.contains("après remplissage des positions : jusqu'à 1 trajets"),
+            printed.contains("after filling positions: up to 1 drives"),
             "{printed}"
         );
 

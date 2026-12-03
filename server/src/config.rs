@@ -1078,7 +1078,7 @@ mod tests {
         map.insert("TESLA_PRIVATE_KEY_PATH".into(), "/keys/key.pem".into());
         map.insert("TESLA_TOKEN_STORE_PATH".into(), "/data/tokens.json".into());
         map.insert("TESLA_LOGGER_UI_PASSWORD".into(), "password-value".into());
-        map.insert("OWNER_STREAM_ENABLED".into(), "plus utilisé".into());
+        map.insert("OWNER_STREAM_ENABLED".into(), "retired".into());
         map.insert(
             "TESLA_OWNER_TOKEN_STORE_PATH".into(),
             "/data/owner-tokens.json".into(),

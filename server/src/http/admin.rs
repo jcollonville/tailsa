@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Jean Collonvillé
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! JSON versions of the console's Réglages, Système and Connexion Tesla
+//! JSON versions of the Settings, System and Tesla connection
 //! screens, for Tailsa.
 //!
 //! Every route needs a signed-in browser session (API tokens get 403), and
@@ -359,7 +359,7 @@ pub(crate) struct DeletableVehicleJson {
     pub name: String,
 }
 
-/// The Connexion Tesla screen.
+/// The Tesla connection screen.
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct ConnectionJson {
     pub admin: bool,

@@ -95,11 +95,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 .send(
                     0,
                     "tesla-logger",
-                    &crate::notify::Notice {
-                        kind: crate::notify::Kind::ChargeComplete,
-                        title: "tesla-logger : test".to_owned(),
-                        message: "Les notifications fonctionnent.".to_owned(),
-                    },
+                    &crate::notify::Notice::test(config.notify.language),
                 )
                 .await?;
             println!("notification sent");
@@ -253,7 +249,7 @@ enum Command {
         /// Rows per transaction (1 to 5000).
         #[arg(long, default_value_t = 200)]
         batch: i64,
-        /// Only fill points (and then gain/loss) on drives that still have no dénivelé.
+        /// Only fill points (and then gain/loss) on drives that still have no elevation gain.
         #[arg(long)]
         only_missing_gain: bool,
     },

@@ -232,6 +232,7 @@ pub(super) async fn fallback(
     State(app): State<AppState>,
     method: axum::http::Method,
     uri: axum::http::Uri,
+    headers: axum::http::HeaderMap,
 ) -> Response {
     let path = uri.path();
     if !matches!(method, axum::http::Method::GET | axum::http::Method::HEAD)
@@ -240,10 +241,14 @@ pub(super) async fn fallback(
     {
         return (StatusCode::NOT_FOUND, "not found").into_response();
     }
-    respond(&app.inner.web, path)
+    respond(
+        &app.inner.web,
+        path,
+        crate::lang::Lang::from_headers(&headers),
+    )
 }
 
-pub(super) fn respond(web: &WebBundle, path: &str) -> Response {
+pub(super) fn respond(web: &WebBundle, path: &str, lang: crate::lang::Lang) -> Response {
     let path = path.trim_start_matches('/');
     if let Some(file) = web.file(path).filter(|_| !path.is_empty()) {
         let cache = if path.starts_with("assets/") {
@@ -259,7 +264,7 @@ pub(super) fn respond(web: &WebBundle, path: &str) -> Response {
     }
     match web.file("index.html") {
         Some(index) => serve(index, "no-cache"),
-        None => missing(),
+        None => missing(lang),
     }
 }
 
@@ -277,15 +282,21 @@ fn serve(file: &WebFile, cache: &'static str) -> Response {
         .into_response()
 }
 
-fn missing() -> Response {
+fn missing(lang: crate::lang::Lang) -> Response {
+    let (title, text) = (
+        lang.pick("Tailsa is not installed", "Tailsa n'est pas installé"),
+        lang.pick(
+            "This server image was built without the Tailsa web app. The API stays available under",
+            "Cette image du serveur a été construite sans l'interface Tailsa. L'API reste disponible sous",
+        ),
+    );
     (
         StatusCode::NOT_FOUND,
-        Html(
-            "<!doctype html><html lang=\"fr\"><meta charset=\"utf-8\"><title>Tailsa</title>\
-             <h1>Tailsa n'est pas installé</h1>\
-             <p>Cette image du serveur a été construite sans l'interface Tailsa. \
-             L'API reste disponible sous <code>/api/v1</code>.</p></html>",
-        ),
+        Html(format!(
+            "<!doctype html><html lang=\"{code}\"><meta charset=\"utf-8\"><title>Tailsa</title>\
+             <h1>{title}</h1><p>{text} <code>/api/v1</code>.</p></html>",
+            code = lang.code(),
+        )),
     )
         .into_response()
 }
@@ -341,7 +352,7 @@ mod tests {
     #[tokio::test]
     async fn index_is_served_without_caching() {
         let web = WebBundle::load(&bundle_dir());
-        let response = respond(&web, "");
+        let response = respond(&web, "", crate::lang::Lang::En);
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(
             header_of(&response, header::CONTENT_TYPE),
@@ -354,7 +365,7 @@ mod tests {
     #[tokio::test]
     async fn hashed_assets_are_immutable_with_their_type() {
         let web = WebBundle::load(&bundle_dir());
-        let js = respond(&web, "assets/index-abc.js");
+        let js = respond(&web, "assets/index-abc.js", crate::lang::Lang::En);
         assert_eq!(js.status(), StatusCode::OK);
         assert_eq!(
             header_of(&js, header::CONTENT_TYPE),
@@ -364,25 +375,25 @@ mod tests {
             header_of(&js, header::CACHE_CONTROL),
             "public, max-age=31536000, immutable"
         );
-        let css = respond(&web, "assets/index-abc.css");
+        let css = respond(&web, "assets/index-abc.css", crate::lang::Lang::En);
         assert_eq!(
             header_of(&css, header::CONTENT_TYPE),
             "text/css; charset=utf-8"
         );
-        let manifest = respond(&web, "manifest.webmanifest");
+        let manifest = respond(&web, "manifest.webmanifest", crate::lang::Lang::En);
         assert_eq!(
             header_of(&manifest, header::CONTENT_TYPE),
             "application/manifest+json"
         );
         assert_eq!(header_of(&manifest, header::CACHE_CONTROL), "no-cache");
-        let png = respond(&web, "icons/icon-192.png");
+        let png = respond(&web, "icons/icon-192.png", crate::lang::Lang::En);
         assert_eq!(header_of(&png, header::CONTENT_TYPE), "image/png");
     }
 
     #[tokio::test]
     async fn client_routes_fall_back_to_the_index() {
         let web = WebBundle::load(&bundle_dir());
-        let response = respond(&web, "v/3/drives/12");
+        let response = respond(&web, "v/3/drives/12", crate::lang::Lang::En);
         assert_eq!(response.status(), StatusCode::OK);
         assert!(body(response).await.contains("Tailsa"));
     }
@@ -391,11 +402,11 @@ mod tests {
     async fn a_missing_file_with_an_extension_is_404() {
         let web = WebBundle::load(&bundle_dir());
         assert_eq!(
-            respond(&web, "assets/missing.js").status(),
+            respond(&web, "assets/missing.js", crate::lang::Lang::En).status(),
             StatusCode::NOT_FOUND
         );
         assert_eq!(
-            respond(&web, "icons/none.png").status(),
+            respond(&web, "icons/none.png", crate::lang::Lang::En).status(),
             StatusCode::NOT_FOUND
         );
     }
@@ -411,7 +422,7 @@ mod tests {
             "assets/../../secret.txt",
             "/etc/passwd",
         ] {
-            let response = respond(&web, path);
+            let response = respond(&web, path, crate::lang::Lang::En);
             let text = body(response).await;
             assert!(
                 !text.contains("secret") && !text.contains("root:"),
@@ -483,7 +494,7 @@ mod tests {
             )
             .contains("frame-ancestors 'none'")
         );
-        assert!(body(response).await.contains("Tailsa n'est pas installé"));
+        assert!(body(response).await.contains("Tailsa is not installed"));
     }
 
     #[test]

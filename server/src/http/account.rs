@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! JSON versions of the console's sign-in, first sign-in and Sécurité screens, for Tailsa.
+//! JSON versions of the console's sign-in, first sign-in and Security screens, for Tailsa.
 //!
 //! These routes sit outside `require_bearer`: signing in has no session yet, and the
 //! first-sign-in steps run while the session still `needs_setup`. Each handler checks
@@ -304,7 +304,7 @@ pub(crate) struct AuditJson {
     pub outcome: String,
 }
 
-/// The Sécurité screen. Lists other than `devices` are filled for admins only.
+/// The Security screen. Lists other than `devices` are filled for admins only.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct SecurityJson {
     pub username: String,

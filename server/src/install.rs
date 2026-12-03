@@ -27,6 +27,7 @@ use tokio::sync::{Mutex, Notify};
 
 use crate::crypto::{self, EncryptionKey};
 use crate::error::AppError;
+use crate::lang::Lang;
 
 /// Tesla settings the wizard can provide. All four are needed to start.
 const TESLA_KEYS: [&str; 4] = [
@@ -230,8 +231,11 @@ pub(crate) async fn run(
                 }
             }),
         )
-        .fallback(get(|| async {
-            (StatusCode::SERVICE_UNAVAILABLE, Html(redirect_page()))
+        .fallback(get(|headers: HeaderMap| async move {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Html(redirect_page(Lang::from_headers(&headers))),
+            )
         }))
         .with_state(Arc::clone(&wizard));
     let listener = TcpListener::bind(listen).await?;
@@ -308,10 +312,16 @@ async fn page(State(wizard): State<Arc<Wizard>>, headers: HeaderMap) -> Response
         username: "admin".to_owned(),
         ..SetupForm::default()
     };
-    secure_headers(Html(render(&wizard.needs, &form, None)).into_response())
+    let lang = Lang::from_headers(&headers);
+    secure_headers(Html(render(&wizard.needs, &form, None, lang)).into_response())
 }
 
-async fn submit(State(wizard): State<Arc<Wizard>>, Form(form): Form<SetupForm>) -> Response {
+async fn submit(
+    State(wizard): State<Arc<Wizard>>,
+    headers: HeaderMap,
+    Form(form): Form<SetupForm>,
+) -> Response {
+    let lang = Lang::from_headers(&headers);
     let mut attempts = wizard.attempts.lock().await;
     if *attempts >= 20 {
         return secure_headers(
@@ -320,7 +330,11 @@ async fn submit(State(wizard): State<Arc<Wizard>>, Form(form): Form<SetupForm>) 
                 Html(render(
                     &wizard.needs,
                     &form,
-                    Some("Trop d'essais. Redémarrez le conteneur pour obtenir un nouveau code."),
+                    Some(lang.pick(
+                        "Too many attempts. Restart the container to get a new code.",
+                        "Trop d'essais. Redémarrez le conteneur pour obtenir un nouveau code.",
+                    )),
+                    lang,
                 )),
             )
                 .into_response(),
@@ -335,29 +349,34 @@ async fn submit(State(wizard): State<Arc<Wizard>>, Form(form): Form<SetupForm>) 
         return error(
             &wizard,
             &form,
-            "Code d'installation incorrect. Il est affiché dans les journaux du conteneur (docker compose logs tesla-logger).",
+            lang.pick(
+                "Wrong setup code. It is shown in the container logs (docker compose logs tesla-logger).",
+                "Code d'installation incorrect. Il est affiché dans les journaux du conteneur (docker compose logs tesla-logger).",
+            ),
+            lang,
         );
     }
     match apply(&wizard, &form).await {
         Ok(()) => {
             wizard.done.notify_one();
-            secure_headers(Html(done_page()).into_response())
+            secure_headers(Html(done_page(lang)).into_response())
         }
-        Err(Invalid(message)) => error(&wizard, &form, message),
+        Err(Invalid(en, fr)) => error(&wizard, &form, lang.pick(en, fr), lang),
     }
 }
 
-fn error(wizard: &Wizard, form: &SetupForm, message: &str) -> Response {
+fn error(wizard: &Wizard, form: &SetupForm, message: &str, lang: Lang) -> Response {
     secure_headers(
         (
             StatusCode::UNPROCESSABLE_ENTITY,
-            Html(render(&wizard.needs, form, Some(message))),
+            Html(render(&wizard.needs, form, Some(message), lang)),
         )
             .into_response(),
     )
 }
 
-struct Invalid(&'static str);
+/// A refusal, in English and in French.
+struct Invalid(&'static str, &'static str);
 
 async fn apply(wizard: &Wizard, form: &SetupForm) -> Result<(), Invalid> {
     let mut values = Vec::new();
@@ -369,11 +388,15 @@ async fn apply(wizard: &Wizard, form: &SetupForm) -> Result<(), Invalid> {
             .unwrap_or_else(|| form.domain.trim().to_ascii_lowercase());
         if !valid_domain(&domain) {
             return Err(Invalid(
+                "Invalid domain name: enter the name only, for example tesla.example.com.",
                 "Nom de domaine invalide : indiquez seulement le nom, par exemple tesla.example.com.",
             ));
         }
         let Some(audience) = audience_for(form.region.trim()) else {
-            return Err(Invalid("Choisissez la région du compte Tesla."));
+            return Err(Invalid(
+                "Choose the region of the Tesla account.",
+                "Choisissez la région du compte Tesla.",
+            ));
         };
         let client_id = form.client_id.trim();
         let client_secret = form.client_secret.trim();
@@ -383,6 +406,7 @@ async fn apply(wizard: &Wizard, form: &SetupForm) -> Result<(), Invalid> {
             || client_secret.len() > 500
         {
             return Err(Invalid(
+                "The Tesla application ID and secret are required.",
                 "L'identifiant et le secret de l'application Tesla sont obligatoires.",
             ));
         }
@@ -399,16 +423,21 @@ async fn apply(wizard: &Wizard, form: &SetupForm) -> Result<(), Invalid> {
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
         if !valid_name {
             return Err(Invalid(
+                "User name: 2 to 64 letters, digits, dots, hyphens or underscores.",
                 "Nom d'utilisateur : 2 à 64 lettres, chiffres, points, tirets ou soulignés.",
             ));
         }
         if form.password.chars().count() < 12 {
             return Err(Invalid(
+                "The password must have at least 12 characters.",
                 "Le mot de passe doit faire au moins 12 caractères.",
             ));
         }
         if form.password != form.password_again {
-            return Err(Invalid("Les deux mots de passe sont différents."));
+            return Err(Invalid(
+                "The two passwords differ.",
+                "Les deux mots de passe sont différents.",
+            ));
         }
         Some((username.to_owned(), form.password.clone()))
     } else {
@@ -417,7 +446,10 @@ async fn apply(wizard: &Wizard, form: &SetupForm) -> Result<(), Invalid> {
     if !values.is_empty() {
         store(&wizard.pool, &wizard.key, &values).await.map_err(|err| {
             tracing::error!(error = %crate::error::redact_secrets(&err.to_string()), "setup: saving failed");
-            Invalid("Enregistrement impossible : voir les journaux du serveur.")
+            Invalid(
+                "Could not save: see the server logs.",
+                "Enregistrement impossible : voir les journaux du serveur.",
+            )
         })?;
     }
     if let Some((username, password)) = admin {
@@ -425,7 +457,10 @@ async fn apply(wizard: &Wizard, form: &SetupForm) -> Result<(), Invalid> {
             .await
             .map_err(|err| {
                 tracing::error!(error = %crate::error::redact_secrets(&err.to_string()), "setup: account creation failed");
-                Invalid("Création du compte impossible : voir les journaux du serveur.")
+                Invalid(
+                    "Could not create the account: see the server logs.",
+                    "Création du compte impossible : voir les journaux du serveur.",
+                )
             })?;
     }
     Ok(())
@@ -455,7 +490,8 @@ button{margin-top:1.2rem;padding:.8rem 1.4rem;font-size:1rem;border:0;border-rad
 code{background:#ececf2;padding:.1rem .3rem;border-radius:.2rem;word-break:break-all}\
 @media (prefers-color-scheme:dark){body{background:#16161a;color:#e8e8ee}input,select{background:#202027;color:#e8e8ee}code{background:#2a2a33}.hint{color:#a8a8b4}fieldset{border-color:#3a3a46}}";
 
-fn render(needs: &Needs, form: &SetupForm, error: Option<&str>) -> String {
+fn render(needs: &Needs, form: &SetupForm, error: Option<&str>, lang: Lang) -> String {
+    let t = |en, fr| lang.pick(en, fr);
     let mut body = String::new();
     if let Some(message) = error {
         let _ = write!(
@@ -464,25 +500,38 @@ fn render(needs: &Needs, form: &SetupForm, error: Option<&str>) -> String {
             escape(message)
         );
     }
-    body.push_str(
-        "<form method=\"post\" action=\"/\"><fieldset><legend>Code d'installation</legend>\
-         <p class=\"hint\">Pour prouver que ce serveur est le vôtre : le code est dans les journaux, \
-         ligne « setup required » (<code>docker compose logs tesla-logger</code>).</p>\
-         <label for=\"code\">Code</label>\
+    let _ = write!(
+        body,
+        "<form method=\"post\" action=\"/\"><fieldset><legend>{legend}</legend>\
+         <p class=\"hint\">{hint} (<code>docker compose logs tesla-logger</code>).</p>\
+         <label for=\"code\">{code}</label>\
          <input id=\"code\" name=\"code\" required autocomplete=\"off\" autocapitalize=\"characters\" spellcheck=\"false\"></fieldset>",
+        legend = t("Setup code", "Code d'installation"),
+        hint = t(
+            "To prove this server is yours: the code is in the logs, on the “setup required” line",
+            "Pour prouver que ce serveur est le vôtre : le code est dans les journaux, ligne « setup required »",
+        ),
+        code = t("Code", "Code"),
     );
     if needs.tesla {
         let domain = escape(needs.domain.as_deref().unwrap_or(form.domain.trim()));
         let domain_field = if needs.domain.is_some() {
-            format!("<p>Domaine public : <strong>{domain}</strong></p>")
+            format!(
+                "<p>{}<strong>{domain}</strong></p>",
+                t("Public domain: ", "Domaine public : ")
+            )
         } else {
             format!(
-                "<label for=\"domain\">Nom de domaine public de ce serveur</label>\
-                 <input id=\"domain\" name=\"domain\" required value=\"{domain}\" placeholder=\"tesla.example.com\" inputmode=\"url\" autocapitalize=\"none\" spellcheck=\"false\">"
+                "<label for=\"domain\">{}</label>\
+                 <input id=\"domain\" name=\"domain\" required value=\"{domain}\" placeholder=\"tesla.example.com\" inputmode=\"url\" autocapitalize=\"none\" spellcheck=\"false\">",
+                t(
+                    "Public domain name of this server",
+                    "Nom de domaine public de ce serveur"
+                )
             )
         };
         let shown = if domain.is_empty() {
-            "votre-domaine".to_owned()
+            t("your-domain", "votre-domaine").to_owned()
         } else {
             domain.clone()
         };
@@ -495,19 +544,38 @@ fn render(needs: &Needs, form: &SetupForm, error: Option<&str>) -> String {
         };
         let _ = write!(
             body,
-            "<fieldset><legend>Application Tesla</legend>\
-             <p class=\"hint\">Créez une application sur <a href=\"https://developer.tesla.com\" rel=\"noreferrer\">developer.tesla.com</a> \
-             (sans le mot « tesla » dans son nom) et déclarez l'URI de redirection \
-             <code>https://{shown}/auth/callback</code>.</p>\
+            "<fieldset><legend>{legend}</legend>\
+             <p class=\"hint\">{create} <a href=\"https://developer.tesla.com\" rel=\"noreferrer\">developer.tesla.com</a> \
+             {declare} <code>https://{shown}/auth/callback</code>.</p>\
              {domain_field}\
-             <label for=\"region\">Région du compte Tesla</label>\
-             <select id=\"region\" name=\"region\"><option value=\"eu\"{eu}>Europe, Moyen-Orient, Afrique</option>\
-             <option value=\"na\"{na}>Amérique du Nord, Asie-Pacifique</option><option value=\"cn\"{cn}>Chine</option></select>\
+             <label for=\"region\">{region}</label>\
+             <select id=\"region\" name=\"region\"><option value=\"eu\"{eu}>{eu_name}</option>\
+             <option value=\"na\"{na}>{na_name}</option><option value=\"cn\"{cn}>{cn_name}</option></select>\
              <label for=\"client_id\">Client ID</label>\
              <input id=\"client_id\" name=\"client_id\" required value=\"{client_id}\" autocomplete=\"off\" spellcheck=\"false\">\
              <label for=\"client_secret\">Client secret</label>\
              <input id=\"client_secret\" name=\"client_secret\" type=\"password\" required autocomplete=\"off\">\
-             <p class=\"hint\">Le secret est chiffré dans la base de données.</p></fieldset>",
+             <p class=\"hint\">{encrypted}</p></fieldset>",
+            legend = t("Tesla application", "Application Tesla"),
+            create = t("Create an application on", "Créez une application sur"),
+            declare = t(
+                "(without the word “tesla” in its name) and register the redirect URI",
+                "(sans le mot « tesla » dans son nom) et déclarez l'URI de redirection",
+            ),
+            region = t("Region of the Tesla account", "Région du compte Tesla"),
+            eu_name = t(
+                "Europe, Middle East, Africa",
+                "Europe, Moyen-Orient, Afrique"
+            ),
+            na_name = t(
+                "North America, Asia-Pacific",
+                "Amérique du Nord, Asie-Pacifique"
+            ),
+            cn_name = t("China", "Chine"),
+            encrypted = t(
+                "The secret is encrypted in the database.",
+                "Le secret est chiffré dans la base de données.",
+            ),
             eu = selected("eu"),
             na = selected("na"),
             cn = selected("cn"),
@@ -517,43 +585,69 @@ fn render(needs: &Needs, form: &SetupForm, error: Option<&str>) -> String {
     if needs.admin {
         let _ = write!(
             body,
-            "<fieldset><legend>Compte administrateur</legend>\
-             <label for=\"username\">Nom d'utilisateur</label>\
+            "<fieldset><legend>{legend}</legend>\
+             <label for=\"username\">{user}</label>\
              <input id=\"username\" name=\"username\" required value=\"{username}\" autocomplete=\"username\" autocapitalize=\"none\">\
-             <label for=\"password\">Mot de passe (12 caractères minimum)</label>\
+             <label for=\"password\">{password}</label>\
              <input id=\"password\" name=\"password\" type=\"password\" required minlength=\"12\" autocomplete=\"new-password\">\
-             <label for=\"password_again\">Confirmation</label>\
+             <label for=\"password_again\">{again}</label>\
              <input id=\"password_again\" name=\"password_again\" type=\"password\" required minlength=\"12\" autocomplete=\"new-password\">\
-             <p class=\"hint\">À la première connexion, vous configurerez la double authentification.</p></fieldset>",
+             <p class=\"hint\">{totp}</p></fieldset>",
+            legend = t("Administrator account", "Compte administrateur"),
+            user = t("User name", "Nom d'utilisateur"),
+            password = t(
+                "Password (12 characters at least)",
+                "Mot de passe (12 caractères minimum)"
+            ),
+            again = t("Confirmation", "Confirmation"),
+            totp = t(
+                "At the first sign-in, you will set up two-factor authentication.",
+                "À la première connexion, vous configurerez la double authentification.",
+            ),
             username = escape(form.username.trim()),
         );
     }
-    body.push_str("<button type=\"submit\">Terminer l'installation</button></form>");
-    page_shell("Installation", &body)
+    let _ = write!(
+        body,
+        "<button type=\"submit\">{}</button></form>",
+        t("Finish the setup", "Terminer l'installation")
+    );
+    page_shell(lang, t("Tailsa setup", "Installation de Tailsa"), &body)
 }
 
-fn page_shell(title: &str, body: &str) -> String {
+fn page_shell(lang: Lang, title: &str, body: &str) -> String {
     format!(
-        "<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\">\
+        "<!DOCTYPE html><html lang=\"{code}\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <title>{title} · Tailsa</title><style>{STYLE}</style></head>\
-         <body><main><h1>{title} de Tailsa</h1>{body}</main></body></html>"
+         <title>{title}</title><style>{STYLE}</style></head>\
+         <body><main><h1>{title}</h1>{body}</main></body></html>",
+        code = lang.code(),
     )
 }
 
-fn done_page() -> String {
+fn done_page(lang: Lang) -> String {
     page_shell(
-        "Installation terminée",
-        "<p>Le serveur redémarre avec cette configuration. Dans quelques secondes, \
-         <a href=\"/\">connectez-vous</a>, puis ouvrez <strong>Connexion Tesla</strong> pour enregistrer \
-         l'application, vous connecter à votre compte Tesla et ajouter la clé virtuelle à la voiture.</p>",
+        lang,
+        lang.pick("Setup complete", "Installation terminée"),
+        lang.pick(
+            "<p>The server restarts with this configuration. In a few seconds, \
+             <a href=\"/\">sign in</a>, then open <strong>Tesla connection</strong> to register \
+             the application, sign in to your Tesla account and add the virtual key to the car.</p>",
+            "<p>Le serveur redémarre avec cette configuration. Dans quelques secondes, \
+             <a href=\"/\">connectez-vous</a>, puis ouvrez <strong>Connexion Tesla</strong> pour enregistrer \
+             l'application, vous connecter à votre compte Tesla et ajouter la clé virtuelle à la voiture.</p>",
+        ),
     )
 }
 
-fn redirect_page() -> String {
+fn redirect_page(lang: Lang) -> String {
     page_shell(
-        "Installation",
-        "<p>Ce serveur n'est pas encore configuré. <a href=\"/\">Ouvrir l'assistant d'installation</a>.</p>",
+        lang,
+        lang.pick("Tailsa setup", "Installation de Tailsa"),
+        lang.pick(
+            "<p>This server is not set up yet. <a href=\"/\">Open the setup wizard</a>.</p>",
+            "<p>Ce serveur n'est pas encore configuré. <a href=\"/\">Ouvrir l'assistant d'installation</a>.</p>",
+        ),
     )
 }
 
@@ -595,10 +689,28 @@ mod tests {
             },
             &form,
             Some("<i>"),
+            Lang::En,
         );
         assert!(!html.contains("<script>"));
         assert!(!html.contains("<b>"));
         assert!(!html.contains("<i>"));
+    }
+
+    #[test]
+    fn the_page_follows_the_browser_language() {
+        let needs = Needs {
+            tesla: true,
+            admin: true,
+            domain: None,
+        };
+        let english = render(&needs, &SetupForm::default(), None, Lang::En);
+        assert!(english.contains("<html lang=\"en\">"));
+        assert!(english.contains("Setup code"));
+        assert!(!english.contains("Code d'installation"));
+        let french = render(&needs, &SetupForm::default(), None, Lang::Fr);
+        assert!(french.contains("<html lang=\"fr\">"));
+        assert!(french.contains("Compte administrateur"));
+        assert!(redirect_page(Lang::En).contains("Open the setup wizard"));
     }
 
     #[test]

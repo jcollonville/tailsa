@@ -211,11 +211,11 @@ pub(crate) struct WheelOptionJson {
 /// The wheel preference of one vehicle.
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct WheelsJson {
-    /// The wheel picked in Réglages, `null` for Automatique.
+    /// The wheel picked in Settings, `null` for Automatic.
     pub selected: Option<String>,
     /// The wheel the car declares, named by the Automatic option.
     pub declared: Option<DeclaredWheelJson>,
-    /// The code Automatique resolves to, `null` when the car has no render.
+    /// The code Automatic resolves to, `null` when the car has no render.
     pub auto_wheel: Option<&'static str>,
     /// Wheels the render can draw for this body; empty when there is no render.
     pub options: Vec<WheelOptionJson>,
@@ -262,7 +262,7 @@ pub(crate) async fn wheels(
     Ok(Json(view(&app, &load(&app, id).await?).await))
 }
 
-/// `wheel` is required: a code to pick it, `null` for Automatique.
+/// `wheel` is required: a code to pick it, `null` for Automatic.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(crate) struct WheelChoiceJson {
     #[serde(deserialize_with = "present")]
@@ -275,7 +275,7 @@ fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>,
 }
 
 /// Validates `wanted` against the vehicle's body, stores it and audits the change.
-/// `None` goes back to Automatique. Returns the vehicle as it is now.
+/// `None` goes back to Automatic. Returns the vehicle as it is now.
 async fn store_choice(
     app: &AppState,
     actor: i64,

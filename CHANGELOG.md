@@ -13,6 +13,12 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   messages. Clients written against version 1 must be updated; paths stay `/api/v1/…`.
 - Vehicles without a name are shown as `Tesla <id>` where the server needs a name.
 
+### Language
+- Nothing the server writes is French-only any more. Push notifications follow
+  `NOTIFY_LANGUAGE` (`en` by default, or `fr`). The setup wizard and the page shown when the
+  image has no web app follow the browser language (English or French). The
+  `fill-elevation` report and the documentation are in English.
+
 ### Interface
 - Tailsa follows the system language (French or English, overridable in Settings), with
   a Tesla-style design, light and dark themes, and back links to the parent page.

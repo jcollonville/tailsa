@@ -1,6 +1,9 @@
 // Copyright (C) 2026 Jean Collonvillé
 // SPDX-License-Identifier: AGPL-3.0-only
 
+mod account;
+#[cfg(test)]
+mod account_tests;
 mod admin;
 pub(crate) mod api;
 mod assets;
@@ -94,6 +97,7 @@ pub(crate) fn router(state: AppState) -> Router {
         .route("/api/openapi.json", get(openapi_json))
         .route("/api/v1/me", get(contract::me))
         .route(crate::devices::REFRESH_PATH, post(auth::refresh))
+        .merge(account::routes())
         .merge(assets::routes())
         .merge(web::routes())
         .merge(ui::routes())

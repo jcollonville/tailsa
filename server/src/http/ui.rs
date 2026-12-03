@@ -1815,7 +1815,7 @@ async fn login(
 
 /// Starts a remembered-device family for a full sign-in. A failure only
 /// means the device is not remembered; the session stays valid.
-async fn remember_device(
+pub(super) async fn remember_device(
     app: &AppState,
     headers: &HeaderMap,
     issued: &crate::identity::IssuedSession,

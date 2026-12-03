@@ -5,7 +5,17 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### API
+- **API version 2 (breaking).** JSON responses carry values and stable codes, never
+  sentences: the vehicle summary, list totals, split candidates, settings, system facts,
+  the Tesla connection guide, wheel choices, the mini-map and telemetry notices. Tailsa
+  words them in the user's language (French or English). Refusals (422) are short English
+  messages. Clients written against version 1 must be updated; paths stay `/api/v1/…`.
+- Vehicles without a name are shown as `Tesla <id>` where the server needs a name.
+
 ### Interface
+- Tailsa follows the system language (French or English, overridable in Settings), with
+  a Tesla-style design, light and dark themes, and back links to the parent page.
 - Tailsa is served at the root and the server-rendered console is gone (about 9 000
   lines of Rust, CSS and JavaScript). `/app/…` redirects to `/…`. `/debug` is replaced by
   `GET /api/v1/debug` (admins). The Android app starts on `/` from its next version.

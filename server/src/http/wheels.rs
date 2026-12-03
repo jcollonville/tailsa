@@ -9,9 +9,7 @@
 //! are listed. A code outside this list is never stored and never sent to Tesla.
 //! Labels say what the render draws, not what the car declares.
 
-use axum::extract::{Form, Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Redirect, Response};
+use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -292,149 +290,12 @@ pub(crate) async fn save_wheel(
     Ok(Json(view(&app, &row).await))
 }
 
-#[derive(Deserialize)]
-pub(super) struct WheelForm {
-    csrf: String,
-    #[serde(default)]
-    wheel: String,
-}
-
-/// `POST /v/{id}/wheels`: the console form, same rules as the JSON `PUT`: an
-/// admin session, the CSRF field, a vehicle the session can see.
-pub(super) async fn console_save(
-    State(app): State<AppState>,
-    headers: HeaderMap,
-    Path(id): Path<i64>,
-    Form(form): Form<WheelForm>,
-) -> Response {
-    let Some(page) = super::ui::signed_page(&app, &headers).await else {
-        return Redirect::to("/").into_response();
-    };
-    if !super::ui::csrf_ok(&headers, &form.csrf) || !page.admin {
-        return (StatusCode::FORBIDDEN, "admin required").into_response();
-    }
-    if !page.vehicles.iter().any(|vehicle| vehicle.id == id) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    let wanted = (!form.wheel.is_empty()).then_some(form.wheel.as_str());
-    let Some(actor) = super::ui_session(&app, &headers).await else {
-        return Redirect::to("/").into_response();
-    };
-    match store_choice(&app, actor.user_id, id, wanted).await {
-        Ok(_) => Redirect::to("/settings?wheels=saved").into_response(),
-        Err(ApiError::BadRequest(message)) => (StatusCode::BAD_REQUEST, message).into_response(),
-        Err(ApiError::NotFound) => StatusCode::NOT_FOUND.into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
-}
-
-/// Alternative text of the large preview, naming the car and the ticked wheels.
-pub(super) fn preview_alt(name: &str, label: &str) -> String {
-    format!("Aperçu : {name}, {label}")
-}
-
-/// The « Véhicule » block of Réglages: one radio group per car that has an
-/// official render. Without script the form posts and the page reloads.
-pub(super) async fn console_section(
-    app: &AppState,
-    csrf: &str,
-    admin: bool,
-    cars: &[(i64, String)],
-    saved: bool,
-) -> String {
-    let mut blocks = Vec::new();
-    for (id, name) in cars {
-        let Ok(row) = load(app, *id).await else {
-            continue;
-        };
-        let wheels = view(app, &row).await;
-        if !wheels.options.is_empty() {
-            blocks.push((*id, name, wheels));
-        }
-    }
-    maud::html! {
-        section class="card" aria-labelledby="vehicle-heading" {
-            h2 id="vehicle-heading" { "Véhicule" }
-            @if blocks.is_empty() {
-                p class="muted" { "Aucun véhicule n'a d'image officielle dont on puisse choisir les jantes." }
-            }
-            @for (id, name, wheels) in &blocks {
-                @let chosen = wheels.selected.as_deref().or(wheels.auto_wheel).unwrap_or_default();
-                @let chosen_label = wheels
-                    .selected
-                    .as_deref()
-                    .and_then(|code| {
-                        wheels
-                            .options
-                            .iter()
-                            .find(|option| option.code == code)
-                            .map(|option| option.label)
-                    })
-                    .unwrap_or(wheels.auto_label.as_str());
-                @let url = |code: &str| format!("/v/{id}/car.png?wheel={code}");
-                form class="wheels stack" method="post" action={"/v/" (id) "/wheels"} data-wheels=(id) {
-                    input type="hidden" name="csrf" value=(csrf);
-                    h3 { (name) }
-                    div class="wheels-layout" {
-                        fieldset class="wheel-picker" disabled[!admin] {
-                            legend { "Jantes affichées" }
-                            label class="wheel-option" {
-                                input type="radio" name="wheel" value="" checked[wheels.selected.is_none()]
-                                    data-preview=(url(wheels.auto_wheel.unwrap_or_default()))
-                                    data-alt=(preview_alt(name, &wheels.auto_label));
-                                img src=(url(wheels.auto_wheel.unwrap_or_default())) alt="" width="96" height="54" loading="lazy";
-                                span { (wheels.auto_label) }
-                            }
-                            @for option in &wheels.options {
-                                label class="wheel-option" {
-                                    input type="radio" name="wheel" value=(option.code)
-                                        checked[wheels.selected.as_deref() == Some(option.code)]
-                                        data-preview=(url(option.code))
-                                        data-alt=(preview_alt(name, option.label));
-                                    img src=(url(option.code)) alt="" width="96" height="54" loading="lazy";
-                                    span { (option.label) }
-                                }
-                            }
-                        }
-                        img class="wheel-preview" src=(url(chosen)) alt=(preview_alt(name, chosen_label)) width="400" height="225";
-                    }
-                    @if admin {
-                        button type="submit" { "Enregistrer" }
-                    } @else {
-                        p class="muted" { "Seul un administrateur peut changer les jantes." }
-                    }
-                }
-            }
-            p class="wheel-status" role="status" aria-live="polite" {
-                @if saved { "Jantes enregistrées" }
-            }
-            script src="/static/wheels.js" defer {}
-        }
-    }
-    .into_string()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{auto_label, choice, choices, preview_alt};
+    use super::{auto_label, choice, choices};
     use crate::http::car::Body;
 
     const BODIES: [Body; 4] = [Body::Model3, Body::ModelY, Body::ModelS, Body::ModelX];
-
-    #[test]
-    fn preview_alt_names_the_car_and_the_chosen_wheels() {
-        assert_eq!(
-            preview_alt(
-                "Roues",
-                "Automatique (d'après la voiture : Gemini 19 pouces)",
-            ),
-            "Aperçu : Roues, Automatique (d'après la voiture : Gemini 19 pouces)"
-        );
-        assert_eq!(
-            preview_alt("Roues", "Induction 20 pouces, noires"),
-            "Aperçu : Roues, Induction 20 pouces, noires"
-        );
-    }
 
     #[test]
     fn every_body_with_a_render_offers_wheels_and_cybertruck_none() {

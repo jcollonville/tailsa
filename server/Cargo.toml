@@ -36,12 +36,10 @@ tesla-fleet-telemetry = { workspace = true }
 tesla-vehicle-command = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "signal", "time", "sync", "io-util", "fs"] }
-tokio-stream = { version = "0.1", default-features = false, features = ["sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = { workspace = true }
 zeroize = { workspace = true }
-maud = "0.27.0"
 argon2 = { version = "0.5", features = ["alloc", "std"] }
 sha1 = "0.10"
 hmac = "0.12"

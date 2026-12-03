@@ -26,7 +26,7 @@ sets up tesla-logger, Postgres, automatic HTTPS and daily backups on any Docker 
 
 `tesla-logger` is licensed separately from the libraries. See `server/README.md` and `server/LICENSE`.
 
-`ui/` is `@jcollonville/tesla-logger-ui`, the console's custom elements (`MIT OR Apache-2.0`). The Home Assistant card installs a pinned release tarball at build time. See `ui/README.md`.
+`ui/` is `@jcollonville/tesla-logger-ui`, custom elements used by the Home Assistant card (`MIT OR Apache-2.0`). The Home Assistant card installs a pinned release tarball at build time. See `ui/README.md`.
 
 ## Run locally
 
@@ -206,14 +206,14 @@ The Tesla CA bundles are the ones shipped with the reference server. This exampl
 
 ### Run tesla-logger
 
-`tesla-logger` listens for HTTP, migrates Postgres, polls the Fleet API, and serves the status UI. It does not terminate TLS. Fleet login's redirect is still `https://<TESLA_DOMAIN>/auth/callback`, so a browser can finish that login only when an HTTPS front end for `TESLA_DOMAIN` forwards to this process (including `/.well-known/appspecific/com.tesla.3p.public-key.pem`). The UI, `/healthz`, `/logs`, and that public-key path are served on `TESLA_LISTEN_ADDR` over HTTP.
+`tesla-logger` listens for HTTP, migrates Postgres, polls the Fleet API, and serves the status UI. It does not terminate TLS. Fleet login's redirect is still `https://<TESLA_DOMAIN>/auth/callback`, so a browser can finish that login only when an HTTPS front end for `TESLA_DOMAIN` forwards to this process (including `/.well-known/appspecific/com.tesla.3p.public-key.pem`). Tailsa, the API, `/healthz` and that public-key path are served on `TESLA_LISTEN_ADDR` over HTTP.
 
 #### Logger environment
 
 Only `DATABASE_URL` is required to start. When the Tesla application settings
 (`TESLA_CLIENT_ID`, `TESLA_CLIENT_SECRET`, `TESLA_DOMAIN`, `TESLA_FLEET_AUDIENCE`) or the
 first account are missing, the logger serves a **setup wizard** on `TESLA_LISTEN_ADDR`
-instead of the console. It is protected by a one-time setup code printed in the log
+instead of the interface. It is protected by a one-time setup code printed in the log
 (`setup required … setup_code=XXXX-…`; set `TESLA_SETUP_CODE`, at least 12 characters, to
 choose it). The answers are stored in the `installation` table, the client secret sealed
 with the encryption key, and the logger then starts normally. An environment variable
@@ -296,7 +296,7 @@ Booleans and integers that are unset use the defaults. An empty value in the dot
 
 #### Private key
 
-Generate a key with the example above (`TESLA_KEY_FILE=server/private-key.pem`). The logger does not generate one. On startup it reads the PEM and serves the public key at `/.well-known/appspecific/com.tesla.3p.public-key.pem` with no authentication. Register the domain with `tesla-logger register-partner` or the button on the connection page. That calls `POST /api/1/partner_accounts` with a partner token. The public key must already be reachable on `https://<TESLA_DOMAIN>` at that path. Pair each car at `https://tesla.com/_ak/<TESLA_DOMAIN>`.
+Generate a key with the example above (`TESLA_KEY_FILE=server/private-key.pem`), or let the logger generate it at `TESLA_PRIVATE_KEY_PATH` on first start. On startup it reads the PEM and serves the public key at `/.well-known/appspecific/com.tesla.3p.public-key.pem` with no authentication. Register the domain with `tesla-logger register-partner` or the button on the connection page. That calls `POST /api/1/partner_accounts` with a partner token. The public key must already be reachable on `https://<TESLA_DOMAIN>` at that path. Pair each car at `https://tesla.com/_ak/<TESLA_DOMAIN>`.
 
 #### Postgres for `cargo run`
 

@@ -47,7 +47,7 @@ const ASSIGNMENT_KEYS: &[&str] = &[
 ];
 
 /// One stored log line. The text has already been redacted.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct LogLine {
     pub seq: u64,
     pub at: DateTime<Utc>,
@@ -84,12 +84,12 @@ impl LogBuffer {
         lock(&self.inner).secrets.clone()
     }
 
-    pub(crate) fn since(&self, seq: u64) -> Vec<LogLine> {
+    /// The buffered lines, redacted.
+    pub(crate) fn lines(&self) -> Vec<LogLine> {
         let guard = lock(&self.inner);
         guard
             .lines
             .iter()
-            .filter(|line| line.seq > seq)
             .map(|line| LogLine {
                 seq: line.seq,
                 at: line.at,
@@ -134,20 +134,6 @@ impl LogBuffer {
             level: level.to_owned(),
             text,
         });
-    }
-
-    pub(crate) fn lines(&self) -> Vec<LogLine> {
-        let guard = lock(&self.inner);
-        guard
-            .lines
-            .iter()
-            .map(|line| LogLine {
-                seq: line.seq,
-                at: line.at,
-                level: line.level.clone(),
-                text: redact_line(&line.text, &guard.secrets),
-            })
-            .collect()
     }
 }
 
@@ -661,9 +647,6 @@ fn replace_secret(text: &str, secret: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{LogBuffer, redact_line};
-    use axum::body::Body;
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
 
     const ACCESS: &str = "access-secret-value";
     const REFRESH: &str = "refresh-secret-value";
@@ -802,166 +785,5 @@ mod tests {
             .join("\n");
         assert!(text.contains("signed in"), "{text}");
         assert!(!text.contains(ACCESS), "{text}");
-    }
-
-    #[tokio::test]
-    async fn logs_page_requires_a_session_and_hides_secrets() {
-        let Some(db) = crate::test_util::TestDb::migrated("logs-ui").await else {
-            return;
-        };
-        let state = crate::app::test_state(db.pool.clone()).await;
-        let line = format!(
-            "poller is up access_token={ACCESS} refresh_token={REFRESH} code={CODE} \
-             code_verifier={VERIFIER} Authorization: Bearer {BEARER} \
-             {{\"msg_type\":\"data:subscribe_oauth\",\"token\":\"{SUBSCRIBE}\",\"tag\":\"1\"}} \
-             ui test-password and test-key <note>"
-        );
-        state.inner.logs.record("INFO", &line);
-
-        let denied = call(&state, "GET", "/logs", None, None).await;
-        assert_eq!(denied.status(), axum::http::StatusCode::SEE_OTHER);
-        assert_eq!(denied.headers().get("location").unwrap(), "/");
-        let denied_events = call(&state, "GET", "/logs/events", None, None).await;
-        assert_eq!(denied_events.status(), axum::http::StatusCode::SEE_OTHER);
-        assert_eq!(denied_events.headers().get("location").unwrap(), "/");
-        let denied_body = body_text(denied).await;
-        assert!(!denied_body.contains("poller is up"));
-        assert_secret_free(&denied_body);
-
-        let login = call(&state, "GET", "/", None, None).await;
-        let csrf = header_cookie(login.headers(), "tl_csrf").expect("csrf");
-        let posted = call(
-            &state,
-            "POST",
-            "/",
-            Some(&format!("tl_csrf={csrf}")),
-            Some(&format!("password=test-password&csrf={csrf}")),
-        )
-        .await;
-        assert!(posted.status().is_redirection());
-        let session = header_cookie(posted.headers(), "__Host-tl_session").expect("session");
-        sqlx::query("UPDATE users SET must_change_password = false, totp_enabled = true")
-            .execute(&db.pool)
-            .await
-            .unwrap();
-        let legacy = call(
-            &state,
-            "GET",
-            "/logs",
-            Some(&format!("__Host-tl_session={session}")),
-            None,
-        )
-        .await;
-        assert_eq!(legacy.status(), axum::http::StatusCode::SEE_OTHER);
-        assert_eq!(legacy.headers().get("location").unwrap(), "/debug");
-        let page = call(
-            &state,
-            "GET",
-            "/debug",
-            Some(&format!("__Host-tl_session={session}")),
-            None,
-        )
-        .await;
-        assert_eq!(page.status(), axum::http::StatusCode::OK);
-        let events = call(
-            &state,
-            "GET",
-            "/logs/events",
-            Some(&format!("__Host-tl_session={session}")),
-            None,
-        )
-        .await;
-        assert_eq!(events.status(), axum::http::StatusCode::OK);
-        let kind = events
-            .headers()
-            .get(axum::http::header::CONTENT_TYPE)
-            .unwrap()
-            .to_str()
-            .unwrap();
-        assert!(kind.starts_with("text/event-stream"), "{kind}");
-        drop(events);
-        assert_eq!(page.headers().get("cache-control").unwrap(), "no-store");
-        let html = body_text(page).await;
-        assert!(html.contains("poller is up"), "{html}");
-        assert!(!html.contains("Owner stream"));
-        assert!(html.contains(">Debug</h1>") || html.contains("Debug</h1>"));
-        assert!(html.contains("href=\"/debug\""));
-        assert!(html.contains("href=\"/\""));
-        assert!(html.contains("content=\"width=device-width"));
-        assert!(html.contains("&lt;note&gt;"));
-        assert!(!html.contains("<note>"));
-        assert_secret_free(&html);
-
-        let connection = call(
-            &state,
-            "GET",
-            "/connection",
-            Some(&format!("__Host-tl_session={session}")),
-            None,
-        )
-        .await;
-        assert_eq!(connection.status(), axum::http::StatusCode::OK);
-        let connection_html = body_text(connection).await;
-        assert!(connection_html.contains("href=\"/debug\""));
-        assert!(!connection_html.contains("/auth/owner"));
-        assert_secret_free(&connection_html);
-    }
-
-    fn assert_secret_free(text: &str) {
-        for secret in [
-            ACCESS,
-            REFRESH,
-            CODE,
-            VERIFIER,
-            BEARER,
-            SUBSCRIBE,
-            "test-password",
-            "test-key",
-        ] {
-            assert!(!text.contains(secret), "{secret} in {text}");
-        }
-    }
-
-    async fn call(
-        state: &crate::app::AppState,
-        method: &str,
-        uri: &str,
-        cookie: Option<&str>,
-        form: Option<&str>,
-    ) -> axum::response::Response {
-        let mut builder = axum::http::Request::builder().method(method).uri(uri);
-        if let Some(cookie) = cookie {
-            builder = builder.header(axum::http::header::COOKIE, cookie);
-        }
-        if form.is_some() {
-            builder = builder.header(
-                axum::http::header::CONTENT_TYPE,
-                "application/x-www-form-urlencoded",
-            );
-        }
-        let request = builder
-            .body(Body::from(form.unwrap_or("").to_owned()))
-            .unwrap();
-        crate::http::router(state.clone())
-            .oneshot(request)
-            .await
-            .unwrap()
-    }
-
-    fn header_cookie(headers: &axum::http::HeaderMap, name: &str) -> Option<String> {
-        headers
-            .get_all(axum::http::header::SET_COOKIE)
-            .iter()
-            .find_map(|value| {
-                let text = value.to_str().ok()?;
-                let pair = text.split(';').next()?;
-                let (key, value) = pair.split_once('=')?;
-                (key.trim() == name).then(|| value.trim().to_owned())
-            })
-    }
-
-    async fn body_text(response: axum::response::Response) -> String {
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        String::from_utf8_lossy(&bytes).into_owned()
     }
 }

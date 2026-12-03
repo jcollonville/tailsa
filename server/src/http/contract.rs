@@ -355,6 +355,7 @@ pub(crate) mod doc {
         paths(
             info,
             me,
+            super::super::admin::debug,
             super::super::account::session_state,
             super::super::account::sign_in,
             super::super::account::sign_out,

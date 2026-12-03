@@ -5,6 +5,11 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### Interface
+- Tailsa is served at the root and the server-rendered console is gone (about 9 000
+  lines of Rust, CSS and JavaScript). `/app/…` redirects to `/…`. `/debug` is replaced by
+  `GET /api/v1/debug` (admins). The Android app starts on `/` from its next version.
+
 ### Features
 - Push notifications to ntfy or a JSON webhook: charge complete or interrupted, low
   battery, software update, car left unlocked (`NOTIFY_*`, `tesla-logger notify-test`).

@@ -719,7 +719,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn route_serves_the_cached_render_and_the_page_links_it() {
+    async fn route_serves_the_cached_render() {
         let Some(db) = crate::test_util::TestDb::migrated("car-render-route").await else {
             return;
         };
@@ -772,19 +772,6 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, _, _) = fetch(&state, &format!("/v/{}/car.png", known.0), "").await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
-
-        let (_, _, page) = fetch(&state, &format!("/v/{}", known.0), &cookie).await;
-        let page = String::from_utf8(page).unwrap();
-        assert!(page.contains(&format!("image-url=\"/v/{}/car.png?v=", known.0)));
-        assert!(!page.contains("<svg class=\"car\""));
-        assert!(page.contains("Image du véhicule indisponible"));
-        assert!(!page.contains(VIN));
-        assert!(!page.contains("tesla.com/v1/compositor"));
-        let (_, _, page) = fetch(&state, &format!("/v/{}", plain.0), &cookie).await;
-        let page = String::from_utf8(page).unwrap();
-        assert!(!page.contains("car.png"));
-        assert!(page.contains("Image du véhicule indisponible"));
-        assert!(!page.contains("<svg class=\"car\""));
 
         let requests = server.received_requests().await.unwrap();
         assert_eq!(requests.len(), 1);

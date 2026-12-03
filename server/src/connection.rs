@@ -160,12 +160,7 @@ pub(crate) struct Report {
     pub deletions: Vec<VehicleDeletion>,
 }
 
-impl Report {
-    #[cfg(test)]
-    pub(crate) fn blank() -> Self {
-        build(&sample_input())
-    }
-}
+impl Report {}
 
 pub(crate) fn build(input: &Input) -> Report {
     let domain = display_domain(&input.domain);
@@ -881,11 +876,6 @@ fn sample_input() -> Input {
         is_admin: true,
         vehicles: Vec::new(),
     }
-}
-
-#[cfg(test)]
-pub(crate) fn test_scopes() -> Vec<String> {
-    full_scopes()
 }
 
 #[cfg(test)]

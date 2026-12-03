@@ -38,6 +38,24 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/v1/connection/refresh", post(refresh_fleet))
         .route("/api/v1/connection/disconnect", post(disconnect_fleet))
         .route("/api/v1/vehicles/{id}/delete", post(delete_vehicle))
+        .route("/api/v1/debug", get(debug))
+}
+
+/// Diagnostics for an admin: subsystem status, recent Fleet calls, recent log lines.
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct DebugJson {
+    pub board: crate::debug::DebugSnapshot,
+    pub logs: Vec<crate::logs::LogLine>,
+}
+
+#[utoipa::path(get, path = "/api/v1/debug", tag = "admin",
+    responses((status = 200, body = DebugJson), (status = 403, body = super::ErrorBody)))]
+pub(crate) async fn debug(State(app): State<AppState>) -> Result<Json<DebugJson>, ApiError> {
+    admin()?;
+    Ok(Json(DebugJson {
+        board: app.inner.debug.snapshot(),
+        logs: app.inner.logs.lines(),
+    }))
 }
 
 fn session() -> Result<SessionGrant, ApiError> {

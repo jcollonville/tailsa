@@ -13,14 +13,10 @@ pub(crate) mod contract;
 #[cfg(test)]
 mod contract_tests;
 mod dark_wheels;
-mod edits;
 mod format;
 pub(crate) mod forwarded;
 mod markup;
-mod next;
 mod overview;
-#[cfg(test)]
-mod parity_tests;
 mod render;
 pub(crate) mod stats;
 mod tiles;
@@ -29,7 +25,6 @@ mod ui;
 mod viz;
 mod web;
 mod wheels;
-mod widget;
 mod writes;
 
 pub(crate) use render::CarRenders;
@@ -48,7 +43,6 @@ use axum::{Json, Router};
 use serde::Serialize;
 
 use crate::app::AppState;
-use crate::crypto::random_token;
 use crate::error::redact_secrets;
 
 pub(crate) fn router(state: AppState) -> Router {
@@ -102,6 +96,7 @@ pub(crate) fn router(state: AppState) -> Router {
         .merge(web::routes())
         .merge(ui::routes())
         .merge(api)
+        .fallback(web::fallback)
         .layer(from_fn_with_state(state.clone(), security_headers))
         .layer(from_fn_with_state(state.clone(), forwarded::normalize))
         .with_state(state)
@@ -211,7 +206,6 @@ async fn security_headers(
     let path = request.uri().path().to_owned();
     let method = request.method().clone();
     let https = request_is_https(&request, &app.inner.config.public_base_url);
-    let nonce = random_token().unwrap_or_else(|_| "nonce".to_owned());
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     headers.insert(
@@ -225,13 +219,7 @@ async fn security_headers(
         );
     }
     headers.insert("x-frame-options", HeaderValue::from_static("DENY"));
-    let csp = if web::is_tailsa_path(&path) {
-        tailsa_csp(&app.inner.config.public_base_url)
-    } else {
-        format!(
-            "default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
-        )
-    };
+    let csp = tailsa_csp(&app.inner.config.public_base_url);
     if let Ok(csp) = HeaderValue::from_str(&csp) {
         headers.insert("content-security-policy", csp);
     }
@@ -610,12 +598,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tailsa_gets_a_strict_csp_without_inline_code() {
+    async fn every_page_gets_the_strict_csp_without_inline_code() {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://localhost/unused")
             .unwrap();
         let state = test_state(pool).await;
-        for uri in ["/app/", "/app/v/1/drives", "/app/assets/missing.js"] {
+        for uri in ["/", "/v/1/drives", "/assets/missing.js", "/api/v1/info"] {
             let response = router(state.clone())
                 .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
                 .await
@@ -651,17 +639,6 @@ mod tests {
             assert!(connect.starts_with("connect-src 'self' ws"), "{connect}");
             assert!(!connect.contains('*'), "{connect}");
         }
-        let console = router(state)
-            .oneshot(
-                Request::builder()
-                    .uri("/application")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let csp = console.headers().get("content-security-policy").unwrap();
-        assert!(csp.to_str().unwrap().contains("'nonce-"));
     }
 
     #[test]
@@ -679,7 +656,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn csp_uses_a_nonce_and_hsts_follows_https() {
+    async fn security_headers_and_hsts_follow_https() {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://localhost/unused")
             .unwrap();
@@ -688,32 +665,12 @@ mod tests {
             .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
             .await
             .unwrap();
-        let csp = plain
-            .headers()
-            .get("content-security-policy")
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .to_owned();
-        assert!(csp.contains("default-src 'self'"), "{csp}");
-        assert!(csp.contains("script-src 'self' 'nonce-"), "{csp}");
-        assert!(csp.contains("style-src 'self';"), "{csp}");
-        assert!(csp.contains("style-src-attr 'unsafe-inline'"), "{csp}");
-        assert!(csp.contains("worker-src 'self'"), "{csp}");
-        assert!(csp.contains("connect-src 'self'"), "{csp}");
-        assert!(csp.contains("img-src 'self' data:"), "{csp}");
-        assert!(!csp.contains("tiles.openfreemap.org"), "{csp}");
-        assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
-        assert!(csp.contains("object-src 'none'"), "{csp}");
-        assert!(!csp.contains("script-src 'self' 'unsafe-inline'"), "{csp}");
-        assert!(!csp.contains("style-src 'self' 'unsafe-inline'"), "{csp}");
         assert!(plain.headers().get("permissions-policy").is_some());
         assert!(plain.headers().get("strict-transport-security").is_none());
         assert_eq!(
-            plain.headers().get(header::CACHE_CONTROL).unwrap(),
-            "no-store"
+            plain.headers().get(header::REFERRER_POLICY).unwrap(),
+            "same-origin"
         );
-        assert_eq!(plain.status(), StatusCode::OK);
         let tiles = router(state.clone())
             .oneshot(
                 Request::builder()
@@ -724,23 +681,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(tiles.status(), StatusCode::UNAUTHORIZED);
-        let blocked = router(state.clone())
-            .oneshot(
-                Request::builder()
-                    .uri("/tiles/p/styles/liberty")
-                    .header("cookie", "__Host-tl_session=not-a-session")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(blocked.status(), StatusCode::UNAUTHORIZED);
-        assert_eq!(
-            plain.headers().get(header::REFERRER_POLICY).unwrap(),
-            "same-origin"
-        );
-
-        let secure = router(state.clone())
+        let secure = router(state)
             .oneshot(
                 Request::builder()
                     .uri("/settings")
@@ -757,27 +698,42 @@ mod tests {
             .to_str()
             .unwrap();
         assert!(hsts.contains("max-age=31536000"), "{hsts}");
-        let again = secure
-            .headers()
-            .get("content-security-policy")
-            .unwrap()
-            .to_str()
-            .unwrap();
-        assert_ne!(csp, again, "each response gets its own nonce");
+    }
 
-        let css = router(state)
+    #[tokio::test]
+    async fn old_app_addresses_redirect_to_the_root() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://localhost/unused")
+            .unwrap();
+        let state = test_state(pool).await;
+        for (from, to) in [
+            ("/app", "/"),
+            ("/app/", "/"),
+            (
+                "/app/v/2/drives?from=2026-11-01",
+                "/v/2/drives?from=2026-11-01",
+            ),
+            ("/app/security", "/security"),
+        ] {
+            let response = router(state.clone())
+                .oneshot(Request::builder().uri(from).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::PERMANENT_REDIRECT, "{from}");
+            assert_eq!(response.headers()[header::LOCATION], to, "{from}");
+        }
+        let retired = router(state)
             .oneshot(
                 Request::builder()
-                    .uri("/static/ui.css")
+                    .uri("/app/sw.js")
                     .body(Body::empty())
                     .unwrap(),
             )
             .await
             .unwrap();
-        let cache = css.headers().get(header::CACHE_CONTROL).unwrap();
-        assert_eq!(cache, "public, max-age=86400");
-        let body = css.into_body().collect().await.unwrap().to_bytes();
-        assert!(String::from_utf8_lossy(&body).contains("color-scheme"));
+        assert_eq!(retired.status(), StatusCode::OK);
+        let body = retired.into_body().collect().await.unwrap().to_bytes();
+        assert!(String::from_utf8_lossy(&body).contains("unregister()"));
     }
 
     #[tokio::test]
@@ -786,214 +742,23 @@ mod tests {
             return;
         };
         let state = crate::app::test_state(db.pool.clone()).await;
-        let login = router(state.clone())
-            .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        let csrf = login
-            .headers()
-            .get_all(header::SET_COOKIE)
-            .iter()
-            .find_map(|value| {
-                let text = value.to_str().ok()?;
-                let pair = text.split(';').next()?;
-                let (key, value) = pair.split_once('=')?;
-                (key.trim() == "tl_csrf").then(|| value.trim().to_owned())
-            })
-            .expect("csrf");
         let response = router(state)
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri("/")
+                    .uri("/api/v1/session")
                     .header(header::ORIGIN, "null")
                     .header("sec-fetch-site", "same-origin")
-                    .header(header::COOKIE, format!("tl_csrf={csrf}"))
-                    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                    .body(Body::from(format!(
-                        "username=admin&password=wrong-password&csrf={csrf}"
-                    )))
+                    .header(header::COOKIE, "tl_csrf=csrf-value")
+                    .header("x-csrf-token", "csrf-value")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"username":"admin","password":"wrong-password"}"#,
+                    ))
                     .unwrap(),
             )
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = response.into_body().collect().await.unwrap().to_bytes();
-        let body = String::from_utf8_lossy(&body);
-        assert!(body.contains("Mot de passe incorrect"), "{body}");
-        assert!(!body.contains("cross-origin request rejected"));
-    }
-
-    #[tokio::test]
-    async fn setup_wizard_checks_the_password_then_shows_codes_once() {
-        let Some(db) = crate::test_util::TestDb::migrated("setup-wizard").await else {
-            return;
-        };
-        let state = crate::app::test_state(db.pool.clone()).await;
-        let login = router(state.clone())
-            .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        let csrf = set_cookie(login.headers(), "tl_csrf").expect("csrf");
-        let posted = router(state.clone())
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/")
-                    .header(header::COOKIE, format!("tl_csrf={csrf}"))
-                    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                    .body(Body::from(format!("password=test-password&csrf={csrf}")))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let session = set_cookie(posted.headers(), "__Host-tl_session").expect("session");
-        let cookies = format!("tl_csrf={csrf}; __Host-tl_session={session}");
-        let mismatch = post_form(
-            &state,
-            "/security/password",
-            &cookies,
-            &format!(
-                "current=test-password&password=correct-horse-1&confirm=other-password-1&csrf={csrf}"
-            ),
-        )
-        .await;
-        assert_eq!(mismatch.status(), StatusCode::BAD_REQUEST);
-        let mismatch_body = body_string(mismatch).await;
-        assert!(mismatch_body.contains("Les mots de passe ne correspondent pas."));
-        assert!(mismatch_body.contains("Confirmer le mot de passe"));
-        assert!(mismatch_body.contains("Mot de passe actuel"));
-        assert!(mismatch_body.contains("12 caractères minimum."));
-        let still: (bool,) =
-            sqlx::query_as("SELECT must_change_password FROM users WHERE username = 'admin'")
-                .fetch_one(&db.pool)
-                .await
-                .unwrap();
-        assert!(still.0);
-
-        let changed = post_form(
-            &state,
-            "/security/password",
-            &cookies,
-            &format!(
-                "current=test-password&password=correct-horse-1&confirm=correct-horse-1&csrf={csrf}"
-            ),
-        )
-        .await;
-        assert!(changed.status().is_redirection());
-        let qr_page = router(state.clone())
-            .oneshot(
-                Request::builder()
-                    .uri("/security/setup")
-                    .header(header::COOKIE, &cookies)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(
-            qr_page.headers().get(header::CACHE_CONTROL).unwrap(),
-            "no-store"
-        );
-        let qr_body = body_string(qr_page).await;
-        let svg_at = qr_body.find("<svg").expect("qr");
-        let svg_end = qr_body[svg_at..].find("</svg>").expect("qr end") + svg_at;
-        let svg = &qr_body[svg_at..=svg_end];
-        assert!(!svg.contains("http://"), "{svg}");
-        assert!(!svg.contains("https://"), "{svg}");
-        let secret = attr_value(&qr_body, "totp-secret").expect("secret");
-        let code = crate::identity::current_totp(&secret).expect("code");
-        let confirmed = post_form(
-            &state,
-            "/security/totp/confirm",
-            &cookies,
-            &format!("code={code}&csrf={csrf}"),
-        )
-        .await;
-        let confirmed_status = confirmed.status();
-        let codes_body = body_string(confirmed).await;
-        assert_eq!(confirmed_status, StatusCode::OK);
-        assert!(codes_body.contains("Ces codes ne sont affichés qu'une seule fois."));
-        assert!(codes_body.contains("J'ai sauvegardé mes codes"));
-        let codes = recovery_codes(&codes_body);
-        assert_eq!(codes.len(), 8, "{codes_body}");
-        let again = router(state)
-            .oneshot(
-                Request::builder()
-                    .uri("/security/setup")
-                    .header(header::COOKIE, &cookies)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let again_body = body_string(again).await;
-        for code in &codes {
-            assert!(!again_body.contains(code), "{code}");
-        }
-        assert!(!again_body.contains(&secret));
-    }
-
-    fn set_cookie(headers: &axum::http::HeaderMap, name: &str) -> Option<String> {
-        headers
-            .get_all(header::SET_COOKIE)
-            .iter()
-            .find_map(|value| {
-                let text = value.to_str().ok()?;
-                let pair = text.split(';').next()?;
-                let (key, value) = pair.split_once('=')?;
-                (key.trim() == name).then(|| value.trim().to_owned())
-            })
-    }
-
-    async fn post_form(
-        state: &crate::app::AppState,
-        uri: &str,
-        cookies: &str,
-        form: &str,
-    ) -> axum::response::Response {
-        router(state.clone())
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(uri)
-                    .header(header::COOKIE, cookies)
-                    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                    .body(Body::from(form.to_owned()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap()
-    }
-
-    async fn body_string(response: axum::response::Response) -> String {
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        String::from_utf8_lossy(&bytes).into_owned()
-    }
-
-    fn attr_value(html: &str, id: &str) -> Option<String> {
-        let marker = format!("id=\"{id}\"");
-        let start = html.find(&marker)?;
-        let slice = &html[start..];
-        let key = "data-value=\"";
-        let value_at = slice.find(key)? + key.len();
-        let end = slice[value_at..].find('"')? + value_at;
-        Some(slice[value_at..end].to_owned())
-    }
-
-    fn recovery_codes(html: &str) -> Vec<String> {
-        let mut codes = Vec::new();
-        let mut rest = html;
-        while let Some(start) = rest.find("class=\"recovery-code\"") {
-            let after = &rest[start..];
-            let open = after.find('>').unwrap_or(0) + 1;
-            let close = after[open..].find("</code>").unwrap_or(0) + open;
-            let code = after[open..close].trim();
-            if !code.is_empty() {
-                codes.push(code.to_owned());
-            }
-            rest = &after[close..];
-        }
-        codes
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
 }

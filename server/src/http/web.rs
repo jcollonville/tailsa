@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Jean Collonvillé
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Tailsa, the Lit web app, served under `/app`.
+//! Tailsa, the Lit web app: the interface, served at the root.
 //!
 //! The server image copies the `tailsa-web` build pinned in `web.lock` to
 //! `TAILSA_WEB_DIR` (default `/usr/share/tailsa/web`). The directory is read
@@ -9,14 +9,14 @@
 //! symlinks are skipped, and sizes are capped, so a request path can only
 //! select one of those files and never touches the file system. Unknown
 //! extension-less paths fall back to `index.html` for client-side routing.
-//! The usual security headers apply, with a stricter CSP than the console
-//! (no nonce, no inline style attribute, explicit WebSocket origin).
+//! The usual security headers apply (no inline script or style, explicit
+//! WebSocket origin). The old `/app/…` addresses redirect to `/…`.
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use axum::Router;
-use axum::extract::{Path as UrlPath, State};
+use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::get;
@@ -190,24 +190,57 @@ fn content_type(path: &str) -> Option<&'static str> {
     })
 }
 
-/// `/app` and everything under it.
-pub(super) fn is_tailsa_path(path: &str) -> bool {
-    path == "/app" || path.starts_with("/app/")
-}
-
+/// The old `/app` prefix: Tailsa now lives at the root.
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/app", get(|| async { Redirect::permanent("/app/") }))
-        .route("/app/", get(index))
-        .route("/app/{*path}", get(asset))
+        .route("/app", get(old_prefix))
+        .route("/app/", get(old_prefix))
+        .route("/app/{*path}", get(old_prefix))
 }
 
-async fn index(State(app): State<AppState>) -> Response {
-    respond(&app.inner.web, "")
+/// Replaces the service worker browsers installed under `/app/`: it unregisters itself, so
+/// the old cached `/app/` shell stops answering and `/sw.js` takes over at the root.
+const RETIRED_WORKER: &str = "self.addEventListener('install', () => self.skipWaiting());\n\
+self.addEventListener('activate', (event) => event.waitUntil(self.registration.unregister()));\n";
+
+/// `/app/…` → `/…`, query kept, for bookmarks and installed apps.
+async fn old_prefix(uri: axum::http::Uri) -> Response {
+    if uri.path() == "/app/sw.js" {
+        return (
+            [
+                (
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("text/javascript; charset=utf-8"),
+                ),
+                (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+            ],
+            RETIRED_WORKER,
+        )
+            .into_response();
+    }
+    let rest = uri.path().strip_prefix("/app").unwrap_or("");
+    let path = if rest.is_empty() { "/" } else { rest };
+    let target = match uri.query() {
+        Some(query) => format!("{path}?{query}"),
+        None => path.to_owned(),
+    };
+    Redirect::permanent(&target).into_response()
 }
 
-async fn asset(State(app): State<AppState>, UrlPath(path): UrlPath<String>) -> Response {
-    respond(&app.inner.web, &path)
+/// Every other GET outside `/api`: a Tailsa file, or `index.html` for its client routes.
+pub(super) async fn fallback(
+    State(app): State<AppState>,
+    method: axum::http::Method,
+    uri: axum::http::Uri,
+) -> Response {
+    let path = uri.path();
+    if !matches!(method, axum::http::Method::GET | axum::http::Method::HEAD)
+        || path.starts_with("/api/")
+        || path == "/api"
+    {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    }
+    respond(&app.inner.web, path)
 }
 
 pub(super) fn respond(web: &WebBundle, path: &str) -> Response {
@@ -251,7 +284,7 @@ fn missing() -> Response {
             "<!doctype html><html lang=\"fr\"><meta charset=\"utf-8\"><title>Tailsa</title>\
              <h1>Tailsa n'est pas installé</h1>\
              <p>Cette image du serveur a été construite sans l'interface Tailsa. \
-             La console reste disponible sur <a href=\"/\">la page d'accueil</a>.</p></html>",
+             L'API reste disponible sous <code>/api/v1</code>.</p></html>",
         ),
     )
         .into_response()
@@ -419,19 +452,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn without_a_bundle_app_explains_itself_under_the_usual_headers() {
+    async fn without_a_bundle_the_root_explains_itself_under_the_usual_headers() {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://localhost/unused")
             .unwrap();
         let state = crate::app::test_state(pool).await;
-        let redirect = crate::http::router(state.clone())
-            .oneshot(Request::builder().uri("/app").body(Body::empty()).unwrap())
+        let api = crate::http::router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/nothing")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
-        assert_eq!(redirect.status(), StatusCode::PERMANENT_REDIRECT);
-        assert_eq!(header_of(&redirect, header::LOCATION), "/app/");
+        assert_eq!(api.status(), StatusCode::NOT_FOUND);
+        assert!(
+            !body(api).await.contains("Tailsa"),
+            "the API never answers with the app"
+        );
         let response = crate::http::router(state)
-            .oneshot(Request::builder().uri("/app/").body(Body::empty()).unwrap())
+            .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);

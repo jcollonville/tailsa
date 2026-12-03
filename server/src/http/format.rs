@@ -29,11 +29,6 @@ const MONTHS: [&str; 12] = [
     "novembre",
     "décembre",
 ];
-const SHORT_MONTHS: [&str; 12] = [
-    "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.",
-    "déc.",
-];
-
 /// Configured display zone for one vehicle, with the global setting as fallback.
 pub(crate) async fn zone(app: &AppState, vehicle_id: Option<i64>) -> Tz {
     let name = crate::settings::text_or(
@@ -99,16 +94,6 @@ pub(crate) fn money(value: Option<f64>) -> String {
 
 pub(crate) fn count(value: i64) -> String {
     number(f64::from(i32::try_from(value).unwrap_or(i32::MAX)), 0)
-}
-
-/// Seconds from `start` to `at`, for chart time axes.
-pub(crate) fn seconds_since(at: DateTime<Utc>, start: DateTime<Utc>) -> f64 {
-    let millis = (at - start).num_milliseconds();
-    f64::from(i32::try_from(millis).unwrap_or(i32::MAX)) / 1000.0
-}
-
-pub(crate) fn seconds_f64(seconds: i64) -> f64 {
-    f64::from(i32::try_from(seconds).unwrap_or(i32::MAX))
 }
 
 pub(crate) fn hours_to_seconds(hours: f64) -> i64 {
@@ -185,25 +170,6 @@ pub(crate) fn long_date(date: NaiveDate, with_year: bool) -> String {
     } else {
         format!("{day} {} {month}", date.day())
     }
-}
-
-/// `16 nov.` for chart labels.
-pub(crate) fn short_date(date: NaiveDate) -> String {
-    format!("{} {}", date.day(), SHORT_MONTHS[date.month0() as usize])
-}
-
-/// `nov.` for monthly chart labels.
-pub(crate) fn short_month(date: NaiveDate) -> &'static str {
-    SHORT_MONTHS[date.month0() as usize]
-}
-
-/// `Novembre 2026`.
-pub(crate) fn month_title(date: NaiveDate) -> String {
-    capitalize(&format!(
-        "{} {}",
-        MONTHS[date.month0() as usize],
-        date.year()
-    ))
 }
 
 /// `Lundi 16 novembre 2026 · 08:12`.

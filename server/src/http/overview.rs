@@ -8,7 +8,7 @@ use chrono_tz::Tz;
 
 use super::car::Look;
 use super::format::{self, NNBSP, Place};
-use super::markup::{CarCard, FleetCard, Recent, Status};
+use super::markup::{CarCard, Recent, Status};
 use super::viz::{MiniMap, mini_map_empty_model, mini_map_model};
 use crate::app::AppState;
 use crate::geofence::{Fence, haversine_m, matching_geofence};
@@ -403,21 +403,6 @@ pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
     }
 }
 
-/// Fills the drawing and gauge fields of a fleet card.
-pub(super) async fn decorate_fleet_card(app: &AppState, card: &mut FleetCard) {
-    let state = live(app, card.id).await;
-    card.look = state.look(app.inner.car_renders.enabled());
-    card.status = state.status();
-    card.schedule = state.schedule();
-    card.battery_pct = state.battery_level;
-    card.limit_pct = state.charge_limit_soc;
-    card.range = state.range();
-    if let Some((lat, lon)) = position(app, card.id, &state).await {
-        card.place = place_at(app, lat, lon).await.map(|place| place.name);
-    }
-    card.telemetry_notice = telemetry_notice(app, card.id).await;
-}
-
 pub(super) async fn telemetry_notice(
     app: &AppState,
     id: i64,
@@ -445,11 +430,6 @@ pub(super) async fn telemetry_notice(
     let notice = health.notice()?;
     Some(super::markup::StatusNotice {
         role: if notice.alert { "alert" } else { "status" },
-        class: if notice.alert {
-            "banner bad"
-        } else {
-            "banner note"
-        },
         icon: notice.icon,
         text: notice.text,
     })
@@ -506,7 +486,6 @@ pub(super) async fn recent_drive(app: &AppState, id: i64, tz: Tz) -> Option<Rece
     }
     Some(Recent {
         id: row.id,
-        href: format!("/v/{id}/drives/{}", row.id),
         when: when(row.start_at, tz),
         from: Some(Place::name_or_unknown(from.as_ref())),
         to: if row.end_at.is_none() {
@@ -570,7 +549,6 @@ pub(super) async fn recent_charge(app: &AppState, id: i64, tz: Tz) -> Option<Rec
     }
     Some(Recent {
         id: row.id,
-        href: format!("/v/{id}/charges/{}", row.id),
         when: when(row.start_at, tz),
         from: None,
         to: Place::name_or_unknown(place.as_ref()),

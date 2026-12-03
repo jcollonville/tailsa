@@ -702,16 +702,6 @@ pub(crate) async fn get(
     Ok(value.map(|value| (value, "réglage")))
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) async fn set(
-    pool: &PgPool,
-    vehicle_id: Option<i64>,
-    key: &str,
-    value: &str,
-) -> Result<(), AppError> {
-    set_and_publish(pool, None, vehicle_id, key, value).await
-}
-
 pub(crate) async fn set_and_publish(
     pool: &PgPool,
     runtime: Option<&RuntimeConfig>,

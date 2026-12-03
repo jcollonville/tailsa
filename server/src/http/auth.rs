@@ -180,25 +180,32 @@ mod tests {
     async fn csrf(state: &AppState) -> String {
         let page = send(
             state,
-            Request::builder().uri("/").body(Body::empty()).unwrap(),
+            Request::builder()
+                .uri("/api/v1/session")
+                .body(Body::empty())
+                .unwrap(),
         )
         .await;
         cookie_value(&page, "tl_csrf").expect("csrf cookie")
     }
 
     async fn sign_in(state: &AppState, csrf: &str, totp: &str, remember: bool) -> Response {
-        let remember = if remember { "&remember=on" } else { "" };
+        let body = serde_json::json!({
+            "username": "admin",
+            "password": "test-password",
+            "totp": totp,
+            "remember": remember,
+        });
         send(
             state,
             Request::builder()
                 .method("POST")
-                .uri("/")
+                .uri("/api/v1/session")
                 .header(header::COOKIE, format!("tl_csrf={csrf}"))
+                .header("x-csrf-token", csrf)
                 .header(header::USER_AGENT, AGENT)
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(format!(
-                    "username=admin&password=test-password&totp={totp}&csrf={csrf}{remember}"
-                )))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
                 .unwrap(),
         )
         .await
@@ -225,7 +232,7 @@ mod tests {
         ready_admin(state, &["RECOVERY-ONE"]).await;
         let csrf = csrf(state).await;
         let signed = sign_in(state, &csrf, "RECOVERY-ONE", true).await;
-        assert!(signed.status().is_redirection(), "{}", signed.status());
+        assert_eq!(signed.status(), StatusCode::OK);
         let session = cookie_value(&signed, "__Host-tl_session").expect("session");
         let refresh = cookie_value(&signed, "__Secure-tl_refresh").expect("refresh cookie");
         (csrf, session, refresh)
@@ -368,17 +375,17 @@ mod tests {
             &state,
             Request::builder()
                 .method("POST")
-                .uri("/logout")
+                .uri("/api/v1/session/logout")
                 .header(
                     header::COOKIE,
                     format!("tl_csrf={csrf}; __Host-tl_session={session}"),
                 )
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(format!("csrf={csrf}")))
+                .header("x-csrf-token", &csrf)
+                .body(Body::empty())
                 .unwrap(),
         )
         .await;
-        assert!(out.status().is_redirection());
+        assert_eq!(out.status(), StatusCode::NO_CONTENT);
         let cleared = cookies_named(&out, "__Secure-tl_refresh");
         assert!(
             cleared.iter().any(|text| text.contains("Max-Age=0")),
@@ -402,13 +409,13 @@ mod tests {
             &state,
             Request::builder()
                 .method("POST")
-                .uri("/logout")
+                .uri("/api/v1/session/logout")
                 .header(
                     header::COOKIE,
                     format!("tl_csrf={csrf}; __Host-tl_session={session}"),
                 )
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(format!("csrf={csrf}")))
+                .header("x-csrf-token", &csrf)
+                .body(Body::empty())
                 .unwrap(),
         )
         .await;
@@ -417,7 +424,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn security_page_lists_the_device_and_revokes_it() {
+    async fn security_lists_the_device_and_revokes_it() {
         let Some(db) = TestDb::migrated("auth-security").await else {
             return;
         };
@@ -427,33 +434,32 @@ mod tests {
         let page = send(
             &state,
             Request::builder()
-                .uri("/security")
+                .uri("/api/v1/security")
                 .header(header::COOKIE, &cookies)
                 .body(Body::empty())
                 .unwrap(),
         )
         .await;
         let html = body(page).await;
-        assert!(html.contains("Appareils mémorisés"), "{html}");
-        assert!(html.contains("TailsaTest/1.0 (Android)"));
+        assert!(html.contains("TailsaTest/1.0 (Android)"), "{html}");
         assert!(!html.contains(&token), "the raw token is never shown");
         let (family,): (String,) = sqlx::query_as("SELECT family_id FROM device_tokens LIMIT 1")
             .fetch_one(&db.pool)
             .await
             .unwrap();
-        assert!(html.contains(&format!("/devices/{family}/revoke")));
+        assert!(html.contains(&family));
         let revoked = send(
             &state,
             Request::builder()
                 .method("POST")
-                .uri(format!("/devices/{family}/revoke"))
+                .uri(format!("/api/v1/security/devices/{family}/revoke"))
                 .header(header::COOKIE, &cookies)
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(format!("csrf={csrf}")))
+                .header("x-csrf-token", &csrf)
+                .body(Body::empty())
                 .unwrap(),
         )
         .await;
-        assert!(revoked.status().is_redirection(), "{}", revoked.status());
+        assert_eq!(revoked.status(), StatusCode::NO_CONTENT);
         let refused = send(&state, refresh_request(Some(&token), Some(ORIGIN), true)).await;
         assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(
@@ -478,16 +484,25 @@ mod tests {
             &state,
             Request::builder()
                 .method("POST")
-                .uri("/security/password")
-                .header(header::COOKIE, format!("tl_csrf={csrf}; __Host-tl_session={session}"))
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(format!(
-                    "current=test-password&password=another-password-1&confirm=another-password-1&csrf={csrf}"
-                )))
+                .uri("/api/v1/security/password")
+                .header(
+                    header::COOKIE,
+                    format!("tl_csrf={csrf}; __Host-tl_session={session}"),
+                )
+                .header("x-csrf-token", &csrf)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "current": "test-password",
+                        "password": "another-password-1",
+                        "confirm": "another-password-1",
+                    })
+                    .to_string(),
+                ))
                 .unwrap(),
         )
         .await;
-        assert!(changed.status().is_redirection(), "{}", changed.status());
+        assert_eq!(changed.status(), StatusCode::NO_CONTENT);
         let refused = send(&state, refresh_request(Some(&next), Some(ORIGIN), true)).await;
         assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(

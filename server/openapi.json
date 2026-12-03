@@ -458,6 +458,34 @@
         }
       }
     },
+    "/api/v1/debug": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "debug",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebugJson"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/drives": {
       "get": {
         "tags": [
@@ -3638,6 +3666,152 @@
           }
         }
       },
+      "DebugEvent": {
+        "type": "object",
+        "required": [
+          "id",
+          "at",
+          "direction",
+          "kind",
+          "text"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "DebugJson": {
+        "type": "object",
+        "description": "Diagnostics for an admin: subsystem status, recent Fleet calls, recent log lines.",
+        "required": [
+          "board",
+          "logs"
+        ],
+        "properties": {
+          "board": {
+            "$ref": "#/components/schemas/DebugSnapshot"
+          },
+          "logs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LogLine"
+            }
+          }
+        }
+      },
+      "DebugSnapshot": {
+        "type": "object",
+        "description": "Everything the board knows, already redacted.",
+        "required": [
+          "poll_intervals_s",
+          "token_readable",
+          "mqtt",
+          "telemetry",
+          "events"
+        ],
+        "properties": {
+          "budget_banner": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DebugEvent"
+            },
+            "description": "Most recent last."
+          },
+          "fleet_last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fleet_last_poll_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "fleet_last_status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "mqtt": {
+            "$ref": "#/components/schemas/ServiceJson"
+          },
+          "poll_intervals_s": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "Poll intervals in seconds: driving, charging, parked, asleep."
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/ServiceJson"
+          },
+          "token_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "token_last_refresh_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "token_last_refresh_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_last_refresh_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "token_present": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "token_readable": {
+            "type": "boolean"
+          }
+        }
+      },
       "DeletableVehicleJson": {
         "type": "object",
         "required": [
@@ -4600,6 +4774,33 @@
           "before_id": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "LogLine": {
+        "type": "object",
+        "description": "One stored log line. The text has already been redacted.",
+        "required": [
+          "seq",
+          "at",
+          "level",
+          "text"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "level": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "text": {
+            "type": "string"
           }
         }
       },
@@ -5648,6 +5849,31 @@
             }
           },
           "period": {
+            "type": "string"
+          }
+        }
+      },
+      "ServiceJson": {
+        "type": "object",
+        "description": "State of a background service (MQTT, Fleet Telemetry).",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state": {
             "type": "string"
           }
         }

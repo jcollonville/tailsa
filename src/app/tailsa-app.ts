@@ -19,6 +19,9 @@ import "../screens/screen-suspects.js";
 import "../screens/screen-system.js";
 import type { RefreshOptions } from "../screens/common.js";
 import { shared } from "../theme/shared.js";
+import { LocaleController, t } from "../i18n/i18n.js";
+import { parentOf, type Parent } from "./back.js";
+import { applyThemePreference } from "./theme-preference.js";
 import { boot, type BootState } from "./boot.js";
 import { clickTarget } from "./navigation.js";
 import { LiveFeed } from "./live.js";
@@ -61,104 +64,201 @@ export class TailsaApp extends LitElement {
       :host {
         display: block;
         min-height: 100vh;
+        min-height: 100dvh;
         background: var(--ts-bg);
       }
       .skip-link {
         position: absolute;
         left: 8px;
         top: -100px;
-        z-index: 10;
+        z-index: 40;
         padding: 12px 16px;
         background: var(--ts-surface);
-        border-radius: 10px;
+        border-radius: var(--ts-radius-sm);
+        box-shadow: var(--ts-shadow-2);
       }
       .skip-link:focus {
         top: 8px;
       }
-      header {
-        background: var(--ts-surface);
-        border-bottom: 1px solid color-mix(in srgb, var(--ts-text) 10%, transparent);
+      header,
+      .mobilebar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: color-mix(in srgb, var(--ts-surface) 82%, transparent);
+        -webkit-backdrop-filter: saturate(180%) blur(16px);
+        backdrop-filter: saturate(180%) blur(16px);
+        border-bottom: 1px solid var(--ts-hairline);
       }
       .bar {
         display: flex;
         align-items: center;
-        flex-wrap: wrap;
-        gap: 8px 16px;
-        max-width: 1100px;
+        gap: var(--ts-space-2) var(--ts-space-4);
+        max-width: var(--ts-content);
         margin: 0 auto;
-        padding: 8px 16px;
-        min-height: 56px;
+        padding: 0 var(--ts-gutter);
+        min-height: 60px;
       }
       .brand {
-        font-weight: 700;
-        font-size: 1.25rem;
+        flex: none;
         margin: 0;
         color: var(--ts-text);
         text-decoration: none;
         min-height: 44px;
         display: inline-flex;
         align-items: center;
+        font-size: 1.0625rem;
+        font-weight: 600;
+        letter-spacing: 0.32em;
+        text-transform: uppercase;
+      }
+      .brand:hover {
+        text-decoration: none;
+      }
+      .bar ts-tabs {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        justify-content: center;
       }
       .car {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: var(--ts-space-2);
+      }
+      .car label {
+        font-size: var(--ts-text-sm);
+        color: var(--ts-muted);
+      }
+      .car select {
+        min-width: 0;
+        max-width: 16rem;
       }
       .spacer {
         flex: 1;
       }
       .sections {
-        max-width: 1100px;
-        margin: 0 auto;
-        padding: 0 16px 8px;
+        display: none;
       }
       details.menu {
         position: relative;
+        flex: none;
       }
       details.menu summary {
+        list-style: none;
         min-height: 44px;
         display: inline-flex;
         align-items: center;
-        padding: 0 12px;
-        border-radius: 10px;
-        border: 1px solid var(--ts-control-border);
+        gap: 6px;
+        padding: 0 10px 0 6px;
+        border-radius: var(--ts-radius-pill);
         cursor: pointer;
+        font-size: var(--ts-text-sm);
+        font-weight: 500;
+      }
+      details.menu summary::-webkit-details-marker {
+        display: none;
+      }
+      details.menu summary:hover,
+      details.menu[open] summary {
+        background: var(--ts-surface-2);
+      }
+      details.menu summary svg {
+        width: 20px;
+        height: 20px;
+      }
+      details.menu summary .chevron svg {
+        width: 16px;
+        height: 16px;
       }
       details.menu ul {
         position: absolute;
         right: 0;
-        z-index: 5;
-        min-width: 220px;
-        margin: 4px 0 0;
-        padding: 8px;
+        z-index: 30;
+        min-width: 240px;
+        margin: 8px 0 0;
+        padding: 6px;
         list-style: none;
         background: var(--ts-surface);
-        border: 1px solid var(--ts-control-border);
-        border-radius: 12px;
+        border: 1px solid var(--ts-hairline);
+        border-radius: var(--ts-radius);
+        box-shadow: var(--ts-shadow-2);
+      }
+      .menu-list li.sep {
+        margin: 6px 4px;
+        border-top: 1px solid var(--ts-hairline);
       }
       details.menu li a,
-      details.menu li button {
+      details.menu li button,
+      .sheet li a,
+      .sheet li button {
         display: flex;
         align-items: center;
         width: 100%;
         min-height: 44px;
-        padding: 0 8px;
+        padding: 0 12px;
         border: 0;
-        border-radius: 8px;
+        border-radius: var(--ts-radius-sm);
         background: none;
+        color: var(--ts-text);
         justify-content: flex-start;
+        font-size: var(--ts-text-sm);
+        font-weight: 500;
+        text-decoration: none;
       }
-      details.menu form {
-        margin: 0;
+      details.menu li a:hover,
+      details.menu li button:hover,
+      .sheet li a:hover,
+      .sheet li button:hover {
+        background: var(--ts-surface-2);
+      }
+      details.menu li a[aria-current="page"],
+      .sheet li a[aria-current="page"] {
+        background: var(--ts-nav-active);
+        color: var(--ts-accent);
+        box-shadow: inset 3px 0 0 var(--ts-accent);
+      }
+      .menu-list li button.sign-out {
+        color: var(--ts-danger);
       }
       main {
-        max-width: 1100px;
+        max-width: var(--ts-content);
         margin: 0 auto;
-        padding: 16px;
+        padding: var(--ts-space-5) var(--ts-gutter) var(--ts-space-7);
       }
       main:focus {
         outline: none;
       }
+      .back {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        min-height: 44px;
+        margin: calc(-1 * var(--ts-space-3)) 0 var(--ts-space-2) -10px;
+        padding: 0 12px 0 4px;
+        border-radius: var(--ts-radius-pill);
+        color: var(--ts-text);
+        font-size: var(--ts-text-sm);
+        font-weight: 500;
+        text-decoration: none;
+      }
+      .back:hover {
+        background: var(--ts-surface-2);
+        text-decoration: none;
+      }
+      .back svg {
+        width: 20px;
+        height: 20px;
+      }
+      .flash {
+        margin: 0 0 var(--ts-space-4);
+        padding: var(--ts-space-3) var(--ts-space-4);
+        border-radius: var(--ts-radius);
+        border: 1px solid var(--ts-hairline);
+        border-left: 4px solid var(--ts-success);
+        background: var(--ts-surface);
+      }
+      .mobilebar,
       .tabbar {
         display: none;
       }
@@ -168,19 +268,30 @@ export class TailsaApp extends LitElement {
         width: 100%;
         max-width: 560px;
         max-height: 85vh;
+        max-height: 85dvh;
         margin: auto auto 0;
         padding: 0;
         border: 0;
-        border-radius: 16px 16px 0 0;
+        border-radius: var(--ts-radius-lg) var(--ts-radius-lg) 0 0;
         overflow-y: auto;
         background: var(--ts-surface);
         color: var(--ts-text);
+        box-shadow: var(--ts-shadow-2);
       }
       dialog.sheet::backdrop {
         background: rgb(0 0 0 / 45%);
       }
       .sheet-body {
         padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+      }
+      .sheet-body::before {
+        content: "";
+        display: block;
+        width: 36px;
+        height: 4px;
+        margin: 0 auto 8px;
+        border-radius: 2px;
+        background: var(--ts-control-border);
       }
       .sheet-head {
         display: flex;
@@ -189,10 +300,19 @@ export class TailsaApp extends LitElement {
       }
       .sheet-head h2 {
         margin: 0;
-        font-size: 1.125rem;
+        font-size: var(--ts-text-lg);
+      }
+      .sheet .who {
+        margin: 0 0 8px;
+        color: var(--ts-muted);
+        font-size: var(--ts-text-sm);
       }
       .sheet .car {
-        margin: 8px 0;
+        margin: 8px 0 12px;
+      }
+      .sheet .car select {
+        flex: 1;
+        max-width: none;
       }
       .sheet ul {
         margin: 0;
@@ -201,18 +321,19 @@ export class TailsaApp extends LitElement {
       }
       .sheet li a,
       .sheet li button {
-        display: flex;
-        align-items: center;
-        width: 100%;
         min-height: 48px;
-        padding: 0 8px;
-        border: 0;
-        border-radius: 8px;
-        background: none;
-        justify-content: flex-start;
+        font-size: var(--ts-text-base);
       }
-      .sheet form {
-        margin: 0;
+      @media (max-width: 899.98px) {
+        .bar ts-tabs {
+          display: none;
+        }
+        .sections {
+          display: block;
+          max-width: var(--ts-content);
+          margin: 0 auto;
+          padding: 0 var(--ts-gutter) 8px;
+        }
       }
       @media (max-width: ${unsafeCSS(PHONE)}) {
         :host {
@@ -221,7 +342,27 @@ export class TailsaApp extends LitElement {
         header {
           display: none;
         }
+        .mobilebar {
+          display: block;
+          padding-top: env(safe-area-inset-top);
+        }
+        .mobilebar .bar {
+          min-height: 52px;
+        }
+        .mobilebar .title {
+          flex: 1;
+          min-width: 0;
+          margin: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          font-size: var(--ts-text-base);
+          font-weight: 600;
+          text-align: right;
+          color: var(--ts-muted);
+        }
         main {
+          padding-top: var(--ts-space-4);
           padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + 16px);
         }
         .tabbar {
@@ -232,8 +373,10 @@ export class TailsaApp extends LitElement {
           bottom: 0;
           z-index: 20;
           padding-bottom: env(safe-area-inset-bottom);
-          background: var(--ts-surface);
-          border-top: 1px solid color-mix(in srgb, var(--ts-text) 10%, transparent);
+          background: color-mix(in srgb, var(--ts-surface) 88%, transparent);
+          -webkit-backdrop-filter: saturate(180%) blur(16px);
+          backdrop-filter: saturate(180%) blur(16px);
+          border-top: 1px solid var(--ts-hairline);
         }
         :host([typing]) .tabbar {
           display: none;
@@ -258,8 +401,10 @@ export class TailsaApp extends LitElement {
         .tabbar a,
         .tabbar button {
           display: inline-flex;
+          flex-direction: column;
           align-items: center;
           justify-content: center;
+          gap: 2px;
           min-height: 48px;
           min-width: 48px;
           width: 100%;
@@ -268,16 +413,19 @@ export class TailsaApp extends LitElement {
           border-radius: 12px;
           background: none;
           color: var(--ts-muted);
+          font-size: 0.6875rem;
+          font-weight: 500;
+          text-decoration: none;
         }
         .pill {
           display: inline-flex;
           align-items: center;
           justify-content: center;
           box-sizing: border-box;
-          width: 64px;
-          height: 32px;
+          width: 56px;
+          height: 30px;
           border: 1.5px solid transparent;
-          border-radius: 16px;
+          border-radius: 15px;
         }
         .tabbar a[aria-current="page"],
         .tabbar button[aria-expanded="true"] {
@@ -287,6 +435,11 @@ export class TailsaApp extends LitElement {
         .tabbar button[aria-expanded="true"] .pill {
           background: var(--ts-nav-active);
           border: 1.5px solid var(--ts-accent);
+        }
+      }
+      @media (max-width: 359.98px) {
+        .tabbar .label {
+          display: none;
         }
       }
       .center {
@@ -322,9 +475,15 @@ export class TailsaApp extends LitElement {
   declare typing: boolean;
 
   private feed: Feed | null = null;
+  /** Last list address per car and kind (`drives:1` → `/v/1/drives?from=…`), so back keeps filters. */
+  private readonly lastList = new Map<string, string>();
+  /** Shown title, from the screen's `ts-title` (mobile top bar). */
+  private pageTitle = "";
 
   constructor() {
     super();
+    new LocaleController(this);
+    applyThemePreference();
     this.api = null;
     this.state = { kind: "loading" };
     this.route = parseRoute(location.pathname, location.search);
@@ -337,7 +496,10 @@ export class TailsaApp extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
+    // Number the entry Tailsa starts on, so "back" knows whether an earlier Tailsa page exists.
+    if (depthOf(history.state) === null) history.replaceState({ ...asRecord(history.state), tsDepth: 0 }, "");
     addEventListener("popstate", this.onPopState);
+    addEventListener("keydown", this.onKey);
     addEventListener("click", this.onClick);
     this.addEventListener("ts-navigate", this.onNavigate);
     this.addEventListener("ts-title", this.onTitle);
@@ -350,6 +512,7 @@ export class TailsaApp extends LitElement {
   override disconnectedCallback() {
     super.disconnectedCallback();
     removeEventListener("popstate", this.onPopState);
+    removeEventListener("keydown", this.onKey);
     removeEventListener("click", this.onClick);
     this.removeEventListener("ts-navigate", this.onNavigate);
     this.removeEventListener("ts-title", this.onTitle);
@@ -364,6 +527,12 @@ export class TailsaApp extends LitElement {
 
   override willUpdate(changed: Map<string, unknown>) {
     if (changed.has("api") && this.api !== null) void this.start();
+    if (changed.has("route")) {
+      const route = this.route;
+      if (route.name === "drives" || route.name === "charges") {
+        this.lastList.set(`${route.name}:${String(route.vehicle)}`, location.pathname + location.search);
+      }
+    }
   }
 
   async start() {
@@ -396,7 +565,7 @@ export class TailsaApp extends LitElement {
     if (this.state.kind !== "ready") return;
     const shown = this.vehicleOf(this.route);
     if (vehicle !== null && shown !== null && shown !== vehicle) return;
-    const screen = this.shadowRoot?.querySelector("main > :not(.flash)");
+    const screen = this.shadowRoot?.querySelector("main > :not(.flash):not(.back)");
     if (screen && "refresh" in screen && typeof screen.refresh === "function") {
       await (screen as Refreshable).refresh({ quiet: true });
     }
@@ -411,8 +580,9 @@ export class TailsaApp extends LitElement {
   go(target: string, replace = false, flash = "") {
     this.closeMenu();
     this.flash = flash;
-    if (replace) history.replaceState(null, "", target);
-    else history.pushState(null, "", target);
+    const depth = depthOf(history.state) ?? 0;
+    if (replace) history.replaceState({ tsDepth: depth }, "", target);
+    else history.pushState({ tsDepth: depth + 1, tsFrom: location.pathname }, "", target);
     this.route = parseRoute(location.pathname, location.search);
     if (!replace) {
       scrollTo({ top: 0 });
@@ -424,10 +594,48 @@ export class TailsaApp extends LitElement {
 
   private readonly onPopState = () => {
     this.flash = "";
+    this.closeMenu();
     this.route = parseRoute(location.pathname, location.search);
+    void this.updateComplete.then(() => {
+      this.shadowRoot?.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
+    });
+  };
+
+  /** Where back leads from the shown page, or null on a top page. */
+  private parent(): Parent | null {
+    if (this.state.kind !== "ready") return null;
+    return parentOf(this.route, this.state.vehicles.length, this.lastList);
+  }
+
+  /**
+   * Back always leads to the page its label names. When the previous entry is that page, it
+   * goes back in history (scroll and filters kept, same as the system back); otherwise it
+   * opens the parent page.
+   */
+  private readonly onBack = (event: MouseEvent) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const parent = this.parent();
+    if (parent === null) return;
+    const from = asRecord(history.state)["tsFrom"];
+    if ((depthOf(history.state) ?? 0) > 0 && from === new URL(parent.href, location.origin).pathname) history.back();
+    else this.go(parent.href);
+  };
+
+  /** Escape closes the account menu and gives focus back to its button. */
+  private readonly onKey = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    const menu = this.shadowRoot?.querySelector<HTMLDetailsElement>("details.menu");
+    if (menu?.open !== true) return;
+    menu.open = false;
+    menu.querySelector("summary")?.focus();
   };
 
   private readonly onClick = (event: MouseEvent) => {
+    // A click outside the open account menu closes it.
+    const menu = this.shadowRoot?.querySelector<HTMLDetailsElement>("details.menu");
+    if (menu?.open === true && !event.composedPath().includes(menu)) menu.open = false;
     if (this.state.kind !== "ready") return;
     const target = clickTarget(event, location.origin);
     if (target === null) return;
@@ -445,7 +653,7 @@ export class TailsaApp extends LitElement {
     if (typeof detail.href !== "string") return;
     if (detail.reload === true && this.api !== null) {
       // The car list changed (a car was deleted): boot again, then show the message.
-      history.pushState(null, "", detail.href);
+      history.pushState({ tsDepth: (depthOf(history.state) ?? 0) + 1, tsFrom: location.pathname }, "", detail.href);
       this.route = parseRoute(location.pathname, location.search);
       void this.start().then(() => {
         this.flash = detail.flash ?? "";
@@ -458,6 +666,7 @@ export class TailsaApp extends LitElement {
   private readonly onTitle = (event: Event) => {
     if (!(event instanceof CustomEvent) || typeof event.detail !== "string") return;
     document.title = `${event.detail} · Tailsa`;
+    this.pageTitle = event.detail;
     this.announce = event.detail;
   };
 
@@ -490,12 +699,22 @@ export class TailsaApp extends LitElement {
     this.onAuthRequired();
   };
 
+  private crumb(): TemplateResult | typeof nothing {
+    const parent = this.parent();
+    if (parent === null) return nothing;
+    const label = t(parent.label);
+    return html`<a class="back" href=${parent.href} aria-label=${t("nav.backTo", label)} @click=${this.onBack}
+      >${icon("chevron-left")}<span>${label}</span></a
+    >`;
+  }
+
   override render() {
     return html`
-      <a class="skip-link" href="#contenu" @click=${this.skipToMain}>Aller au contenu</a>
+      <a class="skip-link" href="#contenu" @click=${this.skipToMain}>${t("nav.skip")}</a>
       <header>${this.header()}</header>
+      ${this.mobileBar()}
       <main id="contenu" tabindex="-1">
-        ${this.flash === "" ? nothing : html`<p class="flash notice" role="status">${this.flash}</p>`}${this.body()}
+        ${this.crumb()}${this.flash === "" ? nothing : html`<p class="flash notice" role="status">${this.flash}</p>`}${this.body()}
       </main>
       ${this.tabbar()}
       <p class="visually-hidden" role="status" aria-live="polite">${this.announce}</p>
@@ -511,21 +730,21 @@ export class TailsaApp extends LitElement {
     if (vehicle === null) return [];
     const name = this.route.name;
     return [
-      { label: "Vue d'ensemble", icon: "gauge", href: href({ name: "overview", vehicle }), current: name === "overview" },
+      { label: t("nav.overview"), icon: "gauge", href: href({ name: "overview", vehicle }), current: name === "overview" },
       {
-        label: "Trajets",
+        label: t("nav.drives"),
         icon: "route",
         href: href(listRoute("drives", vehicle)),
         current: name === "drives" || name === "drive" || name === "suspects",
       },
       {
-        label: "Charges",
+        label: t("nav.charges"),
         icon: "plug-zap",
         href: href(listRoute("charges", vehicle)),
         current: name === "charges" || name === "charge" || name === "charge-new",
       },
       {
-        label: "Statistiques",
+        label: t("nav.stats"),
         icon: "chart-column",
         href: href({ name: "stats", vehicle, period: "month", count: 12 }),
         current: name === "stats",
@@ -535,34 +754,51 @@ export class TailsaApp extends LitElement {
 
   /** Account and admin links: the menu at the user's name, or the mobile menu panel. */
   private menuItems(state: Extract<BootState, { kind: "ready" }>, vehicle: number | null): TemplateResult {
-    return html`${state.vehicles.length > 1 ? html`<li><a href="/">Flotte</a></li>` : nothing}
-      <li><a href=${href({ name: "connection", vehicle })}>Connexion Tesla</a></li>
-      <li><a href=${href({ name: "settings" })}>Réglages</a></li>
-      <li><a href=${href({ name: "system" })}>Système</a></li>
-      <li><a href=${href({ name: "security" })}>Sécurité</a></li>
-      <li><button type="button" @click=${this.onSignOut}>Se déconnecter</button></li>`;
+    const name = this.route.name;
+    const item = (target: string, label: string, current: boolean) =>
+      html`<li><a href=${target} aria-current=${current ? "page" : nothing}>${label}</a></li>`;
+    return html`${state.vehicles.length > 1 ? item("/", t("nav.fleet"), name === "home") : nothing}
+      ${item(href({ name: "connection", vehicle }), t("nav.connection"), name === "connection")}
+      ${item(href({ name: "settings" }), t("nav.settings"), name === "settings")}
+      ${item(href({ name: "system" }), t("nav.system"), name === "system")}
+      ${item(href({ name: "security" }), t("nav.security"), name === "security")}
+      <li class="sep" role="presentation"></li>
+      <li><button type="button" class="sign-out" @click=${this.onSignOut}>${t("nav.signOut")}</button></li>`;
   }
 
   private header(): TemplateResult {
     const state = this.state;
-    const brand = html`<a class="brand" href="/">Tailsa</a>`;
+    const brand = html`<a class="brand" href="/" aria-label=${t("nav.home")}>Tailsa</a>`;
     if (state.kind !== "ready") return html`<div class="bar">${brand}</div>`;
     const vehicle = this.vehicleOf(this.route);
     const sections = this.sections(vehicle);
+    // Wide screens: the section tabs sit in the bar; narrower ones get them on a second row.
+    const tabs = (cls: string) =>
+      html`<ts-tabs class=${cls} label=${t("nav.sections")} .items=${sections}></ts-tabs>`;
     return html`<div class="bar">
         ${brand}
+        ${sections.length > 0 ? tabs("inline") : html`<span class="spacer"></span>`}
         ${state.vehicles.length > 1 ? this.carPicker(state, vehicle, "car") : nothing}
-        <span class="spacer"></span>
         <details class="menu">
-          <summary>${state.me.username}</summary>
-          <ul>
+          <summary aria-label=${t("nav.account", state.me.username)}>
+            ${icon("circle-user")}<span>${state.me.username}</span><span class="chevron">${icon("chevron-down")}</span>
+          </summary>
+          <ul class="menu-list">
             ${this.menuItems(state, vehicle)}
           </ul>
         </details>
       </div>
-      ${sections.length > 0
-        ? html`<div class="sections"><ts-tabs label="Sections" .items=${sections}></ts-tabs></div>`
-        : nothing}`;
+      ${sections.length > 0 ? html`<div class="sections">${tabs("row")}</div>` : nothing}`;
+  }
+
+  /** Phones: a slim top bar with the wordmark and the page title (the header is hidden). */
+  private mobileBar(): TemplateResult {
+    return html`<div class="mobilebar">
+      <div class="bar">
+        <a class="brand" href="/" aria-label=${t("nav.home")}>Tailsa</a>
+        <p class="title" aria-hidden="true">${this.state.kind === "ready" ? this.pageTitle : ""}</p>
+      </div>
+    </div>`;
   }
 
   /* eslint-disable lit-a11y/click-events-have-key-events -- the dialog click is a tap on its
@@ -572,12 +808,13 @@ export class TailsaApp extends LitElement {
     const state = this.state;
     if (state.kind !== "ready") return nothing;
     const vehicle = this.vehicleOf(this.route);
-    return html`<nav class="tabbar" aria-label="Sections">
+    return html`<nav class="tabbar" aria-label=${t("nav.sections")}>
         <ul>
           ${this.sections(vehicle).map(
             (item) => html`<li>
               <a href=${item.href} aria-label=${item.label} aria-current=${item.current ? "page" : nothing}
-                ><span class="pill">${icon(item.icon, item.current)}</span></a
+                ><span class="pill">${icon(item.icon, item.current)}</span
+                ><span class="label" aria-hidden="true">${item.label}</span></a
               >
             </li>`,
           )}
@@ -585,24 +822,26 @@ export class TailsaApp extends LitElement {
             <button
               type="button"
               class="menu-button"
-              aria-label="Menu"
+              aria-label=${t("nav.menu")}
               aria-expanded=${this.menuOpen ? "true" : "false"}
               aria-controls="mobile-menu"
               @click=${this.openMenu}
             >
-              <span class="pill">${icon("menu", this.menuOpen)}</span>
+              <span class="pill">${icon("menu", this.menuOpen)}</span
+              ><span class="label" aria-hidden="true">${t("nav.menu")}</span>
             </button>
           </li>
         </ul>
       </nav>
-      <dialog id="mobile-menu" class="sheet" aria-label="Menu" @click=${this.onSheetClick} @close=${this.onSheetClose}>
+      <dialog id="mobile-menu" class="sheet" aria-label=${t("nav.menu")} @click=${this.onSheetClick} @close=${this.onSheetClose}>
         <div class="sheet-body">
           <div class="sheet-head">
-            <h2>Menu</h2>
-            <button type="button" @click=${this.closeMenu}>Fermer</button>
+            <h2>${t("nav.menu")}</h2>
+            <button type="button" class="ghost" @click=${this.closeMenu}>${t("nav.close")}</button>
           </div>
+          <p class="who">${state.me.username}</p>
           ${state.vehicles.length > 1 ? this.carPicker(state, vehicle, "car-menu") : nothing}
-          <ul>
+          <ul class="menu-list">
             ${this.menuItems(state, vehicle)}
           </ul>
         </div>
@@ -640,11 +879,11 @@ export class TailsaApp extends LitElement {
 
   private carPicker(state: Extract<BootState, { kind: "ready" }>, vehicle: number | null, id: string) {
     return html`<div class="car">
-      <label for=${id}>Voiture</label>
+      <label for=${id}>${t("nav.car")}</label>
       <select id=${id} @change=${this.onPickCar}>
-        ${vehicle === null ? html`<option value="" selected>Toutes (flotte)</option>` : nothing}
+        ${vehicle === null ? html`<option value="" selected>${t("nav.allCars")}</option>` : nothing}
         ${state.vehicles.map(
-          (car) => html`<option value=${String(car.id)} ?selected=${car.id === vehicle}>${car.name ?? `Voiture ${String(car.id)}`}</option>`,
+          (car) => html`<option value=${String(car.id)} ?selected=${car.id === vehicle}>${car.name ?? t("nav.carN", car.id)}</option>`,
         )}
       </select>
     </div>`;
@@ -671,22 +910,22 @@ export class TailsaApp extends LitElement {
     const state = this.state;
     switch (state.kind) {
       case "loading":
-        return html`<p class="center" role="status">Chargement…</p>`;
+        return html`<p class="center" role="status">${t("boot.loading")}</p>`;
       case "login":
         return html`<screen-login .api=${this.api}></screen-login>`;
       case "setup":
         return html`<screen-setup .api=${this.api} .session=${state.session}></screen-setup>`;
       case "incompatible":
         return html`<div class="center card" role="alert">
-          <h1>Mise à jour nécessaire</h1>
+          <h1>${t("boot.updateTitle")}</h1>
           <p>${state.message}</p>
-          <p><button type="button" class="primary" @click=${this.reload}>Recharger la page</button></p>
+          <p><button type="button" class="primary" @click=${this.reload}>${t("boot.reload")}</button></p>
         </div>`;
       case "error":
         return html`<div class="center card" role="alert">
-          <h1>Tailsa ne peut pas démarrer</h1>
+          <h1>${t("boot.errorTitle")}</h1>
           <p>${state.message}</p>
-          <p><button type="button" class="primary" @click=${this.retry}>Réessayer</button></p>
+          <p><button type="button" class="primary" @click=${this.retry}>${t("boot.retry")}</button></p>
         </div>`;
       case "ready":
         return this.screen(state);
@@ -724,9 +963,9 @@ export class TailsaApp extends LitElement {
         return html`<screen-stats .api=${api} .route=${route}></screen-stats>`;
       case "missing":
         return html`<div class="center card">
-          <h1>Page introuvable</h1>
-          <p>Cette adresse ne correspond à aucune page de Tailsa.</p>
-          <p><a class="button" href="/">Retour à l'accueil</a></p>
+          <h1>${t("boot.missingTitle")}</h1>
+          <p>${t("boot.missingText")}</p>
+          <p><a class="button primary" href="/">${t("boot.home")}</a></p>
         </div>`;
     }
   }
@@ -743,6 +982,16 @@ export class TailsaApp extends LitElement {
     event.preventDefault();
     this.shadowRoot?.querySelector<HTMLElement>("main")?.focus();
   };
+}
+
+function asRecord(state: unknown): Record<string, unknown> {
+  return typeof state === "object" && state !== null ? (state as Record<string, unknown>) : {};
+}
+
+/** Position of a history entry among Tailsa's own (0 = the first one loaded), or null. */
+function depthOf(state: unknown): number | null {
+  const depth = asRecord(state)["tsDepth"];
+  return typeof depth === "number" && Number.isInteger(depth) && depth >= 0 ? depth : null;
 }
 
 customElements.define("tailsa-app", TailsaApp);

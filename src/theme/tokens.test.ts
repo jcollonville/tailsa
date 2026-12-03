@@ -29,10 +29,13 @@ describe("colour tokens", () => {
     }
   });
 
-  it("defines each token once per theme in the generated CSS", () => {
+  it("follows the system scheme unless Réglages forces one", () => {
     const css = tokensCss();
-    expect(css.match(/--ts-text:/g)).toHaveLength(2);
+    // light (default and forced), dark (system), dark (forced)
+    expect(css.match(/--ts-text:/g)).toHaveLength(3);
     expect(css).toContain("@media (prefers-color-scheme: dark)");
+    expect(css).toContain(':root:not([data-theme="light"])');
+    expect(css).toContain(':root[data-theme="dark"]');
   });
 
   it("light and dark themes define the same tokens", () => {

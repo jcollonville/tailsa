@@ -12,7 +12,7 @@ function draw(name: keyof typeof ICONS, active: boolean): SVGSVGElement {
 
 describe("Lucide icons", () => {
   it("has the five icons of the bottom bar", () => {
-    expect(Object.keys(ICONS).sort()).toEqual(["chart-column", "gauge", "menu", "plug-zap", "route"]);
+    expect(Object.keys(ICONS).sort()).toEqual(["chart-column", "chevron-down", "chevron-left", "circle-user", "gauge", "menu", "plug-zap", "route", "x"]);
   });
 
   it("draws decorative 24 px line icons in the text colour", () => {

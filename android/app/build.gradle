@@ -27,9 +27,9 @@ def twaManifest = [
     name: 'Tailsa', // The application name.
     launcherName: 'Tailsa', // The name shown on the Android Launcher.
     themeColor: '#FFFFFF', // The color used for the status bar.
-    themeColorDark: '#181B21', // The color used for the dark status bar.
+    themeColorDark: '#161618', // The color used for the dark status bar.
     navigationColor: '#FFFFFF', // The color used for the navigation bar.
-    navigationColorDark: '#181B21', // The color used for the dark navbar.
+    navigationColorDark: '#161618', // The color used for the dark navbar.
     navigationDividerColor: '#E3E4E6', // The navbar divider color.
     navigationDividerColorDark: '#2A2E35', // The dark navbar divider color.
     backgroundColor: '#F4F4F4', // The color used for the splash screen background (light; dark in res/values-night).

@@ -6,5 +6,5 @@
     app/build.gradle, so it must not be defined in values/ too.
 -->
 <resources>
-    <color name="backgroundColor">#111318</color>
+    <color name="backgroundColor">#0b0b0c</color>
 </resources>

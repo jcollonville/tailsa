@@ -1,28 +1,76 @@
-// Ported from tesla-rs ui/src/format.js (MIT OR Apache-2.0), French only:
-// the same strings as the server console.
+// Ported from tesla-rs ui/src/format.js (MIT OR Apache-2.0). French output is unchanged
+// (same strings as the former server console); English follows the same rules.
+import { locale } from "../i18n/i18n.js";
 
 export const NNBSP = "\u202f";
 
-const DAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
-const MONTHS = [
-  "janvier", "février", "mars", "avril", "mai", "juin",
-  "juillet", "août", "septembre", "octobre", "novembre", "décembre",
-];
-export const SHORT_MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+interface Words {
+  days: readonly string[];
+  months: readonly string[];
+  shortMonths: readonly string[];
+  group: string;
+  decimal: string;
+  dayUnit: string;
+  today: string;
+  yesterday: string;
+  never: string;
+  justNow: string;
+  ago: (amount: string) => string;
+  unknownPlace: string;
+}
+
+const WORDS: Record<"fr" | "en", Words> = {
+  fr: {
+    days: ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"],
+    months: ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"],
+    shortMonths: ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."],
+    group: NNBSP,
+    decimal: ",",
+    dayUnit: "j",
+    today: "Aujourd'hui",
+    yesterday: "Hier",
+    never: "jamais",
+    justNow: "à l'instant",
+    ago: (amount) => `il y a ${amount}`,
+    unknownPlace: "Lieu inconnu",
+  },
+  en: {
+    days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    months: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    shortMonths: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+    group: ",",
+    decimal: ".",
+    dayUnit: "d",
+    today: "Today",
+    yesterday: "Yesterday",
+    never: "never",
+    justNow: "just now",
+    ago: (amount) => `${amount} ago`,
+    unknownPlace: "Unknown place",
+  },
+};
+
+const words = (): Words => WORDS[locale()];
+
+/** Short month names in the current language ("janv.", "Jan"). */
+export function shortMonths(): readonly string[] {
+  return words().shortMonths;
+}
 
 export function number(value: number, decimals: number): string {
   if (!Number.isFinite(value)) return "—";
+  const { group, decimal } = words();
   const text = Math.abs(value).toFixed(decimals);
   const [whole = "", fraction] = text.split(".");
   let grouped = "";
   for (let index = 0; index < whole.length; index += 1) {
-    if (index > 0 && (whole.length - index) % 3 === 0) grouped += NNBSP;
+    if (index > 0 && (whole.length - index) % 3 === 0) grouped += group;
     grouped += whole.charAt(index);
   }
   const negative = value < 0 && /[1-9]/.test(text);
   const sign = negative ? "−" : "";
   if (fraction === undefined) return sign + grouped;
-  return `${sign}${grouped},${fraction}`;
+  return `${sign}${grouped}${decimal}${fraction}`;
 }
 
 type Num = number | null | undefined;
@@ -40,7 +88,7 @@ export function duration(seconds: Num): string {
   if (minutes < 60) return `${minutes}${NNBSP}min`;
   const hours = Math.trunc(minutes / 60);
   const rest = minutes % 60;
-  if (hours >= 24) return `${Math.trunc(hours / 24)}${NNBSP}j ${hours % 24}${NNBSP}h`;
+  if (hours >= 24) return `${Math.trunc(hours / 24)}${NNBSP}${words().dayUnit} ${hours % 24}${NNBSP}h`;
   return `${hours}${NNBSP}h${NNBSP}${String(rest).padStart(2, "0")}`;
 }
 
@@ -88,11 +136,12 @@ function weekdayIndex(date: LocalDate): number {
 }
 
 function capitalize(text: string): string {
-  return text.charAt(0).toLocaleUpperCase("fr") + text.slice(1);
+  return text.charAt(0).toLocaleUpperCase(locale()) + text.slice(1);
 }
 
 export function longDate(date: LocalDate, withYear: boolean): string {
-  const text = `${DAYS[weekdayIndex(date)] ?? ""} ${date.d} ${MONTHS[date.m - 1] ?? ""}`;
+  const { days, months } = words();
+  const text = `${days[weekdayIndex(date)] ?? ""} ${date.d} ${months[date.m - 1] ?? ""}`;
   return withYear ? `${text} ${date.y}` : text;
 }
 
@@ -100,16 +149,24 @@ export function dayLabel(iso: string, timeZone = "Europe/Paris", nowIso?: string
   const date = localDate(iso, timeZone);
   const today = localDate(nowIso ?? new Date().toISOString(), timeZone);
   if (!date || !today) return "—";
-  if (sameDay(date, today)) return "Aujourd'hui";
-  if (sameDay(date, shiftDay(today, -1))) return "Hier";
+  if (sameDay(date, today)) return words().today;
+  if (sameDay(date, shiftDay(today, -1))) return words().yesterday;
   return capitalize(longDate(date, date.y !== today.y));
 }
 
-/** "d'hier", "d'aujourd'hui", or "du lundi 16 novembre" — for titles like « Trajet d'hier à 09:00 ». */
+/**
+ * For titles like « Trajet d'hier à 09:00 » / "Drive yesterday at 09:00":
+ * "d'hier", "d'aujourd'hui", "du lundi 16 novembre"; "yesterday", "today", "on Monday 16 November".
+ */
 export function ofTheDay(iso: string, timeZone = "Europe/Paris", nowIso?: string): string {
-  const label = dayLabel(iso, timeZone, nowIso).toLocaleLowerCase("fr");
-  if (label === "hier" || label === "aujourd'hui") return `d'${label}`;
-  return `du ${label}`;
+  const label = dayLabel(iso, timeZone, nowIso);
+  const lower = label.toLocaleLowerCase(locale());
+  if (locale() === "en") {
+    if (label === WORDS.en.today || label === WORDS.en.yesterday) return lower;
+    return `on ${label}`;
+  }
+  if (lower === "hier" || lower === "aujourd'hui") return `d'${lower}`;
+  return `du ${lower}`;
 }
 
 export function dayKey(iso: string, timeZone = "Europe/Paris"): string {
@@ -118,17 +175,18 @@ export function dayKey(iso: string, timeZone = "Europe/Paris"): string {
 }
 
 export function ago(iso: string | null | undefined, nowIso?: string): string {
-  if (!iso) return "jamais";
+  const w = words();
+  if (!iso) return w.never;
   const at = new Date(iso).getTime();
   const now = new Date(nowIso ?? Date.now()).getTime();
-  if (!Number.isFinite(at) || !Number.isFinite(now)) return "jamais";
+  if (!Number.isFinite(at) || !Number.isFinite(now)) return w.never;
   const secs = Math.trunc((now - at) / 1000);
-  if (secs < 45) return "à l'instant";
+  if (secs < 45) return w.justNow;
   const minutes = Math.trunc((secs + 30) / 60);
-  if (minutes < 60) return `il y a ${minutes}${NNBSP}min`;
+  if (minutes < 60) return w.ago(`${minutes}${NNBSP}min`);
   const hours = Math.trunc(minutes / 60);
-  if (hours < 48) return `il y a ${hours}${NNBSP}h`;
-  return `il y a ${Math.trunc(hours / 24)}${NNBSP}j`;
+  if (hours < 48) return w.ago(`${hours}${NNBSP}h`);
+  return w.ago(`${Math.trunc(hours / 24)}${NNBSP}${w.dayUnit}`);
 }
 
 const HOUSE_SUFFIXES = ["quater", "bis", "ter"];
@@ -214,7 +272,7 @@ export function place(address: string | null | undefined, geofence?: string | nu
 }
 
 export function placeName(address: string | null | undefined, geofence?: string | null): string {
-  return place(address, geofence)?.name ?? "Lieu inconnu";
+  return place(address, geofence)?.name ?? words().unknownPlace;
 }
 
 export const fmt = {

@@ -1,14 +1,14 @@
 import type { Bucket, Period, TempBin } from "../api/client.js";
 import type { ChartData } from "../components/chart-model.js";
-import { SHORT_MONTHS, localDate, number } from "../lib/format.js";
+import { localDate, number, shortMonths } from "../lib/format.js";
 
 /** Label of a bucket from its UTC start, read in the vehicle's local calendar. */
 export function bucketLabel(start: string, period: Period, timeZone: string): string {
   const date = localDate(start, timeZone);
   if (date === null) return "—";
   if (period === "year") return String(date.y);
-  if (period === "month") return `${SHORT_MONTHS[date.m - 1] ?? ""} ${String(date.y)}`;
-  return `${String(date.d)} ${SHORT_MONTHS[date.m - 1] ?? ""}`;
+  if (period === "month") return `${shortMonths()[date.m - 1] ?? ""} ${String(date.y)}`;
+  return `${String(date.d)} ${shortMonths()[date.m - 1] ?? ""}`;
 }
 
 export function bucketTitle(period: Period): string {

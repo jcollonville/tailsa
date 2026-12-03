@@ -1,5 +1,6 @@
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { ApiError, AuthRequiredError, type Api } from "../api/client.js";
+import { LocaleController, t } from "../i18n/i18n.js";
 import { shared } from "../theme/shared.js";
 
 export type Load<T> = { state: "loading" } | { state: "ready"; data: T } | { state: "error"; message: string };
@@ -11,23 +12,23 @@ export interface RefreshOptions {
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 404) return "Cette page n'existe pas ou a été supprimée.";
-    if (error.status === 403) return "Vous n'avez pas accès à cette voiture.";
-    return `Le serveur a répondu par une erreur (${String(error.status)}).`;
+    if (error.status === 404) return t("common.err404");
+    if (error.status === 403) return t("common.err403");
+    return t("common.errStatus", error.status);
   }
-  return "Le serveur ne répond pas. Réessayez dans un instant.";
+  return t("common.errOffline");
 }
 
 /** Message for a refused or failed write. 422 messages are already French (see refusalMessage). */
 export function writeError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 422) return error.message;
-    if (error.status === 403) return "Action réservée : il faut être administrateur, avec le mode sudo actif pour certaines actions (à activer dans Sécurité).";
-    if (error.status === 404) return "Cet élément n'existe plus ou n'est pas accessible.";
-    if (error.status === 400) return "La demande n'est pas valide (texte trop long ou caractère interdit ?).";
-    return `Le serveur a répondu par une erreur (${String(error.status)}). Rien n'a été modifié.`;
+    if (error.status === 403) return t("common.write403");
+    if (error.status === 404) return t("common.write404");
+    if (error.status === 400) return t("common.write400");
+    return t("common.writeStatus", error.status);
   }
-  return "Le serveur ne répond pas. Rien n'a été modifié ; réessayez dans un instant.";
+  return t("common.writeOffline");
 }
 
 export function localTimeZone(): string {
@@ -51,16 +52,17 @@ export const screenStyles = css`
     display: block;
   }
   h1 {
-    font-size: 1.5rem;
-    margin: 0 0 12px;
+    font-size: var(--ts-text-2xl);
+    margin: 0 0 var(--ts-space-4);
   }
   h2 {
-    font-size: 1.125rem;
-    margin: 0 0 8px;
+    font-size: var(--ts-text-lg);
+    font-weight: 600;
+    margin: 0 0 var(--ts-space-3);
   }
   .stack {
     display: grid;
-    gap: 16px;
+    gap: var(--ts-space-4);
     /* minmax(0, …): a wide table scrolls inside its .table-wrap instead of widening the page. */
     grid-template-columns: minmax(0, 1fr);
   }
@@ -75,17 +77,19 @@ export const screenStyles = css`
   }
   .grid-2 {
     display: grid;
-    gap: 16px;
+    gap: var(--ts-space-4);
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   }
   .notice {
-    padding: 12px 16px;
-    border-radius: 12px;
-    border: 1px solid var(--ts-control-border);
+    margin: 0;
+    padding: var(--ts-space-3) var(--ts-space-4);
+    border-radius: var(--ts-radius);
+    border: 1px solid var(--ts-hairline);
+    border-left: 4px solid var(--ts-accent);
     background: var(--ts-surface);
   }
   .notice.alert {
-    border-color: var(--ts-danger);
+    border-left-color: var(--ts-danger);
   }
   .notice.alert strong {
     color: var(--ts-danger);
@@ -93,31 +97,42 @@ export const screenStyles = css`
   .toolbar {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 16px;
+    gap: var(--ts-space-2) var(--ts-space-4);
     align-items: flex-end;
   }
   .field {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--ts-space-1);
+  }
+  .field > label,
+  label.field {
+    font-size: var(--ts-text-sm);
+    font-weight: 500;
+    color: var(--ts-muted);
   }
   .day h2 {
-    margin: 16px 0 4px;
+    margin: var(--ts-space-5) 0 var(--ts-space-2);
+    font-size: var(--ts-text-sm);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ts-muted);
   }
   .day ul {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 8px;
+    gap: var(--ts-space-2);
   }
   .pager ul {
     display: flex;
-    gap: 8px;
+    gap: var(--ts-space-2);
     align-items: center;
     list-style: none;
     padding: 0;
-    margin: 16px 0 0;
+    margin: var(--ts-space-4) 0 0;
     flex-wrap: wrap;
   }
   .plain {
@@ -130,17 +145,34 @@ export const screenStyles = css`
     align-items: center;
     min-height: 44px;
   }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ts-space-2);
+    align-items: center;
+  }
   table {
     border-collapse: collapse;
     font-variant-numeric: tabular-nums;
-    font-size: 0.875rem;
+    font-size: var(--ts-text-sm);
+    width: 100%;
   }
   th,
   td {
-    padding: 6px 10px;
+    padding: 10px 12px;
     text-align: right;
-    border-bottom: 1px solid var(--ts-control-border);
+    border-bottom: 1px solid var(--ts-hairline);
     white-space: nowrap;
+  }
+  th {
+    font-size: var(--ts-text-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ts-muted);
+  }
+  tbody tr:hover {
+    background: color-mix(in srgb, var(--ts-surface-2) 60%, transparent);
   }
   th:first-child,
   td:first-child {
@@ -148,6 +180,7 @@ export const screenStyles = css`
   }
   .table-wrap {
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
 `;
 
@@ -171,6 +204,7 @@ export abstract class Screen extends LitElement {
 
   constructor() {
     super();
+    new LocaleController(this);
     this.api = null;
     this.liveError = "";
     this.notice = "";
@@ -183,7 +217,7 @@ export abstract class Screen extends LitElement {
    */
   protected async perform(work: (api: Api) => Promise<unknown>, success: string): Promise<string | null> {
     const api = this.api;
-    if (api === null || this.busy) return "Patientez, une action est en cours.";
+    if (api === null || this.busy) return t("common.busy");
     this.busy = true;
     this.notice = "";
     try {
@@ -223,7 +257,7 @@ export abstract class Screen extends LitElement {
       return next;
     }
     if (previous.state === "ready") {
-      this.liveError = `La mise à jour automatique a échoué. ${next.message}`;
+      this.liveError = t("common.liveFailed", next.message);
       return previous;
     }
     return previous.state === "error" && previous.message === next.message ? previous : next;
@@ -247,7 +281,7 @@ export abstract class Screen extends LitElement {
   }
 
   protected show<T>(load: Load<T>, title: string, view: (data: T) => TemplateResult): TemplateResult {
-    if (load.state === "loading") return html`<h1>${title}</h1><p role="status">Chargement…</p>`;
+    if (load.state === "loading") return html`<h1>${title}</h1><p role="status">${t("common.loading")}</p>`;
     if (load.state === "error") return html`<h1>${title}</h1><p class="notice alert" role="alert">${load.message}</p>`;
     return html`${this.liveError === "" ? nothing : html`<p class="notice alert" role="alert">${this.liveError}</p>`}${view(load.data)}`;
   }

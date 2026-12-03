@@ -6,43 +6,43 @@ export const themes = {
   light: {
     bg: "#f4f4f4",
     surface: "#ffffff",
-    "surface-2": "#f0f1f3",
+    "surface-2": "#eeeeee",
     text: "#171a20",
-    muted: "#55585e",
-    accent: "#2f56c6",
+    muted: "#5c5e62",
+    accent: "#3e6ae1",
     "on-accent": "#ffffff",
-    link: "#2448b0",
+    link: "#2c55c4",
     success: "#14713b",
     warning: "#7f5300",
     danger: "#b42b27",
     "control-border": "#7d8087",
-    focus: "#2f56c6",
-    "chart-1": "#2f56c6",
+    focus: "#3e6ae1",
+    "chart-1": "#3e6ae1",
     "chart-2": "#9a5f00",
     "chart-3": "#6a4fd6",
     "chart-4": "#14713b",
     /** Pill behind the active icon of the mobile bottom bar: an accent tint on surface. */
-    "nav-active": "#e2e7f7",
+    "nav-active": "#e4eafb",
   },
   dark: {
-    bg: "#111318",
-    surface: "#181b21",
-    "surface-2": "#20242b",
-    text: "#f2f3f5",
-    muted: "#a9acb3",
-    accent: "#8fabff",
-    "on-accent": "#0b1430",
-    link: "#9db6ff",
+    bg: "#0b0b0c",
+    surface: "#161618",
+    "surface-2": "#232326",
+    text: "#f4f4f4",
+    muted: "#a2a3a7",
+    accent: "#3e6ae1",
+    "on-accent": "#ffffff",
+    link: "#93adff",
     success: "#5cd98a",
     warning: "#f2b441",
     danger: "#ff7b76",
-    "control-border": "#80848c",
-    focus: "#8fabff",
+    "control-border": "#808389",
+    focus: "#93adff",
     "chart-1": "#8fabff",
     "chart-2": "#f2b441",
     "chart-3": "#b4a2ff",
     "chart-4": "#5cd98a",
-    "nav-active": "#323b52",
+    "nav-active": "#111a33",
   },
 } as const;
 
@@ -86,6 +86,16 @@ function block(theme: Record<string, string>): string {
     .join("\n");
 }
 
+/**
+ * Colour tokens: the system scheme by default, or the one chosen in Réglages
+ * (`data-theme="light"` or `"dark"` on the root element).
+ */
 export function tokensCss(): string {
-  return `:root {\n  color-scheme: light;\n${block(themes.light)}\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n  color-scheme: dark;\n${block(themes.dark)}\n  }\n}\n`;
+  const light = block(themes.light);
+  const dark = block(themes.dark);
+  return [
+    `:root,\n:root[data-theme="light"] {\n  color-scheme: light;\n${light}\n}`,
+    `@media (prefers-color-scheme: dark) {\n  :root:not([data-theme="light"]) {\n  color-scheme: dark;\n${dark}\n  }\n}`,
+    `:root[data-theme="dark"] {\n  color-scheme: dark;\n${dark}\n}`,
+  ].join("\n") + "\n";
 }

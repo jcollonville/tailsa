@@ -17,31 +17,56 @@ export class TsTabs extends LitElement {
     css`
       :host {
         display: block;
+        min-width: 0;
       }
+      nav {
+        max-width: 100%;
+      }
+      /* Segmented control: a quiet track, the current item raised on it. */
       ul {
-        display: flex;
-        gap: 8px;
+        display: inline-flex;
+        gap: 2px;
+        max-width: 100%;
         margin: 0;
-        padding: 0;
+        padding: 3px;
         list-style: none;
         overflow-x: auto;
+        scrollbar-width: none;
+        border-radius: var(--ts-radius-pill);
+        background: var(--ts-surface-2);
+      }
+      ul::-webkit-scrollbar {
+        display: none;
+      }
+      li {
+        flex: none;
       }
       a {
         display: inline-flex;
         align-items: center;
-        min-height: 44px;
-        padding: 0 16px;
-        border-radius: 999px;
-        border: 1px solid var(--ts-control-border);
-        color: var(--ts-text);
+        min-height: 40px;
+        padding: 0 18px;
+        border-radius: var(--ts-radius-pill);
+        color: var(--ts-muted);
+        font-size: var(--ts-text-sm);
+        font-weight: 500;
         text-decoration: none;
         white-space: nowrap;
       }
+      a:hover {
+        color: var(--ts-text);
+        text-decoration: none;
+      }
       a[aria-current] {
-        background: var(--ts-accent);
-        border-color: var(--ts-accent);
-        color: var(--ts-on-accent);
+        background: var(--ts-surface);
+        color: var(--ts-text);
         font-weight: 600;
+        box-shadow: var(--ts-shadow-1), inset 0 0 0 1px var(--ts-hairline);
+      }
+      @media (forced-colors: active) {
+        a[aria-current] {
+          outline: 2px solid LinkText;
+        }
       }
     `,
   ];

@@ -32,7 +32,7 @@ Le fond de l'écran de lancement suit le thème du téléphone :
 
 - thème clair : `#F4F4F4`, le fond clair de l'appli (`themes.light.bg`), pris de
   `backgroundColor` dans `android/twa-manifest.json` (via `resValue` dans `app/build.gradle`) ;
-- thème sombre : `#111318`, le fond sombre (`themes.dark.bg`), dans
+- thème sombre : `#0b0b0c`, le fond sombre (`themes.dark.bg`), dans
   `app/src/main/res/values-night/colors.xml`.
 
 Android choisit la ressource au lancement. Avant Android 10 (pas de thème sombre
@@ -48,7 +48,7 @@ toujours là ; `scripts/manifest.test.ts` en contrôle la plupart.
 
 | Fichier (`android/…`) | Modification à garder |
 | --- | --- |
-| `app/src/main/res/values-night/colors.xml` | `backgroundColor` sombre `#111318` (fichier ajouté) |
+| `app/src/main/res/values-night/colors.xml` | `backgroundColor` sombre `#0b0b0c` (fichier ajouté) |
 | `app/src/main/res/values/styles.xml` | style `LauncherTheme`, parent `Theme.Translucent.NoTitleBar` (fichier ajouté) |
 | `app/src/main/res/values-v31/styles.xml` | `LauncherTheme` avec `android:windowSplashScreenBackground` = `@color/backgroundColor`, pour l'écran de lancement du système à partir d'Android 12 (fichier ajouté) |
 | `app/src/main/AndroidManifest.xml` | `android:theme="@style/LauncherTheme"` sur `<application>` (Bubblewrap remet `@android:style/Theme.Translucent.NoTitleBar`) |

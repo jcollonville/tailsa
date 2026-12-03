@@ -96,7 +96,7 @@ async fn info_needs_a_credential_and_reports_versions() {
     let bearer = token(&db).await;
     let (status, body) = call(&state, "/api/v1/info", &[("authorization", &bearer)]).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["api_version"], 1);
+    assert_eq!(body["api_version"], 2);
     assert_eq!(body["server_version"], env!("CARGO_PKG_VERSION"));
     assert!(body["server_revision"].is_string(), "{body}");
     assert!(body.get("web").is_some(), "{body}");
@@ -251,19 +251,19 @@ async fn summary_describes_the_car_for_the_overview() {
     assert_eq!(body["id"], id);
     assert_eq!(body["name"], "Bleue");
     assert_eq!(body["status"], "parked");
-    assert_eq!(body["status_label"], "Garée");
     assert_eq!(body["battery_pct"], 71.0);
     assert_eq!(body["limit_pct"], 80.0);
-    assert!(body["range"].as_str().unwrap().starts_with("349"), "{body}");
-    assert!(
-        body["facts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|fact| fact["label"] == "Portes")
-    );
+    assert_eq!(body["range_km"], 349.0);
+    assert_eq!(body["live"]["locked"], true);
+    assert_eq!(body["live"]["data_source"], "polling");
     assert!(body["mini_map"].is_object());
-    assert!(body["month"].as_array().unwrap().len() >= 4);
+    assert!(body["mini_map"].get("label").is_none(), "{body}");
+    assert_eq!(body["month"]["drives"], 0);
+    assert_eq!(body["month"]["distance_km"], 0.0);
+    // Values and codes only: no sentence leaves the server.
+    for word in ["Garée", "Portes", "Verrouill", "\u{202f}km"] {
+        assert!(!body.to_string().contains(word), "{word}: {body}");
+    }
     assert!(body["last_drive"].is_null());
 }
 

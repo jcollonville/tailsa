@@ -123,8 +123,9 @@ fn path_of(points: impl Iterator<Item = (f64, f64)>) -> String {
     path
 }
 
-/// Round scale-bar length in metres that fits about a fifth of the width.
-fn scale_bar(frame: &Frame, width: f64) -> (f64, String) {
+/// Round scale-bar length in metres that fits about a fifth of the width,
+/// and its width on screen.
+fn scale_bar(frame: &Frame, width: f64) -> (f64, f64) {
     let target = width / 5.0 / frame.scale();
     let steps = [
         50.0, 100.0, 200.0, 250.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0, 20_000.0, 50_000.0,
@@ -136,12 +137,7 @@ fn scale_bar(frame: &Frame, width: f64) -> (f64, String) {
         .rev()
         .find(|step| *step <= target)
         .unwrap_or(50.0);
-    let label = if metres >= 1_000.0 {
-        format!("{}\u{202f}km", metres / 1_000.0)
-    } else {
-        format!("{metres}\u{202f}m")
-    };
-    (metres * frame.scale(), label)
+    (metres * frame.scale(), metres)
 }
 
 const MINI_W: f64 = 360.0;
@@ -154,13 +150,11 @@ pub(crate) struct MiniMap<'a> {
     pub heading: Option<f64>,
     pub moving: bool,
     pub tracks: &'a [Vec<(f64, f64)>],
-    pub label: &'a str,
 }
 
 /// Projected mini-map. Screen units only: latitude and longitude never leave `Frame`.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub(crate) struct MiniMapModel {
-    pub label: String,
     pub moving: bool,
     pub empty: bool,
     pub width: f64,
@@ -168,7 +162,8 @@ pub(crate) struct MiniMapModel {
     pub roads: Vec<String>,
     pub heading: Option<f64>,
     pub scale_width: f64,
-    pub scale_label: String,
+    /// Length the scale bar stands for, in metres (0 without a map).
+    pub scale_m: f64,
 }
 
 impl Default for MiniMapModel {
@@ -188,9 +183,8 @@ pub(crate) fn mini_map_model(map: &MiniMap<'_>) -> MiniMapModel {
             track.iter().map(|(lat, lon)| frame.point(*lat, *lon)),
         ));
     }
-    let (bar, label) = scale_bar(&frame, MINI_W);
+    let (bar, metres) = scale_bar(&frame, MINI_W);
     MiniMapModel {
-        label: format!("Position : {}", map.label),
         moving: map.moving,
         empty: false,
         width: MINI_W,
@@ -198,13 +192,12 @@ pub(crate) fn mini_map_model(map: &MiniMap<'_>) -> MiniMapModel {
         roads,
         heading: map.heading,
         scale_width: bar,
-        scale_label: label,
+        scale_m: metres,
     }
 }
 
 pub(crate) fn mini_map_empty_model() -> MiniMapModel {
     MiniMapModel {
-        label: "Position inconnue".to_owned(),
         moving: false,
         empty: true,
         width: MINI_W,
@@ -212,6 +205,6 @@ pub(crate) fn mini_map_empty_model() -> MiniMapModel {
         roads: Vec::new(),
         heading: None,
         scale_width: 0.0,
-        scale_label: String::new(),
+        scale_m: 0.0,
     }
 }

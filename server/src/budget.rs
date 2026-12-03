@@ -89,21 +89,6 @@ impl PauseKind {
             Self::Counters => "vehicle_data is paused: the usage counters could not be read.",
         }
     }
-
-    pub(crate) const fn system_banner(self) -> &'static str {
-        match self {
-            Self::DailyCap => {
-                "vehicle_data est suspendu : plafond journalier atteint. La liste des véhicules et Fleet Telemetry continuent."
-            }
-            Self::MonthlyCap => {
-                "vehicle_data est suspendu : plafond mensuel atteint. La liste des véhicules et Fleet Telemetry continuent."
-            }
-            Self::Billing => {
-                "vehicle_data est suspendu : limite de facturation Tesla. Un test périodique vérifie si le blocage est levé."
-            }
-            Self::Counters => "vehicle_data est suspendu : les compteurs d'usage sont illisibles.",
-        }
-    }
 }
 
 /// Counters and the pause decision for one instant.

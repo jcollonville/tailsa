@@ -1,7 +1,12 @@
 // Copyright (C) 2026 Jean Collonvillé
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! JSON contract for Tailsa, the Lit web app served under `/app`.
+//! JSON contract for Tailsa, the Lit web app served at the root.
+//!
+//! Since API version 2 the responses carry values and codes, never sentences:
+//! the web app words and formats them in the user's language. Free text that
+//! comes from the user or from Tesla (names, addresses, error messages) passes
+//! through unchanged.
 //!
 //! The OpenAPI document is generated from the handler annotations with
 //! `utoipa` and committed as `server/openapi.json`; a unit test fails when the
@@ -14,12 +19,12 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use super::markup::{Recent, Status, StatusNotice};
+use super::markup::Status;
 use super::{ApiError, ErrorBody};
 use crate::app::AppState;
 
 /// Major version of the JSON API. Bumped on breaking changes only.
-pub(crate) const API_VERSION: u32 = 1;
+pub(crate) const API_VERSION: u32 = 2;
 
 /// Git revision baked in at build time (`TESLA_LOGGER_REVISION`), `unknown` otherwise.
 pub(crate) const SERVER_REVISION: &str = match option_env!("TESLA_LOGGER_REVISION") {
@@ -140,94 +145,90 @@ impl From<Status> for StatusKey {
     }
 }
 
-/// A labelled value, already formatted in French as on the server console.
-#[derive(Serialize, ToSchema)]
-pub(crate) struct FactJson {
-    pub label: String,
-    pub value: String,
-}
-
 #[derive(Serialize, ToSchema)]
 pub(crate) struct PlaceJson {
+    /// Geofence name, or the address without its house number.
     pub name: String,
     pub detail: Option<String>,
 }
 
-#[derive(Serialize, ToSchema)]
-pub(crate) struct RecentJson {
-    pub id: i64,
-    /// Local day and time, e.g. « Aujourd'hui · 10:27 ».
-    pub when: String,
-    pub from: Option<String>,
-    pub to: String,
-    pub primary: String,
-    pub secondary: String,
-    /// Still in progress.
-    pub open: bool,
-}
-
-impl From<Recent> for RecentJson {
-    fn from(recent: Recent) -> Self {
-        Self {
-            id: recent.id,
-            when: recent.when,
-            from: recent.from,
-            to: recent.to,
-            primary: recent.primary,
-            secondary: recent.secondary,
-            open: recent.open,
-        }
-    }
-}
-
+/// A telemetry problem for one vehicle.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct NoticeJson {
     /// `true` for a problem (role `alert`), `false` for information.
     pub alert: bool,
-    pub icon: String,
-    pub text: String,
+    /// `silent_while_online`, `config_skipped`, `config_missing`,
+    /// `retry_scheduled`, `listener_error` or `tls_rejected`.
+    pub kind: &'static str,
+    /// Tesla's skip reason code (`missing_key`, `unsupported_hardware`,
+    /// `unsupported_firmware`, `max_configs` or another), or the receiver's error.
+    pub detail: Option<String>,
+    /// Refused TLS handshakes, for `tls_rejected`.
+    pub count: Option<u64>,
 }
 
-impl From<StatusNotice> for NoticeJson {
-    fn from(notice: StatusNotice) -> Self {
+impl From<crate::telemetry_health::HealthNotice> for NoticeJson {
+    fn from(notice: crate::telemetry_health::HealthNotice) -> Self {
         Self {
-            alert: notice.role == "alert",
-            icon: notice.icon.to_owned(),
-            text: notice.text,
+            alert: notice.alert,
+            kind: notice.kind,
+            detail: notice.detail,
+            count: notice.count,
         }
     }
+}
+
+/// What the car reports now, beyond its status.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct LiveJson {
+    /// While driving.
+    pub speed_kmh: Option<f64>,
+    /// While charging.
+    pub charger_power_kw: Option<f64>,
+    pub charge_energy_added_kwh: Option<f64>,
+    /// Time to reach the charge limit, while charging.
+    pub time_to_full_s: Option<i64>,
+    /// DC (Supercharger) session.
+    pub is_dc: Option<bool>,
+    pub locked: Option<bool>,
+    pub inside_temp_c: Option<f64>,
+    pub outside_temp_c: Option<f64>,
+    pub odometer_km: Option<f64>,
+    pub sentry: Option<bool>,
+    pub software_version: Option<String>,
+    /// The plug state is too old to trust.
+    pub charge_unknown: bool,
+    pub data_source: crate::telemetry_health::DataSource,
 }
 
 /// Everything the overview and fleet cards show for one vehicle.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct SummaryJson {
     pub id: i64,
-    pub name: String,
+    /// Name given in the Tesla app; absent when the car has none.
+    pub name: Option<String>,
     pub model: Option<String>,
     pub trim: Option<String>,
     pub status: StatusKey,
-    pub status_label: String,
     pub battery_pct: Option<f64>,
     pub limit_pct: Option<f64>,
-    /// Formatted range, e.g. « 349 km ».
-    pub range: String,
-    /// One line under the battery, such as the charging power and time to full.
-    pub note: Option<String>,
-    pub schedule: Option<String>,
-    pub facts: Vec<FactJson>,
+    pub range_km: Option<f64>,
+    pub live: LiveJson,
+    /// Charge schedule; absent when nothing is scheduled.
+    pub schedule: Option<super::format::Schedule>,
     pub place: Option<PlaceJson>,
-    /// « il y a 3 min ».
-    pub updated: String,
+    /// Last time the car reported data.
     pub updated_at: Option<String>,
     /// Same-origin official render, absent when there is none.
     pub image_url: Option<String>,
     /// Projected mini-map; no coordinates leave the server.
     pub mini_map: super::viz::MiniMapModel,
-    pub last_drive: Option<RecentJson>,
-    pub last_charge: Option<RecentJson>,
+    pub last_drive: Option<super::overview::RecentDriveJson>,
+    pub last_charge: Option<super::overview::RecentChargeJson>,
     /// This month's totals for the vehicle.
-    pub month: Vec<FactJson>,
+    pub month: super::overview::MonthJson,
     pub telemetry_notice: Option<NoticeJson>,
+    /// Last error Tesla or the poller reported, as received.
     pub last_error: Option<String>,
 }
 
@@ -250,7 +251,7 @@ pub(crate) async fn summary(
         return Err(ApiError::NotFound);
     }
     let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT COALESCE(NULLIF(v.name, ''), 'Véhicule ' || v.id::text), s.last_error
+        "SELECT NULLIF(v.name, ''), s.last_error
          FROM vehicles v LEFT JOIN vehicle_state s ON s.vehicle_id = v.id
          WHERE v.id = $1",
     )
@@ -266,8 +267,8 @@ pub(crate) async fn summary(
     };
     let tz = super::format::zone(&app, Some(id)).await;
     let (last_drive, last_charge, car, month, notice) = tokio::join!(
-        super::overview::recent_drive(&app, id, tz),
-        super::overview::recent_charge(&app, id, tz),
+        super::overview::recent_drive(&app, id),
+        super::overview::recent_charge(&app, id),
         super::overview::car_card(&app, id),
         super::overview::month(&app, id, tz),
         super::overview::telemetry_notice(&app, id),
@@ -279,40 +280,42 @@ pub(crate) async fn summary(
         .map(|spec| format!("/api/v1/vehicles/{id}/car.png?v={}", spec.version()));
     Ok(Json(SummaryJson {
         id,
-        name: name.unwrap_or_default(),
+        name,
         model: car.look.model.map(str::to_owned),
         trim: car.trim,
         status: car.status.into(),
-        status_label: car.status.label().to_owned(),
         battery_pct: car.battery_pct,
         limit_pct: car.limit_pct,
-        range: car.range,
-        note: car.note,
+        range_km: car.range_km,
+        live: LiveJson {
+            speed_kmh: car.speed_kmh,
+            charger_power_kw: car.charger_power_kw,
+            charge_energy_added_kwh: car.charge_energy_added_kwh,
+            time_to_full_s: car.time_to_full_s,
+            is_dc: car.is_dc,
+            locked: car.locked,
+            inside_temp_c: car.inside_temp_c,
+            outside_temp_c: car.outside_temp_c,
+            odometer_km: car.odometer_km,
+            sentry: car.sentry,
+            software_version: car.software_version,
+            charge_unknown: car.charge_unknown,
+            data_source: car.data_source,
+        },
         schedule: car.schedule,
-        facts: facts(car.facts),
         place: car.place.map(|place| PlaceJson {
             name: place.name,
             detail: place.detail,
         }),
-        updated: car.updated,
         updated_at: car.updated_iso,
         image_url,
         mini_map: car.map,
-        last_drive: last_drive.map(RecentJson::from),
-        last_charge: last_charge.map(RecentJson::from),
-        month: facts(month),
+        last_drive,
+        last_charge,
+        month,
         telemetry_notice: notice.map(NoticeJson::from),
         last_error: last_error.filter(|text| !text.is_empty()),
     }))
-}
-
-fn facts(rows: Vec<(&'static str, String)>) -> Vec<FactJson> {
-    rows.into_iter()
-        .map(|(label, value)| FactJson {
-            label: label.to_owned(),
-            value,
-        })
-        .collect()
 }
 
 /// The generated document. Test-only: the server serves the committed copy.

@@ -12,7 +12,7 @@ use qrcode::types::Color;
 
 /// Inline SVG with a quiet zone. It has no stylesheet URL and no image URL.
 pub(crate) fn svg(data: &str) -> Option<String> {
-    svg_labeled(data, "Code QR pour l'application d'authentification")
+    svg_labeled(data, "QR")
 }
 
 /// Inline SVG. `label` is escaped and used as the accessible name.

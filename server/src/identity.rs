@@ -342,7 +342,7 @@ pub(crate) async fn change_password(
 ) -> Result<(), AppError> {
     if password.chars().count() < 12 {
         return Err(AppError::message(
-            "Le mot de passe doit contenir au moins 12 caractères.",
+            "password must have at least 12 characters",
         ));
     }
     let hash = hash_password(password)?;

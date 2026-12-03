@@ -186,14 +186,14 @@ pub(crate) async fn sign_in(
         Ok(identity::LoginResult::Rejected) => {
             return (
                 StatusCode::UNAUTHORIZED,
-                Json(serde_json::json!({ "error": "Identifiants ou code incorrects." })),
+                Json(serde_json::json!({ "error": "invalid credentials or code" })),
             )
                 .into_response();
         }
         Ok(identity::LoginResult::Locked) => {
             return (
                 StatusCode::TOO_MANY_REQUESTS,
-                Json(serde_json::json!({ "error": "Trop d'essais : réessayez dans quelques minutes." })),
+                Json(serde_json::json!({ "error": "too many attempts" })),
             )
                 .into_response();
         }
@@ -456,11 +456,11 @@ pub(crate) async fn change_password(
 ) -> Result<StatusCode, ApiError> {
     let p = writer(&app, &headers, false).await?;
     let problem = if form.password != form.confirm {
-        Some("Les mots de passe ne correspondent pas.")
+        Some("passwords do not match")
     } else if form.password.chars().count() < 12 {
-        Some("Le mot de passe doit contenir au moins 12 caractères.")
+        Some("password must have at least 12 characters")
     } else if form.password.len() > 1024 {
-        Some("Le mot de passe est trop long.")
+        Some("password is too long")
     } else {
         None
     };
@@ -487,7 +487,7 @@ pub(crate) async fn change_password(
             r#"{"reason":"current"}"#,
         )
         .await;
-        return Err(rejected("Le mot de passe actuel est incorrect."));
+        return Err(rejected("current password is incorrect"));
     }
     identity::change_password(&app.inner.db, p.user_id, &form.password, &p.raw_id)
         .await
@@ -523,12 +523,12 @@ pub(crate) async fn start_totp(
 ) -> Result<Response, ApiError> {
     let p = writer(&app, &headers, false).await?;
     if p.must_change_password {
-        return Err(rejected("Changez d'abord le mot de passe."));
+        return Err(rejected("change the password first"));
     }
     let reset = body.is_some_and(|Json(b)| b.reset);
     if p.totp_enabled && (!reset || !p.sudo_active()) {
         return Err(rejected(
-            "La double authentification est déjà active : activez le mode sudo pour la remplacer.",
+            "two-factor authentication is already on; sudo is required to replace it",
         ));
     }
     let secret = identity::ensure_pending_totp(&app, &p.raw_id, p.user_id, reset)
@@ -571,12 +571,8 @@ pub(crate) async fn confirm_totp(
         Ok(identity::TotpConfirm::Accepted(recovery_codes)) => Ok(no_store(
             Json(RecoveryCodesJson { recovery_codes }).into_response(),
         )),
-        Ok(identity::TotpConfirm::Rejected) => {
-            Err(rejected("Code incorrect. Réessayez avec le même secret."))
-        }
-        Ok(identity::TotpConfirm::Expired) | Err(_) => {
-            Err(rejected("Le secret a expiré. Demandez-en un nouveau."))
-        }
+        Ok(identity::TotpConfirm::Rejected) => Err(rejected("incorrect code")),
+        Ok(identity::TotpConfirm::Expired) | Err(_) => Err(rejected("the secret has expired")),
     }
 }
 
@@ -596,7 +592,7 @@ pub(crate) async fn sudo(
     let p = writer(&app, &headers, true).await?;
     match identity::grant_sudo(&app.inner.db, &p, &form.password).await {
         Ok(true) => Ok(StatusCode::NO_CONTENT),
-        Ok(false) => Err(rejected("Mot de passe incorrect.")),
+        Ok(false) => Err(rejected("incorrect password")),
         Err(_) => Err(ApiError::Internal),
     }
 }
@@ -711,14 +707,12 @@ pub(crate) async fn create_token(
     let p = sudo_admin(&app, &headers).await?;
     let name = form.name.trim();
     if name.is_empty() || name.chars().count() > 80 {
-        return Err(rejected(
-            "Le nom du jeton est obligatoire (80 caractères au plus).",
-        ));
+        return Err(rejected("token name is required (80 characters at most)"));
     }
     let mut scopes: Vec<String> = Vec::new();
     for scope in &form.scopes {
         if !matches!(scope.as_str(), "read" | "read:live" | "write" | "admin") {
-            return Err(rejected("Portée inconnue."));
+            return Err(rejected("unknown scope"));
         }
         if !scopes.contains(scope) {
             scopes.push(scope.clone());
@@ -792,15 +786,11 @@ pub(crate) async fn create_user(
 ) -> Result<StatusCode, ApiError> {
     let p = sudo_admin(&app, &headers).await?;
     if form.password.chars().count() < 12 {
-        return Err(rejected(
-            "Le mot de passe doit contenir au moins 12 caractères.",
-        ));
+        return Err(rejected("password must have at least 12 characters"));
     }
     let username = form.username.trim();
     if username.is_empty() || username.chars().count() > 64 {
-        return Err(rejected(
-            "Le nom d'utilisateur est obligatoire (64 caractères au plus).",
-        ));
+        return Err(rejected("user name is required (64 characters at most)"));
     }
     identity::create_user(
         &app.inner.db,

@@ -468,184 +468,114 @@ impl Config {
 
     pub(crate) fn public_settings(&self, admin: bool) -> Vec<PublicSetting> {
         let mut rows = Vec::new();
-        let mut push = |label: &'static str, key: &str, value: String| {
+        let mut push = |key: &'static str, value: String| {
             rows.push(PublicSetting {
-                label,
-                value,
-                source: self.source_label(key),
+                key,
+                value: (!value.is_empty() && value != "—").then_some(value),
+                source: self.source_code(if key == "DATA_SOURCE" {
+                    "TELEMETRY_ENABLED"
+                } else {
+                    key
+                }),
             });
         };
-        push("Domaine", "TESLA_DOMAIN", self.domain.clone());
-        push(
-            "URL publique",
-            "TESLA_PUBLIC_BASE_URL",
-            self.public_base_url.clone(),
-        );
-        push("Région", "TESLA_FLEET_AUDIENCE", self.region.to_string());
+        push("TESLA_DOMAIN", self.domain.clone());
+        push("TESLA_PUBLIC_BASE_URL", self.public_base_url.clone());
+        push("TESLA_FLEET_AUDIENCE", self.region.to_string());
         if admin {
-            push("Client ID", "TESLA_CLIENT_ID", self.client_id.clone());
+            push("TESLA_CLIENT_ID", self.client_id.clone());
         }
-        push("Écoute", "TESLA_LISTEN_ADDR", self.listen_addr.to_string());
+        push("TESLA_LISTEN_ADDR", self.listen_addr.to_string());
         push(
-            "Poll conduite repli (60–3600 s)",
             "POLL_DRIVE_FALLBACK_SECS",
             self.drive_fallback_poll.as_secs().to_string(),
         );
         push(
-            "Délai fin de trajet (s)",
             "DRIVE_END_GRACE_SECS",
             self.drive_end_grace.as_secs().to_string(),
         );
         push(
-            "Délai à 0 km/h (s)",
             "DRIVE_PARK_GRACE_SECS",
             self.drive_park_grace.as_secs().to_string(),
         );
         push(
-            "Confirmation parking (s)",
             "DRIVE_P_CONFIRM_SECS",
             self.drive_p_confirm.as_secs().to_string(),
         );
         push(
-            "Arrêt en prise (s)",
             "DRIVE_STOP_IN_GEAR_SECS",
             self.drive_stop_in_gear.as_secs().to_string(),
         );
+        push("POLL_CHARGE_SECS", self.charge_poll.as_secs().to_string());
+        push("POLL_PARKED_SECS", self.parked_poll.as_secs().to_string());
+        push("POLL_ASLEEP_SECS", self.asleep_poll.as_secs().to_string());
+        push("POLL_BACKOFF_SECS", self.backoff_poll.as_secs().to_string());
+        push("POLL_PARKED_LIVE_LIMIT", self.parked_live_limit.to_string());
         push(
-            "Poll charge (60–86400 s)",
-            "POLL_CHARGE_SECS",
-            self.charge_poll.as_secs().to_string(),
-        );
-        push(
-            "Poll à l'arrêt (s)",
-            "POLL_PARKED_SECS",
-            self.parked_poll.as_secs().to_string(),
-        );
-        push(
-            "Poll endormi (s)",
-            "POLL_ASLEEP_SECS",
-            self.asleep_poll.as_secs().to_string(),
-        );
-        push(
-            "Poll repli (s)",
-            "POLL_BACKOFF_SECS",
-            self.backoff_poll.as_secs().to_string(),
-        );
-        push(
-            "Lectures à l'arrêt",
-            "POLL_PARKED_LIVE_LIMIT",
-            self.parked_live_limit.to_string(),
-        );
-        push(
-            "Repli GPS (s)",
             "POLL_GPS_FALLBACK_SECS",
             self.gps_fallback_poll.as_secs().to_string(),
         );
+        push("FLEET_DATA_DAILY_CAP", self.fleet_daily_cap.to_string());
+        push("FLEET_DATA_MONTHLY_CAP", self.fleet_monthly_cap.to_string());
         push(
-            "Plafond vehicle_data / jour (0–160)",
-            "FLEET_DATA_DAILY_CAP",
-            self.fleet_daily_cap.to_string(),
-        );
-        push(
-            "Plafond vehicle_data / mois (0–1000000)",
-            "FLEET_DATA_MONTHLY_CAP",
-            self.fleet_monthly_cap.to_string(),
-        );
-        push(
-            "Sonde blocage Tesla (300–86400 s)",
             "FLEET_BLOCKED_PROBE_SECS",
             self.fleet_blocked_probe.as_secs().to_string(),
         );
-        push("Fuseau", "TESLA_TIMEZONE", self.timezone.clone());
+        push("TESLA_TIMEZONE", self.timezone.clone());
+        push("TESLA_DEM_DIR", self.dem_dir.display().to_string());
         push(
-            "Modèle de terrain",
-            "TESLA_DEM_DIR",
-            self.dem_dir.display().to_string(),
-        );
-        push(
-            "Prix du kWh",
             "ENERGY_PRICE_PER_KWH",
             self.energy_price_per_kwh
-                .map_or_else(|| "—".to_owned(), |price| price.to_string()),
+                .map_or_else(String::new, |price| price.to_string()),
         );
+        push("NOMINATIM_ENABLED", self.nominatim_enabled.to_string());
+        push("NOMINATIM_URL", self.nominatim_url.clone());
         push(
-            "Nominatim",
-            "NOMINATIM_ENABLED",
-            self.nominatim_enabled.to_string(),
-        );
-        push("Nominatim URL", "NOMINATIM_URL", self.nominatim_url.clone());
-        push(
-            "Nominatim contact",
             "NOMINATIM_CONTACT",
-            self.nominatim_contact
-                .clone()
-                .unwrap_or_else(|| "—".to_owned()),
+            self.nominatim_contact.clone().unwrap_or_default(),
         );
         push(
-            "Nominatim intervalle (ms)",
             "NOMINATIM_MIN_INTERVAL_MS",
             self.nominatim_min_interval.as_millis().to_string(),
         );
-        push("MQTT", "MQTT_ENABLED", self.mqtt_enabled.to_string());
-        push("MQTT hôte", "MQTT_HOST", self.mqtt_host.clone());
-        push("MQTT port", "MQTT_PORT", self.mqtt_port.to_string());
+        push("MQTT_ENABLED", self.mqtt_enabled.to_string());
+        push("MQTT_HOST", self.mqtt_host.clone());
+        push("MQTT_PORT", self.mqtt_port.to_string());
         if admin {
             push(
-                "MQTT utilisateur",
                 "MQTT_USERNAME",
-                self.mqtt_username.clone().unwrap_or_else(|| "—".to_owned()),
+                self.mqtt_username.clone().unwrap_or_default(),
             );
         }
+        push("MQTT_TOPIC_PREFIX", self.mqtt_prefix.clone());
+        push("DATA_SOURCE", self.data_source().to_owned());
+        push("TELEMETRY_ENABLED", self.telemetry_enabled.to_string());
         push(
-            "MQTT préfixe",
-            "MQTT_TOPIC_PREFIX",
-            self.mqtt_prefix.clone(),
-        );
-        push(
-            "Source de données",
-            "TELEMETRY_ENABLED",
-            self.data_source().to_owned(),
-        );
-        push(
-            "Télémétrie",
-            "TELEMETRY_ENABLED",
-            self.telemetry_enabled.to_string(),
-        );
-        push(
-            "Budget dynamique",
             "FLEET_DATA_DYNAMIC_BUDGET",
             self.fleet_dynamic_budget.to_string(),
         );
+        push("TELEMETRY_BIND", self.telemetry_bind.to_string());
         push(
-            "Télémétrie écoute",
-            "TELEMETRY_BIND",
-            self.telemetry_bind.to_string(),
-        );
-        push(
-            "Télémétrie fraîche (s)",
             "TELEMETRY_FRESH_SECS",
             self.telemetry_fresh.as_secs().to_string(),
         );
         push(
-            "Contrôle config télémétrie (s)",
             "TELEMETRY_CONFIG_CHECK_SECS",
             self.telemetry_config_check.as_secs().to_string(),
         );
         push(
-            "Proxy commandes",
             "TELEMETRY_PROXY_URL",
-            self.telemetry_proxy_url
-                .clone()
-                .unwrap_or_else(|| "—".to_owned()),
+            self.telemetry_proxy_url.clone().unwrap_or_default(),
         );
         rows
     }
 
-    pub(crate) fn source_label(&self, key: &str) -> &'static str {
+    /// `env` when the environment sets `key`, `default` otherwise.
+    pub(crate) fn source_code(&self, key: &str) -> &'static str {
         if self.env_explicit(key) {
             "env"
         } else {
-            "défaut"
+            "default"
         }
     }
 
@@ -654,9 +584,11 @@ impl Config {
     }
 }
 
+/// One row of the effective settings table. `key` is the environment variable,
+/// or `DATA_SOURCE` for the live source derived from the telemetry settings.
 pub(crate) struct PublicSetting {
-    pub label: &'static str,
-    pub value: String,
+    pub key: &'static str,
+    pub value: Option<String>,
     pub source: &'static str,
 }
 
@@ -1060,7 +992,7 @@ mod tests {
         let settings = config
             .public_settings(true)
             .into_iter()
-            .map(|row| row.value)
+            .filter_map(|row| row.value)
             .collect::<Vec<_>>()
             .join("\n");
         assert!(!settings.contains("client-secret-value"));
@@ -1071,10 +1003,10 @@ mod tests {
         let hidden = config
             .public_settings(false)
             .into_iter()
-            .map(|row| row.label)
+            .map(|row| row.key)
             .collect::<Vec<_>>();
-        assert!(!hidden.contains(&"Client ID"));
-        assert!(!hidden.contains(&"MQTT utilisateur"));
+        assert!(!hidden.contains(&"TESLA_CLIENT_ID"));
+        assert!(!hidden.contains(&"MQTT_USERNAME"));
         assert_eq!(config.redirect_uri, "https://tsl.b-612.fr/auth/callback");
         assert_eq!(config.region, tesla_auth::Region::Europe);
         assert_eq!(config.timezone, "Europe/Paris");

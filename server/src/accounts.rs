@@ -286,7 +286,7 @@ pub(crate) async fn vehicles_for_account(
         return Ok(Vec::new());
     }
     let rows = sqlx::query_as::<_, SharedVehicle>(
-        "SELECT id, COALESCE(NULLIF(name, ''), 'Véhicule ' || id::text) AS name
+        "SELECT id, COALESCE(NULLIF(name, ''), 'Tesla ' || id::text) AS name
          FROM vehicles WHERE account_id = $1 ORDER BY id",
     )
     .bind(account_id)

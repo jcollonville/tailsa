@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /// Warn when the default partition has rows, or the 2035 horizon is close.
+/// Storage problem code: `default_partition` (rows fell outside the monthly
+/// partitions) or `partition_horizon` (the 2035 partition horizon is near).
 pub(crate) fn storage_alert(default_rows: i64, year: i32) -> Option<&'static str> {
     if default_rows > 0 {
-        return Some("positions_default is not empty");
+        return Some("default_partition");
     }
     if year >= 2034 {
-        return Some("the 2035 partition horizon is near");
+        return Some("partition_horizon");
     }
     None
 }
@@ -128,14 +130,8 @@ mod tests {
 
     #[test]
     fn alerts_on_the_default_partition_and_the_horizon() {
-        assert_eq!(
-            storage_alert(1, 2026),
-            Some("positions_default is not empty")
-        );
-        assert_eq!(
-            storage_alert(0, 2034),
-            Some("the 2035 partition horizon is near")
-        );
+        assert_eq!(storage_alert(1, 2026), Some("default_partition"));
+        assert_eq!(storage_alert(0, 2034), Some("partition_horizon"));
         assert_eq!(storage_alert(0, 2026), None);
         assert!(proxy_ip_allowed(&["10.0.0.1".into()], "10.0.0.1"));
         assert!(!proxy_ip_allowed(&["10.0.0.1".into()], "10.0.0.2"));

@@ -157,7 +157,7 @@ pub(crate) async fn run(
             tracing::error!(error = %err, "telemetry listener failed");
             debug.set_telemetry("error", Some("telemetry listener failed".to_owned()));
             if let Ok(mut fault) = archive.listener_fault.lock() {
-                *fault = Some("écoute impossible".to_owned());
+                *fault = Some("listen failed".to_owned());
             }
             return;
         }

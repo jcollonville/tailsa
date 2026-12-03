@@ -7,8 +7,12 @@ use chrono::{DateTime, Datelike, Duration, TimeZone, Utc};
 use chrono_tz::Tz;
 
 use super::car::Look;
-use super::format::{self, NNBSP, Place};
-use super::markup::{CarCard, Recent, Status};
+use serde::Serialize;
+use utoipa::ToSchema;
+
+use super::contract::PlaceJson;
+use super::format::{self, Place};
+use super::markup::{CarCard, Status};
 use super::viz::{MiniMap, mini_map_empty_model, mini_map_model};
 use crate::app::AppState;
 use crate::geofence::{Fence, haversine_m, matching_geofence};
@@ -95,12 +99,8 @@ impl Live {
         )
     }
 
-    fn range(&self) -> String {
-        format::unit(self.rated_range_km.or(self.est_range_km), 0, "km")
-    }
-
-    fn schedule(&self) -> Option<String> {
-        format::schedule_label(
+    fn schedule(&self) -> Option<format::Schedule> {
+        format::schedule(
             self.scheduled_charging_mode.as_deref(),
             self.scheduled_charging_start_time,
             self.scheduled_departure_time,
@@ -256,43 +256,6 @@ async fn nearby_tracks(app: &AppState, id: i64, lat: f64, lon: f64) -> Vec<Vec<(
         .collect()
 }
 
-fn charge_note(state: &Live, status: Status) -> Option<String> {
-    let limit = state.charge_limit_soc;
-    match status {
-        Status::Charging => {
-            let mut parts = vec!["En charge".to_owned()];
-            if let Some(kw) = state.charger_power_kw.filter(|kw| *kw > 0.0) {
-                parts.push(format::unit(Some(kw), 1, "kW"));
-            }
-            if let Some(added) = state.charge_energy_added_kwh.filter(|kwh| *kwh > 0.0) {
-                parts.push(format!("+{}", format::kwh(Some(added))));
-            }
-            if let (Some(hours), Some(limit)) = (state.time_to_full_charge_h, limit)
-                && hours > 0.0
-            {
-                let seconds = format::hours_to_seconds(hours);
-                parts.push(format!(
-                    "{} dans {}",
-                    format::percent(Some(limit)),
-                    format::duration(Some(seconds))
-                ));
-            }
-            if state.is_dc == Some(true) {
-                parts.push("Superchargeur".to_owned());
-            }
-            Some(parts.join(" · "))
-        }
-        Status::Driving => state
-            .speed_kmh
-            .map(|speed| format!("Roule à {}", format::unit(Some(speed), 0, "km/h"))),
-        _ => limit.map(|limit| format!("Limite de charge {}", format::percent(Some(limit)))),
-    }
-}
-
-fn temperature(value: Option<f64>) -> Option<String> {
-    value.map(|celsius| format!("{}{NNBSP}°C", format::number(celsius, 1)))
-}
-
 pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
     let state = live(app, id).await;
     let status = state.status();
@@ -305,49 +268,16 @@ pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
     let map = match position {
         Some((lat, lon)) => {
             let tracks = nearby_tracks(app, id, lat, lon).await;
-            let label = Place::name_or_unknown(place.as_ref());
             mini_map_model(&MiniMap {
                 lat,
                 lon,
                 heading: state.heading_deg,
                 moving: status == Status::Driving,
                 tracks: &tracks,
-                label: &label,
             })
         }
         None => mini_map_empty_model(),
     };
-    let mut facts = Vec::new();
-    if let Some(locked) = state.locked {
-        facts.push((
-            "Portes",
-            if locked {
-                "Verrouillées"
-            } else {
-                "Déverrouillées"
-            }
-            .to_owned(),
-        ));
-    }
-    if let Some(inside) = temperature(state.inside_temp_c) {
-        facts.push(("Intérieur", inside));
-    }
-    if let Some(outside) = temperature(state.outside_temp_c) {
-        facts.push(("Extérieur", outside));
-    }
-    if state.odometer_km.is_some() {
-        facts.push(("Compteur", format::unit(state.odometer_km, 0, "km")));
-    }
-    if state.sentry_mode == Some(true) {
-        facts.push(("Sentinelle", "Active".to_owned()));
-    }
-    if let Some(version) = state
-        .software_version
-        .as_ref()
-        .filter(|text| !text.is_empty())
-    {
-        facts.push(("Logiciel", version.clone()));
-    }
     let fresh = {
         let blocked = crate::budget::gate(&app.inner.db, super::api::budget_query(app, now))
             .await
@@ -356,30 +286,20 @@ pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
     };
     let cable =
         crate::state::publish_charge(state.charging_state.as_deref(), state.plugged_in, fresh);
-    if cable.stale {
-        facts.push(("Charge", "Inconnue".to_owned()));
-    }
-    facts.push(
-        (
-            "Données",
-            if let Some(vin) =
-                sqlx::query_scalar::<_, String>("SELECT vin FROM vehicles WHERE id = $1")
-                    .bind(id)
-                    .fetch_optional(&app.inner.db)
-                    .await
-                    .ok()
-                    .flatten()
-            {
-                crate::telemetry_health::data_source_label(
-                    app.inner.archive.telemetry.is_some(),
-                    app.inner.archive.reported_data_source(&vin).await,
-                )
-            } else {
-                "Interrogation"
-            }
-            .to_owned(),
+    let vin = sqlx::query_scalar::<_, String>("SELECT vin FROM vehicles WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&app.inner.db)
+        .await
+        .ok()
+        .flatten();
+    let data_source = match vin {
+        Some(vin) => crate::telemetry_health::data_source(
+            app.inner.archive.telemetry.is_some(),
+            app.inner.archive.reported_data_source(&vin).await,
         ),
-    );
+        None => crate::telemetry_health::DataSource::Polling,
+    };
+    let charging = status == Status::Charging;
     let seen = state.last_data_at.or(state.last_poll_at);
     let trim = state
         .marketing_name
@@ -392,13 +312,31 @@ pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
         status,
         battery_pct: state.battery_level,
         limit_pct: state.charge_limit_soc,
-        range: state.range(),
-        note: charge_note(&state, status),
+        range_km: state.rated_range_km.or(state.est_range_km),
+        speed_kmh: state.speed_kmh.filter(|_| status == Status::Driving),
+        charger_power_kw: state.charger_power_kw.filter(|kw| charging && *kw > 0.0),
+        charge_energy_added_kwh: state
+            .charge_energy_added_kwh
+            .filter(|kwh| charging && *kwh > 0.0),
+        time_to_full_s: state
+            .time_to_full_charge_h
+            .filter(|hours| charging && *hours > 0.0)
+            .map(format::hours_to_seconds),
+        is_dc: state.is_dc,
         schedule: state.schedule(),
-        facts,
+        locked: state.locked,
+        inside_temp_c: state.inside_temp_c,
+        outside_temp_c: state.outside_temp_c,
+        odometer_km: state.odometer_km,
+        sentry: state.sentry_mode,
+        software_version: state
+            .software_version
+            .clone()
+            .filter(|text| !text.is_empty()),
+        charge_unknown: cable.stale,
+        data_source,
         map,
         place,
-        updated: format::ago(seen, now),
         updated_iso: seen.map(|at| at.to_rfc3339()),
     }
 }
@@ -406,7 +344,7 @@ pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
 pub(super) async fn telemetry_notice(
     app: &AppState,
     id: i64,
-) -> Option<super::markup::StatusNotice> {
+) -> Option<crate::telemetry_health::HealthNotice> {
     app.inner.archive.telemetry.as_ref()?;
     let vin: String = sqlx::query_scalar("SELECT vin FROM vehicles WHERE id = $1")
         .bind(id)
@@ -427,12 +365,7 @@ pub(super) async fn telemetry_notice(
         Some("online" | "driving" | "charging" | "updating")
     );
     let health = app.inner.archive.vehicle_health(&vin, asleep, online).await;
-    let notice = health.notice()?;
-    Some(super::markup::StatusNotice {
-        role: if notice.alert { "alert" } else { "status" },
-        icon: notice.icon,
-        text: notice.text,
-    })
+    health.notice()
 }
 
 #[derive(sqlx::FromRow)]
@@ -449,16 +382,55 @@ struct LastDrive {
     end_geofence: Option<String>,
 }
 
-fn when(start: DateTime<Utc>, tz: Tz) -> String {
-    let today = format::local_date(Utc::now(), tz);
-    format!(
-        "{} · {}",
-        format::day_label(format::local_date(start, tz), today),
-        format::clock(start, tz)
-    )
+fn place_json(place: Option<Place>) -> Option<PlaceJson> {
+    place.map(|place| PlaceJson {
+        name: place.name,
+        detail: place.detail,
+    })
 }
 
-pub(super) async fn recent_drive(app: &AppState, id: i64, tz: Tz) -> Option<Recent> {
+/// The newest drive, for the overview.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RecentDriveJson {
+    pub id: i64,
+    pub start_at: DateTime<Utc>,
+    /// Still in progress.
+    pub open: bool,
+    pub from: Option<PlaceJson>,
+    /// Absent while the drive is in progress, or when the place is unknown.
+    pub to: Option<PlaceJson>,
+    pub distance_km: Option<f64>,
+    pub duration_s: Option<i32>,
+    pub wh_per_km: Option<f64>,
+}
+
+/// The newest charge, for the overview.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RecentChargeJson {
+    pub id: i64,
+    pub start_at: DateTime<Utc>,
+    pub open: bool,
+    pub place: Option<PlaceJson>,
+    pub energy_added_kwh: Option<f64>,
+    /// Elapsed time so far while the charge is in progress.
+    pub duration_s: Option<i64>,
+    pub start_battery_level: Option<f64>,
+    pub end_battery_level: Option<f64>,
+    pub is_dc: Option<bool>,
+}
+
+/// This month's totals for one vehicle, since the first in the car's zone.
+#[derive(Serialize, ToSchema, Default)]
+pub(crate) struct MonthJson {
+    pub distance_km: f64,
+    pub drives: i64,
+    pub wh_per_km: Option<f64>,
+    pub energy_charged_kwh: f64,
+    /// Absent when no charge has a cost.
+    pub cost: Option<f64>,
+}
+
+pub(super) async fn recent_drive(app: &AppState, id: i64) -> Option<RecentDriveJson> {
     let energy = super::stats::drive_energy_sql("d", "v");
     let row: LastDrive = sqlx::query_as(&format!(
         "SELECT d.id, d.start_at, d.end_at, d.distance_km, d.duration_s, {energy} AS energy_kwh,
@@ -478,24 +450,26 @@ pub(super) async fn recent_drive(app: &AppState, id: i64, tz: Tz) -> Option<Rece
     .await
     .ok()
     .flatten()?;
-    let from = Place::from(row.start_address.as_deref(), row.start_geofence.as_deref());
-    let to = Place::from(row.end_address.as_deref(), row.end_geofence.as_deref());
-    let mut secondary = vec![format::duration_i32(row.duration_s)];
-    if let Some(wh) = format::efficiency(row.energy_kwh, row.distance_km) {
-        secondary.push(format::unit(Some(wh), 0, "Wh/km"));
-    }
-    Some(Recent {
+    let open = row.end_at.is_none();
+    Some(RecentDriveJson {
         id: row.id,
-        when: when(row.start_at, tz),
-        from: Some(Place::name_or_unknown(from.as_ref())),
-        to: if row.end_at.is_none() {
-            "En route".to_owned()
+        start_at: row.start_at,
+        open,
+        from: place_json(Place::from(
+            row.start_address.as_deref(),
+            row.start_geofence.as_deref(),
+        )),
+        to: if open {
+            None
         } else {
-            Place::name_or_unknown(to.as_ref())
+            place_json(Place::from(
+                row.end_address.as_deref(),
+                row.end_geofence.as_deref(),
+            ))
         },
-        primary: format::km(row.distance_km),
-        secondary: secondary.join(" · "),
-        open: row.end_at.is_none(),
+        distance_km: row.distance_km,
+        duration_s: row.duration_s,
+        wh_per_km: format::efficiency(row.energy_kwh, row.distance_km),
     })
 }
 
@@ -513,7 +487,7 @@ struct LastCharge {
     geofence: Option<String>,
 }
 
-pub(super) async fn recent_charge(app: &AppState, id: i64, tz: Tz) -> Option<Recent> {
+pub(super) async fn recent_charge(app: &AppState, id: i64) -> Option<RecentChargeJson> {
     let row: LastCharge = sqlx::query_as(
         "SELECT c.id, c.start_at, c.end_at, c.energy_added_kwh, c.duration_s,
                 c.start_battery_level, c.end_battery_level, c.is_dc,
@@ -529,46 +503,26 @@ pub(super) async fn recent_charge(app: &AppState, id: i64, tz: Tz) -> Option<Rec
     .await
     .ok()
     .flatten()?;
-    let place = Place::from(row.address.as_deref(), row.geofence.as_deref());
-    let mut secondary = Vec::new();
-    if let (Some(start), Some(end)) = (row.start_battery_level, row.end_battery_level) {
-        secondary.push(format!(
-            "{} → {}",
-            format::number(start, 0),
-            format::percent(Some(end))
-        ));
-    }
-    let duration = row.duration_s.map(i64::from).or_else(|| {
-        row.end_at
-            .is_none()
-            .then(|| (Utc::now() - row.start_at).num_seconds())
-    });
-    secondary.push(format::duration(duration));
-    if row.is_dc == Some(true) {
-        secondary.push("DC".to_owned());
-    }
-    Some(Recent {
+    let open = row.end_at.is_none();
+    let duration_s = row
+        .duration_s
+        .map(i64::from)
+        .or_else(|| open.then(|| (Utc::now() - row.start_at).num_seconds()));
+    Some(RecentChargeJson {
         id: row.id,
-        when: when(row.start_at, tz),
-        from: None,
-        to: Place::name_or_unknown(place.as_ref()),
-        primary: row.energy_added_kwh.map_or_else(
-            || {
-                if row.end_at.is_none() {
-                    "En cours".to_owned()
-                } else {
-                    "—".to_owned()
-                }
-            },
-            |kwh| format!("+{}", format::kwh(Some(kwh))),
-        ),
-        secondary: secondary.join(" · "),
-        open: row.end_at.is_none(),
+        start_at: row.start_at,
+        open,
+        place: place_json(Place::from(row.address.as_deref(), row.geofence.as_deref())),
+        energy_added_kwh: row.energy_added_kwh,
+        duration_s,
+        start_battery_level: row.start_battery_level,
+        end_battery_level: row.end_battery_level,
+        is_dc: row.is_dc,
     })
 }
 
 /// Distance, drive count, efficiency and charged energy since the first of the month.
-pub(super) async fn month(app: &AppState, id: i64, tz: Tz) -> Vec<(&'static str, String)> {
+pub(super) async fn month(app: &AppState, id: i64, tz: Tz) -> MonthJson {
     let local = Utc::now().with_timezone(&tz);
     let start = tz
         .with_ymd_and_hms(local.year(), local.month(), 1, 0, 0, 0)
@@ -598,19 +552,13 @@ pub(super) async fn month(app: &AppState, id: i64, tz: Tz) -> Vec<(&'static str,
     .flatten();
     let (count, distance, used) = drives.unwrap_or((0, None, None));
     let (added, cost) = charged.unwrap_or((None, None));
-    let mut out = vec![
-        ("Distance", format::km(Some(distance.unwrap_or(0.0)))),
-        ("Trajets", count.to_string()),
-        (
-            "Efficacité",
-            format::unit(format::efficiency(used, distance), 0, "Wh/km"),
-        ),
-        ("Énergie chargée", format::kwh(Some(added.unwrap_or(0.0)))),
-    ];
-    if cost.is_some() {
-        out.push(("Coût des charges", format::money(cost)));
+    MonthJson {
+        distance_km: distance.unwrap_or(0.0),
+        drives: count,
+        wh_per_km: format::efficiency(used, distance),
+        energy_charged_kwh: added.unwrap_or(0.0),
+        cost,
     }
-    out
 }
 
 #[cfg(test)]

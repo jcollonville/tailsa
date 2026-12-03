@@ -95,19 +95,22 @@ async fn page(app: &AppState, headers: &HeaderMap) -> Result<ui::Page, ApiError>
 /// One row of the effective settings table.
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct SettingJson {
-    /// Key to send to `PUT /api/v1/settings/{key}`, empty when read-only.
-    pub key: String,
-    pub label: &'static str,
-    pub value: String,
-    /// Where the value comes from: environment, default or réglage.
+    /// Environment variable, or `DATA_SOURCE` (`polling` or `telemetry`).
+    pub key: &'static str,
+    /// Value in force; absent when unset.
+    pub value: Option<String>,
+    /// `env`, `default`, `setting`, or `setting_env_hidden` (a stored value
+    /// hides an explicit environment value).
     pub source: &'static str,
+    /// Can be changed with `PUT /api/v1/settings/{key}` (admins).
+    pub editable: bool,
 }
 
 /// A setting an admin may change without a restart.
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct EditableSettingJson {
     pub key: &'static str,
-    pub label: &'static str,
+    /// `polling`, `fleet`, `nominatim`, `mqtt` or `misc`.
     pub group: &'static str,
     /// `bool`, `integer`, `number` or `text`.
     pub kind: &'static str,
@@ -128,11 +131,11 @@ pub(crate) async fn settings(State(app): State<AppState>) -> Result<Json<Setting
     let grant = session()?;
     let rows = ui::settings_rows(&app, grant.admin)
         .into_iter()
-        .map(|(key, row)| SettingJson {
-            key: key.to_owned(),
-            label: row.label,
+        .map(|row| SettingJson {
+            key: row.key,
             value: row.value,
             source: row.source,
+            editable: row.editable,
         })
         .collect();
     let editable = if grant.admin {
@@ -147,8 +150,7 @@ pub(crate) async fn settings(State(app): State<AppState>) -> Result<Json<Setting
                 };
                 EditableSettingJson {
                     key: spec.key,
-                    label: spec.label,
-                    group: spec.group.label(),
+                    group: spec.group.code(),
                     kind,
                     min,
                     max,
@@ -285,24 +287,35 @@ pub(crate) async fn disconnect_account(
     }
 }
 
-/// One step of the Tesla connection guide.
+/// One step of the Tesla connection guide. Codes only, see
+/// `crate::connection::build` for the detail codes of each step.
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct GuideStepJson {
     pub index: u8,
-    pub title: &'static str,
+    /// `domain`, `app`, `partner`, `account`, `key` or `telemetry`.
+    pub id: &'static str,
     pub optional: bool,
-    /// Status word shown next to the title.
-    pub label: &'static str,
-    /// `ok`, `warn`, `bad` or `muted`; always paired with `label`.
-    pub tone: &'static str,
-    pub detail: String,
-    pub help: &'static str,
+    /// `done`, `todo`, `error` or `blocked`.
+    pub state: &'static str,
+    /// What the state rests on, per step.
+    pub detail: &'static str,
+    /// Step to finish first, when `blocked`.
+    pub needs: Option<u8>,
+    /// Public key fingerprint, once the `domain` step is done.
+    pub fingerprint: Option<String>,
+    /// Scopes the Fleet token lacks.
+    pub missing_scopes: Vec<String>,
+    /// The Fleet token expires within the hour.
+    pub expiring: bool,
+    /// The last token refresh failed.
+    pub refresh_failed: bool,
     /// `register_partner`, `connect`, `pair` or `resend_telemetry`.
     pub action: Option<&'static str>,
     /// Link to open on the phone for `pair`.
     pub pair_url: Option<String>,
     /// QR code of `pair_url` as an SVG data URL, for an `<img>`.
     pub pair_qr: Option<String>,
+    /// Values to copy when the step is done by hand.
     pub manual: Option<ManualJson>,
     pub show_refresh: bool,
     pub cars: Vec<CarLineJson>,
@@ -310,12 +323,12 @@ pub(crate) struct GuideStepJson {
 
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct ManualJson {
-    pub text: &'static str,
     pub copies: Vec<CopyJson>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct CopyJson {
+    /// `domain`, `public_key`, `redirect_uri`, `link`, `port` or `variable`.
     pub label: &'static str,
     pub value: String,
 }
@@ -323,10 +336,19 @@ pub(crate) struct CopyJson {
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct CarLineJson {
     pub name: String,
-    pub key: String,
-    pub config: String,
-    pub stream: String,
-    pub health: String,
+    /// `paired`, `unpaired` or `unknown`.
+    pub key: Option<&'static str>,
+    /// `skipped`, `sent`, `not_sent` or `not_requested`.
+    pub config: Option<&'static str>,
+    /// Tesla's skip reason code.
+    pub skip_reason: Option<String>,
+    /// Seconds since the last telemetry message.
+    pub message_age_s: Option<u64>,
+    /// The last message is too old to replace polling.
+    pub message_stale: bool,
+    /// Telemetry health code.
+    pub health: Option<&'static str>,
+    /// `ok`, `warn` or `bad`.
     pub health_tone: &'static str,
 }
 
@@ -342,7 +364,9 @@ pub(crate) struct DeletableVehicleJson {
 pub(crate) struct ConnectionJson {
     pub admin: bool,
     pub sudo: bool,
-    pub progress: String,
+    /// Required steps done, out of `required`.
+    pub validated: u8,
+    pub required: u8,
     pub steps: Vec<GuideStepJson>,
     /// Other vehicles that share the Tesla account.
     pub shared_names: Vec<String>,
@@ -379,7 +403,8 @@ pub(crate) async fn connection(
     Ok(Json(ConnectionJson {
         admin: page.admin,
         sudo: page.admin && page.sudo,
-        progress: report.progress,
+        validated: report.validated,
+        required: report.required,
         steps: report.steps.into_iter().map(step_json).collect(),
         shared_names: model.shared_names,
         shared_ok: model.shared_ok,
@@ -407,17 +432,19 @@ fn step_json(step: crate::connection::GuideStep) -> GuideStepJson {
     };
     GuideStepJson {
         index: step.index,
-        title: step.title,
+        id: step.id,
         optional: step.optional,
-        label: step.label,
-        tone: step.tone,
+        state: step.state,
         detail: step.detail,
-        help: step.help,
+        needs: step.needs,
+        fingerprint: step.fingerprint,
+        missing_scopes: step.missing_scopes,
+        expiring: step.expiring,
+        refresh_failed: step.refresh_failed,
         action,
         pair_url,
         pair_qr,
         manual: step.manual.map(|manual| ManualJson {
-            text: manual.text,
             copies: manual
                 .copies
                 .into_iter()
@@ -435,7 +462,9 @@ fn step_json(step: crate::connection::GuideStep) -> GuideStepJson {
                 name: car.name,
                 key: car.key,
                 config: car.config,
-                stream: car.stream,
+                skip_reason: car.skip_reason,
+                message_age_s: car.message_age_s,
+                message_stale: car.message_stale,
                 health: car.health,
                 health_tone: car.health_tone,
             })

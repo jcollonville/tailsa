@@ -13,7 +13,6 @@ use chrono::{Datelike, Utc};
 use tesla_auth::{CallbackParams, ExposeSecret, TokenStore};
 use zeroize::Zeroize;
 
-use super::markup::SettingRow;
 use super::{cookie, ui_session};
 use crate::accounts::{self, TokenPublic};
 use crate::app::{AppState, PendingLogin};
@@ -138,10 +137,9 @@ async fn connection_report(
         );
         let (health, health_tone) = if archive.telemetry.is_some() {
             let state = archive.vehicle_health(&row.vin, asleep, online).await;
-            let (label, tone) = state.chip();
-            (label.to_owned(), tone)
+            (Some(state.code()), state.tone())
         } else {
-            (String::new(), "")
+            (None, "")
         };
         vehicles.push(crate::connection::VehicleInput {
             id: row.id,
@@ -192,7 +190,7 @@ struct NamedVin {
 
 async fn named_vins(pool: &sqlx::PgPool, account_id: i64) -> Vec<NamedVin> {
     sqlx::query_as(
-        "SELECT id, COALESCE(NULLIF(name, ''), 'Véhicule') AS name, vin
+        "SELECT id, COALESCE(NULLIF(name, ''), 'Tesla ' || id::text) AS name, vin
          FROM vehicles WHERE account_id = $1 ORDER BY id",
     )
     .bind(account_id)
@@ -224,11 +222,11 @@ async fn refresh_partner(app: &AppState) {
                 "partner domain could not be checked"
             );
             crate::connection::PartnerState::Unknown {
-                message: "La vérification du domaine n'a pas abouti.".to_owned(),
+                reason: crate::connection::PartnerUnknown::Failed,
             }
         }
         Err(_) => crate::connection::PartnerState::Unknown {
-            message: "La vérification du domaine a expiré.".to_owned(),
+            reason: crate::connection::PartnerUnknown::TimedOut,
         },
     };
     let mut cache = app.inner.links.lock().await;
@@ -288,7 +286,7 @@ async fn refresh_pairing(app: &AppState, vins: &[String]) {
 /// Register the partner domain with Tesla (admin only).
 pub(super) async fn partner_core(app: &AppState, admin: bool) -> Result<(), &'static str> {
     if !admin {
-        return Err("Un administrateur doit enregistrer le domaine.");
+        return Err("an administrator must register the domain");
     }
     match crate::partner::register(&app.inner.config).await {
         Ok(()) => {
@@ -302,7 +300,7 @@ pub(super) async fn partner_core(app: &AppState, admin: bool) -> Result<(), &'st
                 error = %crate::logs::redact_line(&err.to_string(), &[]),
                 "partner domain was not registered"
             );
-            Err("L'enregistrement du domaine a été refusé.")
+            Err("domain registration was refused")
         }
     }
 }
@@ -310,16 +308,14 @@ pub(super) async fn partner_core(app: &AppState, admin: bool) -> Result<(), &'st
 /// Push the Fleet Telemetry configuration again (console and Tailsa).
 pub(super) async fn telemetry_core(app: &AppState) -> Result<(), &'static str> {
     if !app.inner.config.telemetry_enabled {
-        return Err("La télémétrie n'est pas activée.");
+        return Err("telemetry is not enabled");
     }
     let gate = crate::budget::gate(&app.inner.db, super::api::budget_query(app, Utc::now())).await;
     if gate.blocks_vehicle_data() || gate.cap_reached() {
-        return Err(
-            "Le budget Fleet est en pause. La configuration sera renvoyée quand il reprend.",
-        );
+        return Err("the Fleet budget is paused");
     }
     let Some(target) = app.inner.archive.telemetry.as_ref() else {
-        return Err("Le certificat de télémétrie n'est pas chargé.");
+        return Err("the telemetry certificate is not loaded");
     };
     target.force().await;
     let Ok(fleet) = crate::ingest::FleetPoll::connect(
@@ -328,7 +324,7 @@ pub(super) async fn telemetry_core(app: &AppState) -> Result<(), &'static str> {
         app.inner.debug.clone(),
     )
     .map(|poll| poll.with_signing(crate::app::signing_from(&app.inner.config))) else {
-        return Err("Le client Fleet n'a pas pu être ouvert.");
+        return Err("the Fleet client could not be opened");
     };
     let rows = named_vins(&app.inner.db, app.inner.fleet_account_id).await;
     let vehicles = rows
@@ -343,78 +339,58 @@ pub(super) async fn telemetry_core(app: &AppState) -> Result<(), &'static str> {
         .collect::<Vec<_>>();
     crate::ingest::subscribe_telemetry(&fleet, &app.inner.archive, &vehicles, false).await;
     if target.last_error().await.is_some() {
-        return Err("La configuration n'a pas été envoyée.");
+        return Err("the configuration was not sent");
     }
     Ok(())
 }
 
 /// Effective settings with their editable key ("" when read-only).
-pub(super) fn settings_rows(app: &AppState, admin: bool) -> Vec<(&'static str, SettingRow)> {
+/// One row of the effective settings table.
+pub(super) struct SettingRow {
+    pub key: &'static str,
+    pub value: Option<String>,
+    pub source: &'static str,
+    /// Listed in the registry, so an admin may change it here.
+    pub editable: bool,
+}
+
+pub(super) fn settings_rows(app: &AppState, admin: bool) -> Vec<SettingRow> {
     let snap = app.inner.runtime.snapshot();
     app.inner
         .config
         .public_settings(admin)
         .into_iter()
         .map(|row| {
-            let key = setting_key_for_label(row.label).unwrap_or("");
-            let effective = if key.is_empty() {
-                crate::settings::EffectiveSetting {
-                    key: String::new(),
-                    label: row.label,
-                    value: row.value,
-                    source: row.source,
-                }
+            let editable = crate::settings::REGISTRY
+                .iter()
+                .any(|spec| spec.key == row.key);
+            let (value, source) = if editable {
+                let effective =
+                    crate::settings::effective_row(&app.inner.config, &snap, row.key, row.value);
+                (effective.value, effective.source)
             } else {
-                crate::settings::effective_row(&app.inner.config, &snap, key, row.label, row.value)
+                (row.value, row.source)
             };
-            (
-                key,
-                SettingRow {
-                    label: effective.label,
-                    value: effective.value,
-                    source: effective.source,
-                },
-            )
+            SettingRow {
+                key: row.key,
+                value,
+                source,
+                editable,
+            }
         })
         .collect()
 }
 
-fn setting_key_for_label(label: &str) -> Option<&'static str> {
-    match label {
-        "Poll conduite repli (60–3600 s)" => Some("POLL_DRIVE_FALLBACK_SECS"),
-        "Délai fin de trajet (s)" => Some("DRIVE_END_GRACE_SECS"),
-        "Délai à 0 km/h (s)" => Some("DRIVE_PARK_GRACE_SECS"),
-        "Confirmation parking (s)" => Some("DRIVE_P_CONFIRM_SECS"),
-        "Arrêt en prise (s)" => Some("DRIVE_STOP_IN_GEAR_SECS"),
-        "Poll charge (60–86400 s)" => Some("POLL_CHARGE_SECS"),
-        "Poll à l'arrêt (s)" => Some("POLL_PARKED_SECS"),
-        "Poll endormi (s)" => Some("POLL_ASLEEP_SECS"),
-        "Poll repli (s)" => Some("POLL_BACKOFF_SECS"),
-        "Lectures à l'arrêt" => Some("POLL_PARKED_LIVE_LIMIT"),
-        "Repli GPS (s)" => Some("POLL_GPS_FALLBACK_SECS"),
-        "Plafond vehicle_data / jour (0–100000)" => Some("FLEET_DATA_DAILY_CAP"),
-        "Plafond vehicle_data / mois (0–1000000)" => Some("FLEET_DATA_MONTHLY_CAP"),
-        "Sonde blocage Tesla (300–86400 s)" => Some("FLEET_BLOCKED_PROBE_SECS"),
-        "Fuseau" => Some("TESLA_TIMEZONE"),
-        "Prix du kWh" => Some("ENERGY_PRICE_PER_KWH"),
-        "Nominatim" => Some("NOMINATIM_ENABLED"),
-        "Nominatim URL" => Some("NOMINATIM_URL"),
-        "Nominatim intervalle (ms)" => Some("NOMINATIM_MIN_INTERVAL_MS"),
-        "MQTT" => Some("MQTT_ENABLED"),
-        "MQTT hôte" => Some("MQTT_HOST"),
-        "MQTT port" => Some("MQTT_PORT"),
-        "MQTT préfixe" => Some("MQTT_TOPIC_PREFIX"),
-        _ => None,
-    }
-}
-
-/// Facts the System screen shows, shared by the console and Tailsa.
+/// Facts the System screen shows.
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct SystemFacts {
-    pub database_size: String,
+    /// Size of the database on disk; absent when it could not be read.
+    pub database_bytes: Option<i64>,
     pub migrations: i64,
     pub default_rows: i64,
+    /// `default_partition` or `partition_horizon`.
     pub storage_alert: Option<&'static str>,
+    /// `local`, `oidc` or `both`, as configured.
     pub auth_mode: String,
     pub oidc_configured: bool,
     pub proxy_allowlist: usize,
@@ -423,25 +399,28 @@ pub(crate) struct SystemFacts {
     pub cursors: Vec<CursorFacts>,
 }
 
-/// Fleet API budget, already formatted for display.
+/// Fleet API budget.
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct FleetFacts {
+    /// Why `vehicle_data` is paused: `daily_cap`, `monthly_cap`, `billing` or `counters`.
     pub pause: Option<&'static str>,
     pub billing_paused: bool,
-    pub today_calls: String,
-    pub today_cost_usd: String,
-    pub month_calls: String,
-    pub month_cost_usd: String,
-    pub daily_cap: String,
-    pub monthly_cap: String,
-    pub blocked_since: Option<String>,
-    pub next_probe: Option<String>,
+    pub today_calls: i64,
+    pub today_cost_usd: f64,
+    pub month_calls: i64,
+    pub month_cost_usd: f64,
+    pub daily_cap: i64,
+    pub monthly_cap: i64,
+    /// Tesla has been rejecting calls since then (billing limit).
+    pub blocked_since: Option<chrono::DateTime<chrono::Utc>>,
+    pub next_probe: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct AccountFacts {
     pub id: i64,
     pub label: String,
+    /// `connected`, `disconnected`, `error` or `pending`.
     pub status: String,
 }
 
@@ -452,11 +431,10 @@ pub(crate) struct CursorFacts {
 }
 
 pub(super) async fn system_facts(app: &AppState) -> SystemFacts {
-    let size: String =
-        sqlx::query_scalar("SELECT pg_size_pretty(pg_database_size(current_database()))")
-            .fetch_one(&app.inner.db)
-            .await
-            .unwrap_or_else(|_| "—".to_owned());
+    let size: Option<i64> = sqlx::query_scalar("SELECT pg_database_size(current_database())")
+        .fetch_one(&app.inner.db)
+        .await
+        .ok();
     let default_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM positions_default")
         .fetch_one(&app.inner.db)
         .await
@@ -481,10 +459,8 @@ pub(super) async fn system_facts(app: &AppState) -> SystemFacts {
     )
     .await;
     app.inner.debug.set_budget_banner(gate.debug_line());
-    let tz = app.inner.config.timezone.parse().unwrap_or(chrono_tz::UTC);
-    let count = |value| super::format::number(crate::budget::as_display_f64(value), 0);
     SystemFacts {
-        database_size: size,
+        database_bytes: size,
         migrations,
         default_rows,
         storage_alert: crate::system::storage_alert(default_rows, chrono::Utc::now().year()),
@@ -492,22 +468,16 @@ pub(super) async fn system_facts(app: &AppState) -> SystemFacts {
         oidc_configured: app.inner.config.oidc_issuer.is_some(),
         proxy_allowlist: app.inner.config.proxy_allowlist.len(),
         fleet: FleetFacts {
-            pause: gate.pause.map(crate::budget::PauseKind::system_banner),
+            pause: gate.pause.map(crate::budget::PauseKind::as_str),
             billing_paused: gate.pause == Some(crate::budget::PauseKind::Billing),
-            today_calls: count(gate.today_calls),
-            today_cost_usd: super::format::number(gate.today_cost_usd(), 3),
-            month_calls: count(gate.month_calls),
-            month_cost_usd: super::format::number(gate.month_cost_usd(), 3),
-            daily_cap: count(gate.daily_cap),
-            monthly_cap: count(gate.monthly_cap),
-            blocked_since: gate
-                .block
-                .as_ref()
-                .map(|block| super::format::moment(block.since, tz)),
-            next_probe: gate
-                .block
-                .as_ref()
-                .map(|block| super::format::moment(block.next_probe, tz)),
+            today_calls: gate.today_calls,
+            today_cost_usd: gate.today_cost_usd(),
+            month_calls: gate.month_calls,
+            month_cost_usd: gate.month_cost_usd(),
+            daily_cap: gate.daily_cap,
+            monthly_cap: gate.monthly_cap,
+            blocked_since: gate.block.as_ref().map(|block| block.since),
+            next_probe: gate.block.as_ref().map(|block| block.next_probe),
         },
         accounts: accounts
             .into_iter()
@@ -844,9 +814,7 @@ fn escape_attr(value: &str) -> String {
 /// Forget the Fleet tokens and stop telemetry; vehicle data stays.
 pub(super) async fn disconnect_core(app: &AppState, confirm: &str) -> Result<(), &'static str> {
     if confirm != "disconnect" {
-        return Err(
-            "Confirmez la déconnexion pour effacer les jetons. Les données des véhicules sont conservées.",
-        );
+        return Err("confirm the disconnection");
     }
     let rows = named_vins(&app.inner.db, app.inner.fleet_account_id).await;
     stop_telemetry(app, &rows).await;
@@ -871,9 +839,7 @@ pub(super) async fn disconnect_core(app: &AppState, confirm: &str) -> Result<(),
         cache.pairing_at = None;
     }
     if !fleet_cleared {
-        return Err(
-            "Les jetons n'ont pas tous été effacés. Les données des véhicules sont toujours là.",
-        );
+        return Err("not all tokens were erased");
     }
     Ok(())
 }
@@ -922,18 +888,19 @@ pub(super) async fn delete_vehicle_core(
     confirm: &str,
 ) -> Result<VehicleDeletion, &'static str> {
     let typed = confirm.trim();
-    let stored: Option<(String,)> =
-        sqlx::query_as("SELECT COALESCE(NULLIF(name, ''), 'Véhicule') FROM vehicles WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&app.inner.db)
-            .await
-            .ok()
-            .flatten();
+    let stored: Option<(String,)> = sqlx::query_as(
+        "SELECT COALESCE(NULLIF(name, ''), 'Tesla ' || id::text) FROM vehicles WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&app.inner.db)
+    .await
+    .ok()
+    .flatten();
     let Some((name,)) = stored else {
         return Ok(VehicleDeletion::Missing);
     };
     if typed.is_empty() || typed.len() > 120 || name.trim() != typed {
-        return Err("Le nom ne correspond pas. Aucune donnée n'a été supprimée.");
+        return Err("the name does not match");
     }
     match crate::persist::delete_vehicle_data(&app.inner.db, id).await {
         Ok(true) => Ok(VehicleDeletion::Deleted),
@@ -943,7 +910,7 @@ pub(super) async fn delete_vehicle_core(
                 error = %crate::logs::redact_line(&err.to_string(), &[]),
                 "vehicle data was not deleted"
             );
-            Err("La suppression a échoué. Les autres véhicules n'ont pas été touchés.")
+            Err("deletion failed")
         }
     }
 }
@@ -957,7 +924,7 @@ pub(super) async fn refresh_core(app: &AppState) -> Result<(), &'static str> {
                 error = %crate::logs::redact_line(&err.to_string(), &[]),
                 "fleet token refresh failed"
             );
-            Err("Le rafraîchissement Fleet a été refusé.")
+            Err("Fleet refresh was refused")
         }
     }
 }
@@ -1032,7 +999,7 @@ async fn vehicle_rows(
     if see_all {
         return sqlx::query_as(
             "SELECT v.id,
-                    COALESCE(NULLIF(v.name, ''), 'Véhicule ' || v.id::text) AS name,
+                    COALESCE(NULLIF(v.name, ''), 'Tesla ' || v.id::text) AS name,
                     v.account_id,
                     s.activity,
                     s.battery_level,
@@ -1048,7 +1015,7 @@ async fn vehicle_rows(
     }
     sqlx::query_as(
         "SELECT v.id,
-                COALESCE(NULLIF(v.name, ''), 'Véhicule ' || v.id::text) AS name,
+                COALESCE(NULLIF(v.name, ''), 'Tesla ' || v.id::text) AS name,
                 v.account_id,
                 s.activity,
                 s.battery_level,

@@ -7,13 +7,6 @@ use super::car::Look;
 use super::format::Place;
 use super::viz::MiniMapModel;
 
-/// Words and an icon for a telemetry problem. Colour is not the only signal.
-pub(super) struct StatusNotice {
-    pub role: &'static str,
-    pub icon: &'static str,
-    pub text: String,
-}
-
 /// What the car is doing, from `vehicle_state`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) enum Status {
@@ -29,8 +22,8 @@ pub(crate) enum Status {
 }
 
 impl Status {
-    /// `Charging` is "En charge". `Starting`, `Stopped`, `Complete`, and `NoPower`
-    /// are plugged in ("Branchée"), including while a charge session is open.
+    /// `Charging` is charging. `Starting`, `Stopped`, `Complete`, and `NoPower`
+    /// are plugged in, including while a charge session is open.
     /// `Disconnected` stays parked. Sleep, offline, and a software update keep
     /// those labels.
     pub(crate) fn from(
@@ -51,7 +44,7 @@ impl Status {
             "offline" => Self::Offline,
             _ if plugged_idle => Self::Plugged,
             // An open session with no newer idle state is still charging.
-            // `Disconnected` is unplugged and must not stay "En charge".
+            // `Disconnected` is unplugged and must not stay charging.
             "charging" if charging != "disconnected" => Self::Charging,
             // `Disconnected` is unplugged. A stored `plugged_in` flag must not override it.
             _ if charging != "disconnected" && plugged_in == Some(true) => Self::Plugged,
@@ -59,22 +52,9 @@ impl Status {
             _ => Self::Unknown,
         }
     }
-
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Driving => "En route",
-            Self::Charging => "En charge",
-            Self::Plugged => "Branchée",
-            Self::Parked => "Garée",
-            Self::Asleep => "Endormie",
-            Self::Offline => "Hors ligne",
-            Self::Updating => "Mise à jour",
-            Self::Unknown => "État inconnu",
-        }
-    }
 }
 
-/// Live state for the car card on the overview.
+/// Live state for the car card on the overview. Values only: Tailsa words them.
 #[derive(Default)]
 pub(super) struct CarCard {
     pub look: Look,
@@ -82,31 +62,23 @@ pub(super) struct CarCard {
     pub status: Status,
     pub battery_pct: Option<f64>,
     pub limit_pct: Option<f64>,
-    pub range: String,
-    /// One line under the battery, such as the charging power and time to full.
-    pub note: Option<String>,
-    /// Charge schedule in the car's local clock. Hidden when absent.
-    pub schedule: Option<String>,
-    pub facts: Vec<(&'static str, String)>,
+    pub range_km: Option<f64>,
+    pub speed_kmh: Option<f64>,
+    pub charger_power_kw: Option<f64>,
+    pub charge_energy_added_kwh: Option<f64>,
+    pub time_to_full_s: Option<i64>,
+    pub is_dc: Option<bool>,
+    pub schedule: Option<super::format::Schedule>,
+    pub locked: Option<bool>,
+    pub inside_temp_c: Option<f64>,
+    pub outside_temp_c: Option<f64>,
+    pub odometer_km: Option<f64>,
+    pub sentry: Option<bool>,
+    pub software_version: Option<String>,
+    /// The cable state is too old to trust.
+    pub charge_unknown: bool,
+    pub data_source: crate::telemetry_health::DataSource,
     pub map: MiniMapModel,
     pub place: Option<Place>,
-    pub updated: String,
     pub updated_iso: Option<String>,
-}
-
-/// A recent drive or charge on the overview.
-pub(super) struct Recent {
-    pub id: i64,
-    pub when: String,
-    pub from: Option<String>,
-    pub to: String,
-    pub primary: String,
-    pub secondary: String,
-    pub open: bool,
-}
-
-pub(super) struct SettingRow {
-    pub label: &'static str,
-    pub value: String,
-    pub source: &'static str,
 }

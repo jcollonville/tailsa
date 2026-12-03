@@ -20,47 +20,78 @@ use super::render::Spec;
 use super::{ApiError, api_session, vehicle_visible};
 use crate::app::AppState;
 
-/// One wheel the compositor draws for a body.
+/// One wheel the compositor draws for a body, described by its parts; the web
+/// app names it in the user's language.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct WheelChoice {
     pub code: &'static str,
-    pub label: &'static str,
+    /// Tesla's design name, when it has one.
+    pub name: Option<&'static str>,
+    /// Rim diameter in inches, when known.
+    pub inches: Option<u8>,
+    /// `silver`, `black`, `grey`, `grey_covers` or `black_silver`.
+    pub finish: Option<&'static str>,
+    pub red_calipers: bool,
 }
 
-const fn wheel(code: &'static str, label: &'static str) -> WheelChoice {
-    WheelChoice { code, label }
+const fn wheel(
+    code: &'static str,
+    name: Option<&'static str>,
+    inches: Option<u8>,
+    finish: Option<&'static str>,
+    red_calipers: bool,
+) -> WheelChoice {
+    WheelChoice {
+        code,
+        name,
+        inches,
+        finish,
+        red_calipers,
+    }
 }
 
 const MODEL_3: &[WheelChoice] = &[
-    wheel("W38B", "Aero 18 pouces"),
-    wheel("W40B", "18 pouces, noires"),
-    wheel("W39B", "Sport 19 pouces, argent"),
-    wheel("W39P", "Sport 19 pouces, étriers rouges"),
-    wheel("W32P", "Performance 20 pouces, argent"),
-    wheel("W32D", "Performance 20 pouces, grises, étriers rouges"),
-    wheel("W33D", "Performance 20 pouces, noires, étriers rouges"),
+    wheel("W38B", Some("Aero"), Some(18), None, false),
+    wheel("W40B", None, Some(18), Some("black"), false),
+    wheel("W39B", Some("Sport"), Some(19), Some("silver"), false),
+    wheel("W39P", Some("Sport"), Some(19), None, true),
+    wheel("W32P", Some("Performance"), Some(20), Some("silver"), false),
+    wheel("W32D", Some("Performance"), Some(20), Some("grey"), true),
+    wheel("W33D", Some("Performance"), Some(20), Some("black"), true),
 ];
 const MODEL_Y: &[WheelChoice] = &[
-    wheel("WY18B", "Aero 18 pouces"),
-    wheel("WY19B", "Gemini 19 pouces, enjoliveurs gris"),
-    wheel(LOCAL_GEMINI19_BLACK, "Gemini 19 pouces, noires"),
-    wheel("WY19P", "Gemini 19 pouces, étriers rouges"),
-    wheel("WY20P", "Induction 20 pouces, noires"),
-    wheel("WY21P", "Überturbine 21 pouces, étriers rouges"),
+    wheel("WY18B", Some("Aero"), Some(18), None, false),
+    wheel(
+        "WY19B",
+        Some("Gemini"),
+        Some(19),
+        Some("grey_covers"),
+        false,
+    ),
+    wheel(
+        LOCAL_GEMINI19_BLACK,
+        Some("Gemini"),
+        Some(19),
+        Some("black"),
+        false,
+    ),
+    wheel("WY19P", Some("Gemini"), Some(19), None, true),
+    wheel("WY20P", Some("Induction"), Some(20), Some("black"), false),
+    wheel("WY21P", Some("Überturbine"), Some(21), None, true),
 ];
 const MODEL_S: &[WheelChoice] = &[
-    wheel("WT19", "19 pouces, argent"),
-    wheel("WTAS", "Slipstream 19 pouces, argent"),
-    wheel("WTTB", "Cyclone 19 pouces, argent"),
-    wheel("WT21", "Turbine 21 pouces, argent"),
-    wheel("WTSG", "Turbine 21 pouces, grises"),
-    wheel("WTAP", "Arachnid, noires et argent"),
+    wheel("WT19", None, Some(19), Some("silver"), false),
+    wheel("WTAS", Some("Slipstream"), Some(19), Some("silver"), false),
+    wheel("WTTB", Some("Cyclone"), Some(19), Some("silver"), false),
+    wheel("WT21", Some("Turbine"), Some(21), Some("silver"), false),
+    wheel("WTSG", Some("Turbine"), Some(21), Some("grey"), false),
+    wheel("WTAP", Some("Arachnid"), None, Some("black_silver"), false),
 ];
 const MODEL_X: &[WheelChoice] = &[
-    wheel("WT20", "20 pouces, argent"),
-    wheel("WTSC", "Sonic Carbon 20 pouces, grises"),
-    wheel("WT22", "Turbine 22 pouces, argent"),
-    wheel("WTUT", "Onyx 22 pouces, noires"),
+    wheel("WT20", None, Some(20), Some("silver"), false),
+    wheel("WTSC", Some("Sonic Carbon"), Some(20), Some("grey"), false),
+    wheel("WT22", Some("Turbine"), Some(22), Some("silver"), false),
+    wheel("WTUT", Some("Onyx"), Some(22), Some("black"), false),
 ];
 
 /// The wheels offered for `body`, none for a body without a render.
@@ -96,24 +127,30 @@ pub(crate) fn choice(body: Body, code: &str) -> Option<&'static str> {
         .map(|wheel| wheel.code)
 }
 
-/// Text of the default option: the wheel the car declares, or just "Automatique".
-pub(crate) fn auto_label(wheel_type: Option<&str>) -> String {
-    let declared = wheel_type.and_then(|text| {
-        let diameter = super::render::rim_diameter(text)?;
-        let name: String = text.chars().take_while(char::is_ascii_alphabetic).collect();
-        let name = match name.to_ascii_lowercase().as_str() {
-            "" => return None,
-            "apollo" => "Gemini".to_owned(),
-            "pinwheel" => "Aero".to_owned(),
-            "uberturbine" => "Überturbine".to_owned(),
-            _ => name,
-        };
-        Some(format!("{name} {diameter} pouces"))
-    });
-    match declared {
-        Some(wheel) => format!("Automatique (d'après la voiture : {wheel})"),
-        None => "Automatique".to_owned(),
-    }
+/// The wheel the car declares, as a design name and a diameter, for the
+/// Automatic option. `None` when it cannot be read.
+pub(crate) fn declared(wheel_type: Option<&str>) -> Option<DeclaredWheelJson> {
+    let text = wheel_type?;
+    let inches = super::render::rim_diameter(text)?;
+    let name: String = text.chars().take_while(char::is_ascii_alphabetic).collect();
+    let name = match name.to_ascii_lowercase().as_str() {
+        "" => return None,
+        "apollo" => "Gemini".to_owned(),
+        "pinwheel" => "Aero".to_owned(),
+        "uberturbine" => "Überturbine".to_owned(),
+        _ => name,
+    };
+    Some(DeclaredWheelJson {
+        name,
+        inches: u8::try_from(inches).ok()?,
+    })
+}
+
+/// A wheel the car declares.
+#[derive(Serialize, utoipa::ToSchema, Debug, PartialEq, Eq)]
+pub(crate) struct DeclaredWheelJson {
+    pub name: String,
+    pub inches: u8,
 }
 
 pub(super) fn routes() -> Router<AppState> {
@@ -163,8 +200,12 @@ async fn load(app: &AppState, id: i64) -> Result<VehicleWheels, ApiError> {
 pub(crate) struct WheelOptionJson {
     /// Code to send to `PUT /api/v1/vehicles/{id}/wheels` and as `?wheel=` of `car.png`.
     pub code: &'static str,
-    /// French label of what the render draws.
-    pub label: &'static str,
+    /// Tesla's design name, when it has one.
+    pub name: Option<&'static str>,
+    pub inches: Option<u8>,
+    /// `silver`, `black`, `grey`, `grey_covers` or `black_silver`.
+    pub finish: Option<&'static str>,
+    pub red_calipers: bool,
 }
 
 /// The wheel preference of one vehicle.
@@ -172,8 +213,8 @@ pub(crate) struct WheelOptionJson {
 pub(crate) struct WheelsJson {
     /// The wheel picked in Réglages, `null` for Automatique.
     pub selected: Option<String>,
-    /// Text of the Automatique option, naming the wheel the car declares.
-    pub auto_label: String,
+    /// The wheel the car declares, named by the Automatic option.
+    pub declared: Option<DeclaredWheelJson>,
     /// The code Automatique resolves to, `null` when the car has no render.
     pub auto_wheel: Option<&'static str>,
     /// Wheels the render can draw for this body; empty when there is no render.
@@ -194,13 +235,16 @@ async fn view(app: &AppState, row: &VehicleWheels) -> WheelsJson {
             .as_deref()
             .and_then(|code| options.iter().find(|wheel| wheel.code == code))
             .map(|wheel| wheel.code.to_owned()),
-        auto_label: auto_label(row.wheel_type.as_deref()),
+        declared: declared(row.wheel_type.as_deref()),
         auto_wheel: automatic.as_ref().map(Spec::wheel_code),
         options: options
             .iter()
             .map(|wheel| WheelOptionJson {
                 code: wheel.code,
-                label: wheel.label,
+                name: wheel.name,
+                inches: wheel.inches,
+                finish: wheel.finish,
+                red_calipers: wheel.red_calipers,
             })
             .collect(),
         can_edit: api_session().is_some_and(|grant| grant.admin),
@@ -292,7 +336,7 @@ pub(crate) async fn save_wheel(
 
 #[cfg(test)]
 mod tests {
-    use super::{auto_label, choice, choices};
+    use super::{DeclaredWheelJson, choice, choices, declared};
     use crate::http::car::Body;
 
     const BODIES: [Body; 4] = [Body::Model3, Body::ModelY, Body::ModelS, Body::ModelX];
@@ -322,7 +366,11 @@ mod tests {
                         .chars()
                         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
                 assert!(tesla_code || local_code, "{}", wheel.code);
-                assert!(wheel.label.chars().count() >= 8, "{}", wheel.code);
+                assert!(
+                    wheel.name.is_some() || wheel.inches.is_some(),
+                    "{} needs a name or a size",
+                    wheel.code
+                );
             }
         }
     }
@@ -340,7 +388,10 @@ mod tests {
             .iter()
             .find(|wheel| wheel.code == "local-gemini19-black")
             .unwrap();
-        assert_eq!(dark.label, "Gemini 19 pouces, noires");
+        assert_eq!(
+            (dark.name, dark.inches, dark.finish),
+            (Some("Gemini"), Some(19), Some("black"))
+        );
     }
 
     #[test]
@@ -379,21 +430,21 @@ mod tests {
     }
 
     #[test]
-    fn automatic_label_names_the_wheel_the_car_declares() {
+    fn the_declared_wheel_has_a_design_name_and_a_size() {
+        let wheel = |name: &str, inches| {
+            Some(DeclaredWheelJson {
+                name: name.to_owned(),
+                inches,
+            })
+        };
         assert_eq!(
-            auto_label(Some("Apollo19MetallicShadow")),
-            "Automatique (d'après la voiture : Gemini 19 pouces)"
+            declared(Some("Apollo19MetallicShadow")),
+            wheel("Gemini", 19)
         );
-        assert_eq!(
-            auto_label(Some("Pinwheel18")),
-            "Automatique (d'après la voiture : Aero 18 pouces)"
-        );
-        assert_eq!(
-            auto_label(Some("Induction20")),
-            "Automatique (d'après la voiture : Induction 20 pouces)"
-        );
+        assert_eq!(declared(Some("Pinwheel18")), wheel("Aero", 18));
+        assert_eq!(declared(Some("Induction20")), wheel("Induction", 20));
         for unknown in [None, Some(""), Some("19"), Some("Gemini"), Some("Wheel99")] {
-            assert_eq!(auto_label(unknown), "Automatique", "{unknown:?}");
+            assert_eq!(declared(unknown), None, "{unknown:?}");
         }
     }
 

@@ -29,7 +29,7 @@ impl LinkCache {
     pub(crate) fn unknown() -> Self {
         Self {
             partner: PartnerState::Unknown {
-                message: "Pas encore vérifié.".to_owned(),
+                reason: PartnerUnknown::Unchecked,
             },
             partner_at: None,
             pairing: std::collections::BTreeMap::new(),
@@ -52,7 +52,18 @@ pub(crate) enum PartnerState {
     Registered,
     DifferentKey,
     Missing,
-    Unknown { message: String },
+    Unknown { reason: PartnerUnknown },
+}
+
+/// Why the partner registration is not known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PartnerUnknown {
+    /// Not checked yet.
+    Unchecked,
+    /// The lookup failed.
+    Failed,
+    /// The lookup timed out.
+    TimedOut,
 }
 
 /// Whether this application's virtual key is on the car.
@@ -93,21 +104,33 @@ pub(crate) struct VehicleInput {
     pub skip_reason: Option<String>,
     pub config_pushed: bool,
     pub last_message_age: Option<Duration>,
-    /// Short telemetry health chip. Empty hides it.
-    pub health: String,
+    /// Telemetry health code ([`crate::telemetry_health::TelemetryHealth::code`]),
+    /// absent without telemetry.
+    pub health: Option<&'static str>,
     pub health_tone: &'static str,
 }
 
-/// One row of the setup list.
+/// One row of the setup list. Codes only: the web app words them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GuideStep {
     pub index: u8,
-    pub title: &'static str,
+    /// `domain`, `app`, `partner`, `account`, `key` or `telemetry`.
+    pub id: &'static str,
     pub optional: bool,
-    pub label: &'static str,
-    pub tone: &'static str,
-    pub detail: String,
-    pub help: &'static str,
+    /// `done`, `todo`, `error` or `blocked`.
+    pub state: &'static str,
+    /// What the state rests on, per step (see [`build`]).
+    pub detail: &'static str,
+    /// Step to finish first, when `blocked`.
+    pub needs: Option<u8>,
+    /// Public key fingerprint (`domain`, `done`).
+    pub fingerprint: Option<String>,
+    /// Scopes the token lacks (`account`, `missing_scopes`).
+    pub missing_scopes: Vec<String>,
+    /// The token expires within the hour (`account`, `done`).
+    pub expiring: bool,
+    /// The last token refresh failed (`account`).
+    pub refresh_failed: bool,
     pub action: Option<GuideAction>,
     pub manual: Option<Manual>,
     pub show_refresh: bool,
@@ -122,25 +145,35 @@ pub(crate) enum GuideAction {
     ResendTelemetry,
 }
 
+/// Values to copy for a step done by hand. The text comes from the step.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Manual {
-    pub text: &'static str,
     pub copies: Vec<CopyValue>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CopyValue {
+    /// `domain`, `public_key`, `redirect_uri`, `link`, `port` or `variable`.
     pub label: &'static str,
     pub value: String,
 }
 
+/// One vehicle in the `key` or `telemetry` step.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CarLine {
     pub name: String,
-    pub key: String,
-    pub config: String,
-    pub stream: String,
-    pub health: String,
+    /// `paired`, `unpaired` or `unknown` (`key` step).
+    pub key: Option<&'static str>,
+    /// `skipped`, `sent`, `not_sent` or `not_requested` (`telemetry` step).
+    pub config: Option<&'static str>,
+    /// Tesla's skip reason code when `config` is `skipped`.
+    pub skip_reason: Option<String>,
+    /// Seconds since the last telemetry message (`telemetry` step).
+    pub message_age_s: Option<u64>,
+    /// The last message is too old to replace polling.
+    pub message_stale: bool,
+    /// Telemetry health code, absent without telemetry.
+    pub health: Option<&'static str>,
     pub health_tone: &'static str,
 }
 
@@ -150,18 +183,27 @@ pub(crate) struct VehicleDeletion {
     pub name: String,
 }
 
-/// Text the connection page prints.
+/// What the connection page shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Report {
     pub steps: Vec<GuideStep>,
-    pub progress: String,
+    /// Required steps done, out of [`REQUIRED_STEPS`].
+    pub validated: u8,
+    pub required: u8,
     pub show_disconnect: bool,
     pub revoke_url: Option<String>,
     pub deletions: Vec<VehicleDeletion>,
 }
 
-impl Report {}
-
+/// The setup guide. Details per step:
+/// - `domain`: `ready`, `missing`, `key_unreadable`, `domain_unusable`;
+/// - `app`: `configured`, `not_configured`;
+/// - `partner`: `registered`, `different_key`, `not_registered`, `unchecked`,
+///   `check_failed`, `check_timeout`;
+/// - `account`: `usable`, `unreadable`, `no_token`, `expired`, `missing_scopes`;
+/// - `key`: `paired`, `no_vehicle`, `add_key`, `unreadable`;
+/// - `telemetry`: `receiving`, `disabled`, `no_vehicle`, `skipped`, `no_message`, `not_sent`;
+/// - any `blocked` step: `needs_step`, with `needs`.
 pub(crate) fn build(input: &Input) -> Report {
     let domain = display_domain(&input.domain);
     let redirect = redirect_uri(input, &domain);
@@ -176,7 +218,6 @@ pub(crate) fn build(input: &Input) -> Report {
         .iter()
         .filter(|step| step.validated())
         .count();
-    let validated = u8::try_from(validated).unwrap_or(REQUIRED_STEPS);
     Report {
         show_disconnect: step3.validated(),
         revoke_url: revoke_url(input),
@@ -188,14 +229,40 @@ pub(crate) fn build(input: &Input) -> Report {
                 name: vehicle.name.clone(),
             })
             .collect(),
-        progress: progress_label(validated, REQUIRED_STEPS),
+        validated: u8::try_from(validated).unwrap_or(REQUIRED_STEPS),
+        required: REQUIRED_STEPS,
         steps: vec![step0, step1, step2, step3, step4, step5],
     }
 }
 
 impl GuideStep {
     fn validated(&self) -> bool {
-        self.label == "Validé"
+        self.state == "done"
+    }
+
+    fn new(index: u8, id: &'static str, state: &'static str, detail: &'static str) -> Self {
+        Self {
+            index,
+            id,
+            optional: false,
+            state,
+            detail,
+            needs: None,
+            fingerprint: None,
+            missing_scopes: Vec::new(),
+            expiring: false,
+            refresh_failed: false,
+            action: None,
+            manual: None,
+            show_refresh: false,
+            cars: Vec::new(),
+        }
+    }
+
+    fn with(mut self, action: Option<GuideAction>, copies: Vec<CopyValue>) -> Self {
+        self.action = action;
+        self.manual = Some(Manual { copies });
+        self
     }
 }
 
@@ -217,14 +284,6 @@ pub(crate) fn pairing_url(domain: &str) -> Option<String> {
 /// status is no longer `disconnected`.
 pub(crate) fn disconnected_poll_wait(status: &str) -> Option<Duration> {
     (status == "disconnected").then(|| Duration::from_secs(60))
-}
-
-fn progress_label(done: u8, total: u8) -> String {
-    if done > 1 {
-        format!("{done} étapes sur {total} validées")
-    } else {
-        format!("{done} étape sur {total} validée")
-    }
 }
 
 fn display_domain(domain: &str) -> String {
@@ -269,179 +328,57 @@ fn revoke_url(input: &Input) -> Option<String> {
         .map(|url| url.to_string())
 }
 
-fn done(index: u8, title: &'static str, help: &'static str, detail: String) -> GuideStep {
-    GuideStep {
-        index,
-        title,
-        optional: false,
-        label: "Validé",
-        tone: "ok",
-        detail,
-        help,
-        action: None,
-        manual: None,
-        show_refresh: false,
-        cars: Vec::new(),
-    }
+fn blocked(index: u8, id: &'static str, needs: u8) -> GuideStep {
+    let mut step = GuideStep::new(index, id, "blocked", "needs_step");
+    step.needs = Some(needs);
+    step
 }
 
-struct Open {
-    label: &'static str,
-    tone: &'static str,
-    detail: String,
-    action: Option<GuideAction>,
-    manual: Option<Manual>,
-}
-
-fn open_step(index: u8, title: &'static str, help: &'static str, open: Open) -> GuideStep {
-    GuideStep {
-        index,
-        title,
-        optional: false,
-        label: open.label,
-        tone: open.tone,
-        detail: open.detail,
-        help,
-        action: open.action,
-        manual: open.manual,
-        show_refresh: false,
-        cars: Vec::new(),
-    }
-}
-
-fn gap(
-    label: &'static str,
-    tone: &'static str,
-    detail: String,
-    action: Option<GuideAction>,
-    manual: Option<Manual>,
-) -> Open {
-    Open {
+fn copy(label: &'static str, value: &str) -> CopyValue {
+    CopyValue {
         label,
-        tone,
-        detail,
-        action,
-        manual,
+        value: value.to_owned(),
     }
-}
-
-fn blocked(index: u8, title: &'static str, help: &'static str, needs: u8) -> GuideStep {
-    open_step(
-        index,
-        title,
-        help,
-        Open {
-            label: "bloquée",
-            tone: "warn",
-            detail: format!("Nécessite l'étape {needs}."),
-            action: None,
-            manual: None,
-        },
-    )
 }
 
 fn domain_step(input: &Input, domain: &str, public_key_url: &str) -> GuideStep {
-    const HELP: &str = "Ce logger doit être joignable en HTTPS sur son domaine, avec une paire de clés. Tesla vérifie la clé publique servie à /.well-known/appspecific/com.tesla.3p.public-key.pem.";
     let ready = domain_ready(domain);
     if ready && input.public_key_published {
-        let mut detail = "Le domaine HTTPS est configuré et la clé publique est servie.".to_owned();
-        if !input.fingerprint.is_empty() {
-            detail.push(' ');
-            detail.push_str("Empreinte ");
-            detail.push_str(&input.fingerprint);
-            detail.push('.');
-        }
-        return done(0, "Domaine et clés", HELP, detail);
+        let mut step = GuideStep::new(0, "domain", "done", "ready");
+        step.fingerprint = (!input.fingerprint.is_empty()).then(|| input.fingerprint.clone());
+        return step;
     }
-    let (label, tone, detail) = match (ready, input.public_key_published) {
-        (false, false) => (
-            "à faire",
-            "",
-            "Le domaine HTTPS et la paire de clés manquent.".to_owned(),
-        ),
-        (true, false) => (
-            "en erreur",
-            "bad",
-            "La clé privée n'est pas lisible, donc la clé publique n'est pas servie.".to_owned(),
-        ),
-        (false, true) => (
-            "en erreur",
-            "bad",
-            "Le domaine HTTPS n'est pas utilisable.".to_owned(),
-        ),
+    let (state, detail) = match (ready, input.public_key_published) {
+        (false, false) => ("todo", "missing"),
+        (true, false) => ("error", "key_unreadable"),
+        (false, true) => ("error", "domain_unusable"),
         (true, true) => unreachable!("both parts are validated above"),
     };
     let mut copies = Vec::new();
     if ready {
-        copies.push(CopyValue {
-            label: "Domaine",
-            value: domain.to_owned(),
-        });
+        copies.push(copy("domain", domain));
     }
     if !public_key_url.is_empty() {
-        copies.push(CopyValue {
-            label: "Clé publique",
-            value: public_key_url.to_owned(),
-        });
+        copies.push(copy("public_key", public_key_url));
     }
-    open_step(
-        0,
-        "Domaine et clés",
-        HELP,
-        gap(
-            label,
-            tone,
-            detail,
-            None,
-            Some(Manual {
-                text: "Configurez TESLA_DOMAIN (HTTPS) et la paire de clés. La clé publique doit répondre à ce chemin. Aucun secret n'est affiché.",
-                copies,
-            }),
-        ),
-    )
+    GuideStep::new(0, "domain", state, detail).with(None, copies)
 }
 
 fn app_step(input: &Input, domain: &str, redirect: &str, domain_ok: bool) -> GuideStep {
-    const HELP: &str = "L'application déclarée sur developer.tesla.com identifie ce logger. L'URI de redirection doit être exactement celle de ce serveur, sinon Tesla refuse le retour de connexion.";
     if !domain_ok {
-        return blocked(1, "Application Tesla", HELP, 0);
+        return blocked(1, "app", 0);
     }
     if input.client_configured {
-        return done(
-            1,
-            "Application Tesla",
-            HELP,
-            "L'identifiant et le secret d'application sont configurés.".to_owned(),
-        );
+        return GuideStep::new(1, "app", "done", "configured");
     }
     let mut copies = Vec::new();
     if domain_ready(domain) {
-        copies.push(CopyValue {
-            label: "Domaine",
-            value: domain.to_owned(),
-        });
+        copies.push(copy("domain", domain));
     }
     if !redirect.is_empty() {
-        copies.push(CopyValue {
-            label: "URI de redirection",
-            value: redirect.to_owned(),
-        });
+        copies.push(copy("redirect_uri", redirect));
     }
-    open_step(
-        1,
-        "Application Tesla",
-        HELP,
-        gap(
-            "à faire",
-            "",
-            "L'application Tesla n'est pas configurée.".to_owned(),
-            None,
-            Some(Manual {
-                text: "Sur developer.tesla.com, créez une application avec ces valeurs, puis renseignez TESLA_CLIENT_ID et TESLA_CLIENT_SECRET. Le secret n'est pas affiché.",
-                copies,
-            }),
-        ),
-    )
+    GuideStep::new(1, "app", "todo", "not_configured").with(None, copies)
 }
 
 fn partner_step(
@@ -450,103 +387,36 @@ fn partner_step(
     domain_step: &GuideStep,
     app: &GuideStep,
 ) -> GuideStep {
-    const HELP: &str = "Enregistrer le domaine associe cette clé publique au domaine chez Tesla. Sans cela, la voiture n'accepte pas la clé virtuelle.";
     if !domain_step.validated() {
-        return blocked(2, "Domaine partenaire", HELP, 0);
+        return blocked(2, "partner", 0);
     }
     if !app.validated() {
-        return blocked(2, "Domaine partenaire", HELP, 1);
+        return blocked(2, "partner", 1);
     }
-    let manual = || Manual {
-        text: "Enregistre ce domaine chez Tesla (POST /api/1/partner_accounts).",
-        copies: vec![CopyValue {
-            label: "Domaine",
-            value: domain.to_owned(),
-        }],
+    let (state, detail) = match &input.partner {
+        PartnerState::Registered => return GuideStep::new(2, "partner", "done", "registered"),
+        PartnerState::DifferentKey => ("error", "different_key"),
+        PartnerState::Missing => ("todo", "not_registered"),
+        PartnerState::Unknown { reason } => match reason {
+            PartnerUnknown::Unchecked => ("todo", "unchecked"),
+            PartnerUnknown::Failed => ("error", "check_failed"),
+            PartnerUnknown::TimedOut => ("error", "check_timeout"),
+        },
     };
     let action = input.is_admin.then_some(GuideAction::RegisterPartner);
-    match &input.partner {
-        PartnerState::Registered => done(
-            2,
-            "Domaine partenaire",
-            HELP,
-            "Tesla connaît ce domaine.".to_owned(),
-        ),
-        PartnerState::DifferentKey => open_step(
-            2,
-            "Domaine partenaire",
-            HELP,
-            gap(
-                "en erreur",
-                "bad",
-                "Tesla a une clé différente pour ce domaine.".to_owned(),
-                action,
-                Some(manual()),
-            ),
-        ),
-        PartnerState::Missing => open_step(
-            2,
-            "Domaine partenaire",
-            HELP,
-            gap(
-                "à faire",
-                "",
-                "Le domaine n'est pas enregistré chez Tesla.".to_owned(),
-                action,
-                Some(manual()),
-            ),
-        ),
-        PartnerState::Unknown { message } if partner_failed(message) => open_step(
-            2,
-            "Domaine partenaire",
-            HELP,
-            gap("en erreur", "bad", message.clone(), action, Some(manual())),
-        ),
-        PartnerState::Unknown { message } => open_step(
-            2,
-            "Domaine partenaire",
-            HELP,
-            gap("à faire", "", message.clone(), action, Some(manual())),
-        ),
-    }
-}
-
-fn partner_failed(message: &str) -> bool {
-    message.contains("n'a pas abouti") || message.contains("expiré") || message.contains("refus")
+    GuideStep::new(2, "partner", state, detail).with(action, vec![copy("domain", domain)])
 }
 
 fn account_step(input: &Input, partner: &GuideStep) -> GuideStep {
-    const HELP: &str = "Le compte Tesla autorise ce logger à lire les véhicules avec la Fleet API. Le jeton doit être valide et couvrir les scopes demandés.";
     if !partner.validated() {
-        return blocked(3, "Compte Tesla", HELP, 2);
+        return blocked(3, "account", 2);
     }
+    let connect = || Some(GuideAction::Connect);
     if !input.fleet_readable {
-        return open_step(
-            3,
-            "Compte Tesla",
-            HELP,
-            gap(
-                "en erreur",
-                "bad",
-                "Le jeton Fleet stocké ne peut pas être lu.".to_owned(),
-                Some(GuideAction::Connect),
-                Some(account_manual()),
-            ),
-        );
+        return GuideStep::new(3, "account", "error", "unreadable").with(connect(), Vec::new());
     }
     if !input.fleet_present {
-        return open_step(
-            3,
-            "Compte Tesla",
-            HELP,
-            gap(
-                "à faire",
-                "",
-                "Aucun jeton Fleet. Connectez le compte Tesla.".to_owned(),
-                Some(GuideAction::Connect),
-                Some(account_manual()),
-            ),
-        );
+        return GuideStep::new(3, "account", "todo", "no_token").with(connect(), Vec::new());
     }
     let missing = missing_scopes(&input.scopes);
     let expired = input
@@ -556,43 +426,20 @@ fn account_step(input: &Input, partner: &GuideStep) -> GuideStep {
         .fleet_expires
         .is_some_and(|expires| expires <= input.now + EXPIRING);
     if expired || !missing.is_empty() {
-        let detail = if expired {
-            "Le jeton Fleet est expiré.".to_owned()
-        } else {
-            format!("Scopes manquants : {}.", missing.join(", "))
-        };
-        let mut step = open_step(
-            3,
-            "Compte Tesla",
-            HELP,
-            gap(
-                "en erreur",
-                "bad",
-                detail,
-                Some(GuideAction::Connect),
-                Some(account_manual()),
-            ),
-        );
+        let detail = if expired { "expired" } else { "missing_scopes" };
+        let mut step = GuideStep::new(3, "account", "error", detail).with(connect(), Vec::new());
+        if !expired {
+            step.missing_scopes = missing;
+        }
+        step.refresh_failed = input.refresh_failed;
         step.show_refresh = expired || input.refresh_failed;
         return step;
     }
-    let mut detail = "Le jeton Fleet est utilisable.".to_owned();
-    if expiring {
-        detail.push_str(" Il expire dans moins d'une heure.");
-    }
-    if input.refresh_failed {
-        detail.push_str(" Le dernier rafraîchissement a échoué.");
-    }
-    let mut step = done(3, "Compte Tesla", HELP, detail);
+    let mut step = GuideStep::new(3, "account", "done", "usable");
+    step.expiring = expiring;
+    step.refresh_failed = input.refresh_failed;
     step.show_refresh = expiring || input.refresh_failed;
     step
-}
-
-fn account_manual() -> Manual {
-    Manual {
-        text: "Ouvrez la connexion Tesla et acceptez les scopes demandés.",
-        copies: Vec::new(),
-    }
 }
 
 fn missing_scopes(have: &[String]) -> Vec<String> {
@@ -604,21 +451,29 @@ fn missing_scopes(have: &[String]) -> Vec<String> {
         .collect()
 }
 
+fn car_line(vehicle: &VehicleInput) -> CarLine {
+    CarLine {
+        name: vehicle.name.clone(),
+        key: None,
+        config: None,
+        skip_reason: None,
+        message_age_s: None,
+        message_stale: false,
+        health: None,
+        health_tone: "",
+    }
+}
+
 fn key_step(input: &Input, domain: &str, account: &GuideStep) -> GuideStep {
-    const HELP: &str = "La clé virtuelle fait que la voiture fait confiance aux messages signés par l'application. Elle est nécessaire pour la télémétrie et les commandes.";
     if !account.validated() {
-        return blocked(4, "Clé virtuelle", HELP, 3);
+        return blocked(4, "key", 3);
     }
     let cars = input
         .vehicles
         .iter()
         .map(|vehicle| CarLine {
-            name: vehicle.name.clone(),
-            key: key_label(vehicle.key),
-            config: String::new(),
-            stream: String::new(),
-            health: String::new(),
-            health_tone: "",
+            key: Some(key_code(vehicle.key)),
+            ..car_line(vehicle)
         })
         .collect::<Vec<_>>();
     let url = pairing_url(domain).unwrap_or_default();
@@ -628,12 +483,7 @@ fn key_step(input: &Input, domain: &str, account: &GuideStep) -> GuideStep {
             .iter()
             .all(|vehicle| vehicle.key == KeyState::Paired);
     if all_paired {
-        let mut step = done(
-            4,
-            "Clé virtuelle",
-            HELP,
-            "La clé est appariée sur chaque véhicule.".to_owned(),
-        );
+        let mut step = GuideStep::new(4, "key", "done", "paired");
         step.cars = cars;
         return step;
     }
@@ -645,64 +495,35 @@ fn key_step(input: &Input, domain: &str, account: &GuideStep) -> GuideStep {
         .vehicles
         .iter()
         .any(|vehicle| vehicle.key == KeyState::Unpaired);
-    let (label, tone, detail) = if input.vehicles.is_empty() {
-        (
-            "à faire",
-            "",
-            "Aucun véhicule sur ce compte pour l'instant.".to_owned(),
-        )
+    let (state, detail) = if input.vehicles.is_empty() {
+        ("todo", "no_vehicle")
     } else if unpaired || !unknown {
-        (
-            "à faire",
-            "",
-            "Ajoutez la clé virtuelle sur chaque véhicule.".to_owned(),
-        )
+        ("todo", "add_key")
     } else {
-        (
-            "en erreur",
-            "bad",
-            "L'état de la clé virtuelle n'a pas pu être lu.".to_owned(),
-        )
+        ("error", "unreadable")
     };
     let action = if url.is_empty() {
         None
     } else {
-        let qr = qr::svg_labeled(&url, "Code QR pour ajouter la clé virtuelle").unwrap_or_default();
+        let qr = qr::svg_labeled(&url, "QR").unwrap_or_default();
         Some(GuideAction::Pair {
             url: url.clone(),
             qr,
         })
     };
-    let mut step = open_step(
-        4,
-        "Clé virtuelle",
-        HELP,
-        gap(
-            label,
-            tone,
-            detail,
-            action,
-            Some(Manual {
-                text: "Ouvrez le lien sur le téléphone, dans l'application Tesla, et ajoutez la clé au véhicule.",
-                copies: if url.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![CopyValue {
-                        label: "Lien",
-                        value: url,
-                    }]
-                },
-            }),
-        ),
-    );
+    let copies = if url.is_empty() {
+        Vec::new()
+    } else {
+        vec![copy("link", &url)]
+    };
+    let mut step = GuideStep::new(4, "key", state, detail).with(action, copies);
     step.cars = cars;
     step
 }
 
 fn telemetry_step(input: &Input, key: &GuideStep) -> GuideStep {
-    const HELP: &str = "La télémétrie envoie l'état sans interroger la voiture. Elle est facultative : le polling Fleet fonctionne sans elle.";
     if !key.validated() {
-        let mut step = blocked(5, "Fleet Telemetry", HELP, 4);
+        let mut step = blocked(5, "telemetry", 4);
         step.optional = true;
         return step;
     }
@@ -710,12 +531,15 @@ fn telemetry_step(input: &Input, key: &GuideStep) -> GuideStep {
         .vehicles
         .iter()
         .map(|vehicle| CarLine {
-            name: vehicle.name.clone(),
-            key: String::new(),
-            config: config_label(vehicle, input.telemetry_enabled),
-            stream: stream_label(vehicle.last_message_age, input.fresh_for),
-            health: vehicle.health.clone(),
+            config: Some(config_code(vehicle, input.telemetry_enabled)),
+            skip_reason: vehicle.skip_reason.clone(),
+            message_age_s: vehicle.last_message_age.map(|age| age.as_secs()),
+            message_stale: vehicle
+                .last_message_age
+                .is_some_and(|age| age > input.fresh_for),
+            health: vehicle.health,
             health_tone: vehicle.health_tone,
+            ..car_line(vehicle)
         })
         .collect::<Vec<_>>();
     let received = |vehicle: &VehicleInput| vehicle.last_message_age.is_some();
@@ -725,13 +549,7 @@ fn telemetry_step(input: &Input, key: &GuideStep) -> GuideStep {
             vehicle.skip_reason.is_none() && vehicle.config_pushed && received(vehicle)
         });
     if ready {
-        let mut step = done(
-            5,
-            "Fleet Telemetry",
-            HELP,
-            "La configuration est envoyée et des messages arrivent. Le polling reste disponible."
-                .to_owned(),
-        );
+        let mut step = GuideStep::new(5, "telemetry", "done", "receiving");
         step.optional = true;
         step.cars = cars;
         return step;
@@ -740,116 +558,51 @@ fn telemetry_step(input: &Input, key: &GuideStep) -> GuideStep {
         .vehicles
         .iter()
         .any(|vehicle| vehicle.skip_reason.is_some());
-    let (label, tone, detail) = if !input.telemetry_enabled {
-        (
-            "à faire",
-            "",
-            "La télémétrie n'est pas activée. Le polling Fleet reste la source.".to_owned(),
-        )
+    let (state, detail) = if !input.telemetry_enabled {
+        ("todo", "disabled")
     } else if input.vehicles.is_empty() {
-        (
-            "à faire",
-            "",
-            "Aucun véhicule à configurer. Le polling Fleet reste la source.".to_owned(),
-        )
+        ("todo", "no_vehicle")
     } else if skipped {
-        (
-            "en erreur",
-            "bad",
-            "Tesla a ignoré au moins un véhicule.".to_owned(),
-        )
+        ("error", "skipped")
     } else if input.vehicles.iter().all(|vehicle| vehicle.config_pushed) {
-        (
-            "à faire",
-            "",
-            "La configuration est envoyée, aucun message reçu.".to_owned(),
-        )
+        ("todo", "no_message")
     } else {
-        (
-            "à faire",
-            "",
-            "La configuration n'a pas encore été envoyée.".to_owned(),
-        )
+        ("todo", "not_sent")
     };
     let action = input
         .telemetry_enabled
         .then_some(GuideAction::ResendTelemetry);
-    let manual = if input.telemetry_enabled {
-        Manual {
-            text: "Renvoyez la configuration signée. Un message doit arriver pour valider l'étape. Le polling fonctionne sans elle.",
-            copies: Vec::new(),
-        }
+    let copies = if input.telemetry_enabled {
+        Vec::new()
     } else {
-        Manual {
-            text: "Installez un certificat que la voiture peut vérifier, ouvrez le port, puis activez la télémétrie et redémarrez. Le polling fonctionne sans cette étape.",
-            copies: vec![
-                CopyValue {
-                    label: "Port",
-                    value: input.telemetry_port.to_string(),
-                },
-                CopyValue {
-                    label: "Variable",
-                    value: "TELEMETRY_ENABLED=true".to_owned(),
-                },
-            ],
-        }
+        vec![
+            copy("port", &input.telemetry_port.to_string()),
+            copy("variable", "TELEMETRY_ENABLED=true"),
+        ]
     };
-    let mut step = open_step(
-        5,
-        "Fleet Telemetry",
-        HELP,
-        gap(label, tone, detail, action, Some(manual)),
-    );
+    let mut step = GuideStep::new(5, "telemetry", state, detail).with(action, copies);
     step.optional = true;
     step.cars = cars;
     step
 }
 
-fn key_label(state: KeyState) -> String {
+fn key_code(state: KeyState) -> &'static str {
     match state {
-        KeyState::Paired => "Appariée".to_owned(),
-        KeyState::Unpaired => "Pas appariée".to_owned(),
-        KeyState::Unknown => "Inconnu".to_owned(),
+        KeyState::Paired => "paired",
+        KeyState::Unpaired => "unpaired",
+        KeyState::Unknown => "unknown",
     }
 }
 
-fn config_label(vehicle: &VehicleInput, telemetry_enabled: bool) -> String {
-    if let Some(reason) = vehicle.skip_reason.as_deref() {
-        format!("Ignorée : {}", skip_label(reason))
+fn config_code(vehicle: &VehicleInput, telemetry_enabled: bool) -> &'static str {
+    if vehicle.skip_reason.is_some() {
+        "skipped"
     } else if vehicle.config_pushed {
-        "Envoyée".to_owned()
+        "sent"
     } else if telemetry_enabled {
-        "Pas envoyée".to_owned()
+        "not_sent"
     } else {
-        "Non demandée".to_owned()
-    }
-}
-
-fn skip_label(reason: &str) -> &str {
-    match reason {
-        "missing_key" => "clé virtuelle absente",
-        "unsupported_hardware" => "matériel non pris en charge",
-        "unsupported_firmware" => "logiciel trop ancien",
-        "max_configs" => "trop de configurations",
-        other => other,
-    }
-}
-
-fn stream_label(age: Option<Duration>, fresh_for: Duration) -> String {
-    let Some(age) = age else {
-        return "Aucun message reçu".to_owned();
-    };
-    let text = if age.as_secs() < 60 {
-        format!("Reçu il y a {} s", age.as_secs())
-    } else if age.as_secs() < 3600 {
-        format!("Reçu il y a {} min", age.as_secs() / 60)
-    } else {
-        format!("Reçu il y a {} h", age.as_secs() / 3600)
-    };
-    if age > fresh_for {
-        format!("{text}, trop ancien pour remplacer le polling")
-    } else {
-        text
+        "not_requested"
     }
 }
 
@@ -917,7 +670,7 @@ mod tests {
             skip_reason: None,
             config_pushed: false,
             last_message_age: None,
-            health: String::new(),
+            health: None,
             health_tone: "",
         }];
         input
@@ -929,12 +682,15 @@ mod tests {
         facts.telemetry_enabled = true;
         facts.vehicles[0].config_pushed = true;
         facts.vehicles[0].last_message_age = Some(Duration::from_secs(30));
-        facts.vehicles[0].health = "Silencieuse".to_owned();
+        facts.vehicles[0].health = Some("silent_while_online");
         facts.vehicles[0].health_tone = "warn";
         let report = build(&facts);
-        assert_eq!(guide(&report, 5).cars[0].health, "Silencieuse");
+        assert_eq!(
+            guide(&report, 5).cars[0].health,
+            Some("silent_while_online")
+        );
         assert_eq!(guide(&report, 5).cars[0].health_tone, "warn");
-        assert_eq!(guide(&report, 4).cars[0].health, "");
+        assert_eq!(guide(&report, 4).cars[0].health, None);
     }
 
     #[test]
@@ -942,15 +698,15 @@ mod tests {
         let report = build(&ready());
         for index in 0..=4 {
             let step = guide(&report, index);
-            assert_eq!(step.label, "Validé", "step {index}");
+            assert_eq!(step.state, "done", "step {index}");
             assert!(step.action.is_none(), "step {index} still has an action");
             assert!(step.manual.is_none(), "step {index} still has manual text");
         }
-        assert_eq!(report.progress, "5 étapes sur 5 validées");
+        assert_eq!((report.validated, report.required), (5, 5));
         assert!(report.show_disconnect);
         assert!(!guide(&report, 3).show_refresh);
         assert!(guide(&report, 5).optional);
-        assert_eq!(guide(&report, 5).label, "à faire");
+        assert_eq!(guide(&report, 5).state, "todo");
         assert!(guide(&report, 5).action.is_none());
         let manual = guide(&report, 5).manual.as_ref().unwrap();
         assert!(manual.copies.iter().any(|copy| copy.value == "4443"));
@@ -965,31 +721,27 @@ mod tests {
     #[test]
     fn a_missing_prerequisite_blocks_the_step_and_hides_its_button() {
         let report = build(&super::sample_input());
-        assert_eq!(guide(&report, 0).label, "Validé");
+        assert_eq!(guide(&report, 0).state, "done");
         assert!(guide(&report, 0).manual.is_none());
-        assert_eq!(guide(&report, 1).label, "Validé");
+        assert_eq!(guide(&report, 1).state, "done");
         assert!(guide(&report, 1).manual.is_none());
-        assert!(
-            !guide(&report, 1)
-                .detail
-                .contains("https://logger.example/auth/callback")
-        );
-        assert_eq!(guide(&report, 2).label, "à faire");
+        assert_eq!(guide(&report, 2).state, "todo");
         assert_eq!(guide(&report, 2).action, Some(GuideAction::RegisterPartner));
-        assert_eq!(guide(&report, 3).label, "bloquée");
-        assert_eq!(guide(&report, 3).detail, "Nécessite l'étape 2.");
+        assert_eq!(guide(&report, 3).state, "blocked");
+        assert_eq!(
+            (guide(&report, 3).detail, guide(&report, 3).needs),
+            ("needs_step", Some(2))
+        );
         assert!(guide(&report, 3).action.is_none());
         assert!(guide(&report, 3).manual.is_none());
         assert!(!guide(&report, 3).show_refresh);
-        assert_eq!(guide(&report, 4).detail, "Nécessite l'étape 3.");
+        assert_eq!(guide(&report, 4).needs, Some(3));
         assert!(guide(&report, 4).action.is_none());
-        assert_eq!(guide(&report, 5).detail, "Nécessite l'étape 4.");
+        assert_eq!(guide(&report, 5).needs, Some(4));
         assert!(guide(&report, 5).optional);
-        assert_eq!(report.progress, "2 étapes sur 5 validées");
+        assert_eq!((report.validated, report.required), (2, 5));
         assert!(!report.show_disconnect);
-        let help = guide(&report, 4).help;
-        assert!(help.contains("fait confiance"));
-        assert!(help.contains("télémétrie"));
+        assert_eq!(guide(&report, 4).id, "key");
     }
 
     #[test]
@@ -998,7 +750,7 @@ mod tests {
         facts.client_configured = false;
         facts.client_id.clear();
         let report = build(&facts);
-        assert_eq!(guide(&report, 1).label, "à faire");
+        assert_eq!(guide(&report, 1).state, "todo");
         let manual = guide(&report, 1).manual.as_ref().unwrap();
         assert!(
             manual
@@ -1012,9 +764,8 @@ mod tests {
                 .iter()
                 .any(|copy| copy.value == "logger.example")
         );
-        assert!(!manual.text.contains("secret-value"));
-        assert_eq!(guide(&report, 2).label, "bloquée");
-        assert_eq!(guide(&report, 2).detail, "Nécessite l'étape 1.");
+        assert_eq!(guide(&report, 2).state, "blocked");
+        assert_eq!(guide(&report, 2).needs, Some(1));
         assert!(guide(&report, 2).action.is_none());
         assert!(report.revoke_url.is_none());
     }
@@ -1025,11 +776,11 @@ mod tests {
         facts.fleet_expires = Some(facts.now + ChronoDuration::minutes(10));
         facts.refresh_failed = true;
         let report = build(&facts);
-        assert_eq!(guide(&report, 3).label, "Validé");
+        assert_eq!(guide(&report, 3).state, "done");
         assert!(guide(&report, 3).show_refresh);
         assert!(guide(&report, 3).action.is_none());
-        assert!(guide(&report, 3).detail.contains("moins d'une heure"));
-        assert!(guide(&report, 3).detail.contains("rafraîchissement"));
+        assert!(guide(&report, 3).expiring);
+        assert!(guide(&report, 3).refresh_failed);
         assert!(report.show_disconnect);
         let revoke = report.revoke_url.unwrap();
         assert!(revoke.starts_with("https://auth.tesla.com/user/revoke/consent?"));
@@ -1043,19 +794,19 @@ mod tests {
         let mut facts = ready();
         facts.fleet_expires = Some(facts.now - ChronoDuration::minutes(1));
         let expired = build(&facts);
-        assert_eq!(guide(&expired, 3).label, "en erreur");
+        assert_eq!(guide(&expired, 3).state, "error");
         assert_eq!(guide(&expired, 3).action, Some(GuideAction::Connect));
         assert!(guide(&expired, 3).show_refresh);
         assert!(guide(&expired, 3).manual.is_some());
         assert!(!expired.show_disconnect);
-        assert_eq!(guide(&expired, 4).label, "bloquée");
+        assert_eq!(guide(&expired, 4).state, "blocked");
 
         facts.fleet_expires = Some(facts.now + ChronoDuration::hours(2));
         facts.scopes.retain(|scope| scope != "vehicle_cmds");
         facts.refresh_failed = false;
         let scopes = build(&facts);
-        assert_eq!(guide(&scopes, 3).label, "en erreur");
-        assert!(guide(&scopes, 3).detail.contains("vehicle_cmds"));
+        assert_eq!(guide(&scopes, 3).state, "error");
+        assert_eq!(guide(&scopes, 3).missing_scopes, ["vehicle_cmds"]);
         assert_eq!(guide(&scopes, 3).action, Some(GuideAction::Connect));
         assert!(!guide(&scopes, 3).show_refresh);
         assert!(!scopes.show_disconnect);
@@ -1071,11 +822,11 @@ mod tests {
             skip_reason: None,
             config_pushed: false,
             last_message_age: None,
-            health: String::new(),
+            health: None,
             health_tone: "",
         });
         let open = build(&facts);
-        assert_eq!(guide(&open, 4).label, "à faire");
+        assert_eq!(guide(&open, 4).state, "todo");
         match &guide(&open, 4).action {
             Some(GuideAction::Pair { url, qr }) => {
                 assert_eq!(url, "https://tesla.com/_ak/logger.example");
@@ -1085,11 +836,11 @@ mod tests {
             other => panic!("expected the pairing link, got {other:?}"),
         }
         assert!(guide(&open, 4).manual.is_some());
-        assert_eq!(guide(&open, 4).cars[1].key, "Pas appariée");
+        assert_eq!(guide(&open, 4).cars[1].key, Some("unpaired"));
 
         facts.vehicles[1].key = KeyState::Paired;
         let paired = build(&facts);
-        assert_eq!(guide(&paired, 4).label, "Validé");
+        assert_eq!(guide(&paired, 4).state, "done");
         assert!(guide(&paired, 4).action.is_none());
         assert!(guide(&paired, 4).manual.is_none());
     }
@@ -1101,25 +852,25 @@ mod tests {
         facts.vehicles[0].config_pushed = true;
         facts.vehicles[0].last_message_age = Some(Duration::from_secs(30));
         let report = build(&facts);
-        assert_eq!(guide(&report, 5).label, "Validé");
+        assert_eq!(guide(&report, 5).state, "done");
         assert!(guide(&report, 5).optional);
         assert!(guide(&report, 5).action.is_none());
         assert!(guide(&report, 5).manual.is_none());
-        assert!(guide(&report, 5).cars[0].stream.contains("Reçu"));
-        assert_eq!(report.progress, "5 étapes sur 5 validées");
+        assert_eq!(guide(&report, 5).cars[0].message_age_s, Some(30));
+        assert_eq!((report.validated, report.required), (5, 5));
 
         facts.vehicles[0].last_message_age = None;
         facts.vehicles[0].skip_reason = Some("missing_key".to_owned());
         let skipped = build(&facts);
-        assert_eq!(guide(&skipped, 5).label, "en erreur");
+        assert_eq!(guide(&skipped, 5).state, "error");
         assert_eq!(
             guide(&skipped, 5).action,
             Some(GuideAction::ResendTelemetry)
         );
-        assert!(
-            guide(&skipped, 5).cars[0]
-                .config
-                .contains("clé virtuelle absente")
+        assert_eq!(guide(&skipped, 5).cars[0].config, Some("skipped"));
+        assert_eq!(
+            guide(&skipped, 5).cars[0].skip_reason.as_deref(),
+            Some("missing_key")
         );
     }
 
@@ -1129,11 +880,11 @@ mod tests {
         facts.is_admin = false;
         facts.public_key_published = false;
         let report = build(&facts);
-        assert_eq!(guide(&report, 0).label, "en erreur");
+        assert_eq!(guide(&report, 0).state, "error");
         assert!(guide(&report, 0).manual.is_some());
-        assert_eq!(guide(&report, 1).label, "bloquée");
+        assert_eq!(guide(&report, 1).state, "blocked");
         assert_eq!(guide(&report, 2).action, None);
-        assert_eq!(report.progress, "0 étape sur 5 validée");
+        assert_eq!((report.validated, report.required), (0, 5));
         assert!(pairing_url("https://evil.example").is_none());
         assert!(pairing_url("localhost").is_none());
         assert!(disconnected_poll_wait("disconnected").is_some());

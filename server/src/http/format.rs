@@ -1,34 +1,14 @@
 // Copyright (C) 2026 Jean Collonvillé
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! French display formatting for the console: decimal commas, narrow no-break
-//! spaces before units, local day names. CSV and the API keep machine formats.
+//! Helpers shared by the JSON API and the CSV exports: the display zone, the
+//! charge schedule, efficiency and place names. Nothing here writes sentences;
+//! the web app formats numbers and dates in the user's language.
 
-use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use chrono_tz::Tz;
 
 use crate::app::AppState;
 
-/// Narrow no-break space, the French separator before units and inside numbers.
-pub(crate) const NNBSP: char = '\u{202f}';
-
-const DAYS: [&str; 7] = [
-    "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
-];
-const MONTHS: [&str; 12] = [
-    "janvier",
-    "février",
-    "mars",
-    "avril",
-    "mai",
-    "juin",
-    "juillet",
-    "août",
-    "septembre",
-    "octobre",
-    "novembre",
-    "décembre",
-];
 /// Configured display zone for one vehicle, with the global setting as fallback.
 pub(crate) async fn zone(app: &AppState, vehicle_id: Option<i64>) -> Tz {
     let name = crate::settings::text_or(
@@ -39,61 +19,6 @@ pub(crate) async fn zone(app: &AppState, vehicle_id: Option<i64>) -> Tz {
     )
     .await;
     name.parse().unwrap_or(chrono_tz::UTC)
-}
-
-/// `1234.5` with one decimal becomes `1 234,5`.
-pub(crate) fn number(value: f64, decimals: usize) -> String {
-    if !value.is_finite() {
-        return "—".to_owned();
-    }
-    let text = format!("{:.*}", decimals, value.abs());
-    let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
-    let mut grouped = String::new();
-    for (index, digit) in whole.chars().enumerate() {
-        if index > 0 && (whole.len() - index) % 3 == 0 {
-            grouped.push(NNBSP);
-        }
-        grouped.push(digit);
-    }
-    let negative = value < 0.0 && text.chars().any(|ch| ch.is_ascii_digit() && ch != '0');
-    let sign = if negative { "−" } else { "" };
-    if fraction.is_empty() {
-        format!("{sign}{grouped}")
-    } else {
-        format!("{sign}{grouped},{fraction}")
-    }
-}
-
-/// Value and unit, or an em dash when the value is unknown.
-pub(crate) fn unit(value: Option<f64>, decimals: usize, unit: &str) -> String {
-    value.map_or_else(
-        || "—".to_owned(),
-        |value| format!("{}{NNBSP}{unit}", number(value, decimals)),
-    )
-}
-
-/// Distances under 10 km keep one decimal; longer ones are whole kilometres.
-pub(crate) fn km(value: Option<f64>) -> String {
-    match value {
-        Some(km) if km.abs() < 100.0 => unit(Some(km), 1, "km"),
-        other => unit(other, 0, "km"),
-    }
-}
-
-pub(crate) fn kwh(value: Option<f64>) -> String {
-    unit(value, 1, "kWh")
-}
-
-pub(crate) fn percent(value: Option<f64>) -> String {
-    unit(value, 0, "%")
-}
-
-pub(crate) fn money(value: Option<f64>) -> String {
-    unit(value, 2, "€")
-}
-
-pub(crate) fn count(value: i64) -> String {
-    number(f64::from(i32::try_from(value).unwrap_or(i32::MAX)), 0)
 }
 
 pub(crate) fn hours_to_seconds(hours: f64) -> i64 {
@@ -115,148 +40,55 @@ pub(crate) fn efficiency(energy_kwh: Option<f64>, distance_km: Option<f64>) -> O
     }
 }
 
-/// `35 min`, `1 h 05`, `45 s`.
-pub(crate) fn duration(seconds: Option<i64>) -> String {
-    let Some(seconds) = seconds else {
-        return "—".to_owned();
-    };
-    let seconds = seconds.max(0);
-    if seconds < 60 {
-        return format!("{seconds}{NNBSP}s");
-    }
-    let minutes = (seconds + 30) / 60;
-    if minutes < 60 {
-        return format!("{minutes}{NNBSP}min");
-    }
-    let hours = minutes / 60;
-    let rest = minutes % 60;
-    if hours >= 24 {
-        return format!("{}{NNBSP}j {}{NNBSP}h", hours / 24, hours % 24);
-    }
-    format!("{hours}{NNBSP}h{NNBSP}{rest:02}")
+/// Charge schedule set in the car, in its local clock. A time is `None` when the
+/// mode is set without one. Tailsa words it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
+pub(crate) struct Schedule {
+    /// Scheduled departure is on.
+    pub departure: bool,
+    /// Minutes after midnight of the departure.
+    pub departure_minute: Option<u16>,
+    /// Scheduled charging start is on.
+    pub charge: bool,
+    pub charge_minute: Option<u16>,
+    /// Off-peak charging is on.
+    pub off_peak: bool,
+    /// Minutes after midnight when off-peak hours end.
+    pub off_peak_end_minute: Option<u16>,
 }
 
-pub(crate) fn duration_i32(seconds: Option<i32>) -> String {
-    duration(seconds.map(i64::from))
-}
-
-/// `08:12` in the display zone.
-pub(crate) fn clock(at: DateTime<Utc>, tz: Tz) -> String {
-    at.with_timezone(&tz).format("%H:%M").to_string()
-}
-
-pub(crate) fn local_date(at: DateTime<Utc>, tz: Tz) -> NaiveDate {
-    at.with_timezone(&tz).date_naive()
-}
-
-/// `Aujourd'hui`, `Hier`, `lundi 16 novembre`, with the year when it differs.
-pub(crate) fn day_label(date: NaiveDate, today: NaiveDate) -> String {
-    if date == today {
-        return "Aujourd'hui".to_owned();
-    }
-    if Some(date) == today.pred_opt() {
-        return "Hier".to_owned();
-    }
-    let text = long_date(date, date.year() != today.year());
-    capitalize(&text)
-}
-
-/// `lundi 16 novembre 2026`.
-pub(crate) fn long_date(date: NaiveDate, with_year: bool) -> String {
-    let day = DAYS[date.weekday().num_days_from_monday() as usize];
-    let month = MONTHS[date.month0() as usize];
-    if with_year {
-        format!("{day} {} {month} {}", date.day(), date.year())
-    } else {
-        format!("{day} {} {month}", date.day())
-    }
-}
-
-/// `Lundi 16 novembre 2026 · 08:12`.
-pub(crate) fn moment(at: DateTime<Utc>, tz: Tz) -> String {
-    let local = at.with_timezone(&tz);
-    format!(
-        "{} · {}",
-        capitalize(&long_date(local.date_naive(), true)),
-        local.format("%H:%M")
-    )
-}
-
-/// `à l'instant`, `il y a 4 min`, `il y a 2 h`, `il y a 3 j`.
-pub(crate) fn ago(at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> String {
-    let Some(at) = at else {
-        return "jamais".to_owned();
-    };
-    let secs = (now - at).num_seconds();
-    if secs < 45 {
-        return "à l'instant".to_owned();
-    }
-    let minutes = (secs + 30) / 60;
-    if minutes < 60 {
-        return format!("il y a {minutes}{NNBSP}min");
-    }
-    let hours = minutes / 60;
-    if hours < 48 {
-        return format!("il y a {hours}{NNBSP}h");
-    }
-    format!("il y a {}{NNBSP}j", hours / 24)
-}
-
-/// French schedule line for the vehicle status. Times are already the car's
-/// local clock (minutes after midnight), so they are not shifted again.
-///
-/// Hidden when charging is `Off` and off-peak is not enabled. A start time
-/// with no mode is shown: that is the field older payloads send on its own.
-pub(crate) fn schedule_label(
+/// The schedule the car reports, `None` when nothing is scheduled.
+pub(crate) fn schedule(
     mode: Option<&str>,
     start_minute: Option<i32>,
     departure_minute: Option<i32>,
     off_peak: Option<bool>,
     off_peak_end_minute: Option<i32>,
-) -> Option<String> {
+) -> Option<Schedule> {
     let mode = mode.and_then(crate::state::normalize_charging_mode);
-    let mut parts = Vec::new();
+    let mut out = Schedule::default();
     if mode != Some("Off") {
         if mode == Some("DepartBy") {
-            parts.push(match clock_minute(departure_minute) {
-                Some(time) => format!("Départ programmé à {time}"),
-                None => "Départ programmé".to_owned(),
-            });
+            out.departure = true;
+            out.departure_minute = clock_minute(departure_minute);
         } else if mode == Some("StartAt") || (mode.is_none() && start_minute.is_some()) {
-            if let Some(time) = clock_minute(start_minute) {
-                parts.push(format!("Charge programmée à {time}"));
-            } else if mode == Some("StartAt") {
-                parts.push("Charge programmée".to_owned());
-            }
+            out.charge_minute = clock_minute(start_minute);
+            out.charge = out.charge_minute.is_some() || mode == Some("StartAt");
         }
     }
     if off_peak == Some(true) {
-        parts.push(match clock_minute(off_peak_end_minute) {
-            Some(time) => format!("Heures creuses jusqu'à {time}"),
-            None => "Heures creuses".to_owned(),
-        });
+        out.off_peak = true;
+        out.off_peak_end_minute = clock_minute(off_peak_end_minute);
     }
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join(" · "))
-    }
+    (out.departure || out.charge || out.off_peak).then_some(out)
 }
 
-fn clock_minute(minutes: Option<i32>) -> Option<String> {
+fn clock_minute(minutes: Option<i32>) -> Option<u16> {
     let minutes = minutes?;
     if !(0..=1_440).contains(&minutes) {
         return None;
     }
-    let minutes = if minutes == 1_440 { 0 } else { minutes };
-    Some(format!("{:02}:{:02}", minutes / 60, minutes % 60))
-}
-
-pub(crate) fn capitalize(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().collect::<String>() + chars.as_str()
-    })
+    u16::try_from(minutes % 1_440).ok()
 }
 
 /// A place as a short name and an optional detail line.
@@ -409,95 +241,59 @@ impl Place {
             (None, None) => None,
         }
     }
-
-    pub(crate) fn name_or_unknown(place: Option<&Self>) -> String {
-        place.map_or_else(|| "Lieu inconnu".to_owned(), |place| place.name.clone())
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{NNBSP, Place, ago, day_label, duration, km, number, schedule_label};
-    use chrono::{NaiveDate, TimeZone, Utc};
+    use super::{Place, Schedule, schedule};
 
     #[test]
     fn schedule_uses_the_car_clock_and_hides_when_off() {
+        let charge_at = |minute| Schedule {
+            charge: true,
+            charge_minute: Some(minute),
+            ..Schedule::default()
+        };
         assert_eq!(
-            schedule_label(Some("StartAt"), Some(1320), None, None, None).as_deref(),
-            Some("Charge programmée à 22:00")
+            schedule(Some("StartAt"), Some(1320), None, None, None),
+            Some(charge_at(1320))
         );
         assert_eq!(
-            schedule_label(None, Some(1320), None, Some(false), None).as_deref(),
-            Some("Charge programmée à 22:00")
+            schedule(None, Some(1320), None, Some(false), None),
+            Some(charge_at(1320))
         );
         assert_eq!(
-            schedule_label(Some("Off"), Some(1320), Some(420), Some(false), Some(360)),
+            schedule(Some("Off"), Some(1320), Some(420), Some(false), Some(360)),
             None
         );
         assert_eq!(
-            schedule_label(
+            schedule(
                 Some("DepartBy"),
                 Some(1320),
                 Some(450),
                 Some(true),
                 Some(360)
-            )
-            .as_deref(),
-            Some("Départ programmé à 07:30 · Heures creuses jusqu'à 06:00")
+            ),
+            Some(Schedule {
+                departure: true,
+                departure_minute: Some(450),
+                off_peak: true,
+                off_peak_end_minute: Some(360),
+                ..Schedule::default()
+            })
         );
         assert_eq!(
-            schedule_label(Some("Off"), None, None, Some(true), None).as_deref(),
-            Some("Heures creuses")
+            schedule(Some("Off"), None, None, Some(true), None),
+            Some(Schedule {
+                off_peak: true,
+                ..Schedule::default()
+            })
         );
-        assert_eq!(schedule_label(None, None, None, None, None), None);
+        assert_eq!(schedule(None, None, None, None, None), None);
         assert_eq!(
-            schedule_label(Some("StartAt"), Some(1440), None, None, None).as_deref(),
-            Some("Charge programmée à 00:00")
+            schedule(Some("StartAt"), Some(1440), None, None, None),
+            Some(charge_at(0))
         );
-    }
-
-    #[test]
-    fn numbers_use_french_separators() {
-        assert_eq!(number(1234.56, 1), format!("1{NNBSP}234,6"));
-        assert_eq!(number(-3.0, 0), "−3");
-        assert_eq!(number(-0.01, 0), "0");
-        assert_eq!(km(Some(12.34)), format!("12,3{NNBSP}km"));
-        assert_eq!(km(Some(312.4)), format!("312{NNBSP}km"));
-        assert_eq!(km(None), "—");
-    }
-
-    #[test]
-    fn durations_read_naturally() {
-        assert_eq!(duration(Some(42)), format!("42{NNBSP}s"));
-        assert_eq!(duration(Some(35 * 60)), format!("35{NNBSP}min"));
-        assert_eq!(duration(Some(3900)), format!("1{NNBSP}h{NNBSP}05"));
-        assert_eq!(duration(None), "—");
-    }
-
-    #[test]
-    fn day_labels_are_relative_then_long() {
-        let today = NaiveDate::from_ymd_opt(2026, 11, 18).unwrap();
-        assert_eq!(day_label(today, today), "Aujourd'hui");
-        assert_eq!(day_label(today.pred_opt().unwrap(), today), "Hier");
-        assert_eq!(
-            day_label(NaiveDate::from_ymd_opt(2026, 11, 16).unwrap(), today),
-            "Lundi 16 novembre"
-        );
-        assert_eq!(
-            day_label(NaiveDate::from_ymd_opt(2025, 2, 1).unwrap(), today),
-            "Samedi 1 février 2025"
-        );
-    }
-
-    #[test]
-    fn relative_times() {
-        let now = Utc.with_ymd_and_hms(2026, 11, 18, 12, 0, 0).unwrap();
-        assert_eq!(ago(Some(now), now), "à l'instant");
-        assert_eq!(
-            ago(Some(now - chrono::Duration::minutes(4)), now),
-            format!("il y a 4{NNBSP}min")
-        );
-        assert_eq!(ago(None, now), "jamais");
     }
 
     #[test]

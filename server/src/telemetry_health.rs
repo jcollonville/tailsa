@@ -3,8 +3,8 @@
 
 //! Per-vehicle Fleet Telemetry health.
 //!
-//! Ok and Asleep are normal. Every other state is shown with words and an icon,
-//! and the page links to `/connection`.
+//! Ok and Asleep are normal. Every other state is reported as a code that the
+//! web app words, with a link to the connection page.
 
 use std::time::Duration;
 
@@ -24,12 +24,30 @@ pub(crate) enum TelemetryHealth {
     TlsRejected { count: u64 },
 }
 
-/// Banner copy. `alert` selects `role="alert"`; otherwise `role="status"`.
+/// Banner facts for a telemetry problem; Tailsa words them. `alert` selects
+/// `role="alert"`, otherwise `role="status"`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HealthNotice {
     pub alert: bool,
-    pub icon: &'static str,
-    pub text: String,
+    /// [`TelemetryHealth::code`].
+    pub kind: &'static str,
+    /// Tesla's skip reason code, or the receiver's error message.
+    pub detail: Option<String>,
+    /// Refused TLS handshakes.
+    pub count: Option<u64>,
+}
+
+/// Where the live state comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DataSource {
+    /// Fleet API polling (telemetry disabled).
+    #[default]
+    Polling,
+    /// Fleet Telemetry.
+    Telemetry,
+    /// Telemetry is configured but not fresh: polling stands in.
+    Fallback,
 }
 
 /// Inputs for [`classify`]. No VIN and no secret.
@@ -60,60 +78,33 @@ impl TelemetryHealth {
         }
     }
 
-    /// Short chip label and tone. The words carry the state; colour is extra.
-    pub(crate) fn chip(&self) -> (&'static str, &'static str) {
+    /// Tone of the state for a chip: `ok`, `warn` or `bad`.
+    pub(crate) fn tone(&self) -> &'static str {
         match self {
-            Self::Ok => ("OK", "ok"),
-            Self::Asleep => ("Endormie", "ok"),
-            Self::SilentWhileOnline => ("Silencieuse", "warn"),
-            Self::ConfigSkipped(_) => ("Ignorée", "bad"),
-            Self::ConfigMissing => ("Config absente", "warn"),
-            Self::RetryScheduled => ("Nouvel essai", "warn"),
-            Self::ListenerError(_) => ("Récepteur", "bad"),
-            Self::TlsRejected { .. } => ("TLS refusé", "bad"),
+            Self::Ok | Self::Asleep => "ok",
+            Self::SilentWhileOnline | Self::ConfigMissing | Self::RetryScheduled => "warn",
+            Self::ConfigSkipped(_) | Self::ListenerError(_) | Self::TlsRejected { .. } => "bad",
         }
     }
 
     /// Home and vehicle-card banner. Ok and Asleep stay quiet.
     pub(crate) fn notice(&self) -> Option<HealthNotice> {
-        let (alert, icon, text) = match self {
+        let (alert, detail, count) = match self {
             Self::Ok | Self::Asleep => return None,
-            Self::SilentWhileOnline => (
-                false,
-                "i",
-                "La télémétrie est silencieuse alors que la voiture est en ligne. Vérifiez le port et la configuration.".to_owned(),
-            ),
-            Self::ConfigSkipped(reason) => (
-                true,
-                "!",
-                format!(
-                    "Tesla a ignoré la configuration ({reason}). Corrigez-la puis renvoyez-la."
-                ),
-            ),
-            Self::ConfigMissing => (
-                false,
-                "i",
-                "La configuration télémétrie n'a pas été envoyée.".to_owned(),
-            ),
-            Self::RetryScheduled => (
-                false,
-                "i",
-                "L'envoi de la configuration télémétrie est reporté.".to_owned(),
-            ),
-            Self::ListenerError(message) => (
-                true,
-                "!",
-                format!("Le récepteur télémétrie ne démarre pas ({message})."),
-            ),
-            Self::TlsRejected { count } => (
-                true,
-                "!",
-                format!(
-                    "Le récepteur a refusé {count} poignée(s) de main TLS. Vérifiez le certificat."
-                ),
-            ),
+            Self::SilentWhileOnline | Self::ConfigMissing | Self::RetryScheduled => {
+                (false, None, None)
+            }
+            Self::ConfigSkipped(reason) | Self::ListenerError(reason) => {
+                (true, Some(reason.clone()), None)
+            }
+            Self::TlsRejected { count } => (true, None, Some(*count)),
         };
-        Some(HealthNotice { alert, icon, text })
+        Some(HealthNotice {
+            alert,
+            kind: self.code(),
+            detail,
+            count,
+        })
     }
 }
 
@@ -137,7 +128,7 @@ pub(crate) fn classify(facts: &HealthFacts<'_>) -> TelemetryHealth {
         };
     }
     if let Some(reason) = facts.skip_reason.filter(|text| !text.is_empty()) {
-        return TelemetryHealth::ConfigSkipped(skip_label(reason).to_owned());
+        return TelemetryHealth::ConfigSkipped(clip(reason));
     }
     if facts.retry_scheduled {
         return TelemetryHealth::RetryScheduled;
@@ -152,24 +143,14 @@ pub(crate) fn classify(facts: &HealthFacts<'_>) -> TelemetryHealth {
     TelemetryHealth::Ok
 }
 
-/// `telemetry` stays Télémétrie. A configured receiver that is not fresh is the fallback poll.
-pub(crate) fn data_source_label(enabled: bool, reported: &str) -> &'static str {
+/// `telemetry` stays telemetry. A configured receiver that is not fresh is the fallback poll.
+pub(crate) fn data_source(enabled: bool, reported: &str) -> DataSource {
     if !enabled {
-        "Interrogation"
+        DataSource::Polling
     } else if reported == "telemetry" {
-        "Télémétrie"
+        DataSource::Telemetry
     } else {
-        "Secours (interrogation)"
-    }
-}
-
-fn skip_label(reason: &str) -> &str {
-    match reason {
-        "missing_key" => "clé virtuelle absente",
-        "unsupported_hardware" => "matériel non pris en charge",
-        "unsupported_firmware" => "logiciel trop ancien",
-        "max_configs" => "trop de configurations",
-        other => other,
+        DataSource::Fallback
     }
 }
 
@@ -195,7 +176,7 @@ pub(crate) fn disconnect_is_current(active: Option<&str>, event_id: &str) -> boo
 #[cfg(test)]
 mod tests {
     use super::{
-        HealthFacts, SILENT_ONLINE, TelemetryHealth, classify, data_source_label,
+        DataSource, HealthFacts, SILENT_ONLINE, TelemetryHealth, classify, data_source,
         disconnect_is_current,
     };
     use std::time::Duration;
@@ -228,7 +209,7 @@ mod tests {
         assert_eq!(classify(&silent), TelemetryHealth::SilentWhileOnline);
         let notice = classify(&silent).notice().unwrap();
         assert!(!notice.alert);
-        assert!(notice.text.contains("silencieuse"));
+        assert_eq!(notice.kind, "silent_while_online");
     }
 
     #[test]
@@ -240,9 +221,11 @@ mod tests {
         let health = classify(&skipped);
         assert_eq!(
             health,
-            TelemetryHealth::ConfigSkipped("clé virtuelle absente".to_owned())
+            TelemetryHealth::ConfigSkipped("missing_key".to_owned())
         );
-        assert!(health.notice().unwrap().alert);
+        let notice = health.notice().unwrap();
+        assert!(notice.alert);
+        assert_eq!(notice.detail.as_deref(), Some("missing_key"));
 
         let mut tls = facts();
         tls.message_age = None;
@@ -251,13 +234,10 @@ mod tests {
     }
 
     #[test]
-    fn fallback_label_is_secours_when_telemetry_is_enabled() {
-        assert_eq!(data_source_label(false, "polling"), "Interrogation");
-        assert_eq!(data_source_label(true, "telemetry"), "Télémétrie");
-        assert_eq!(
-            data_source_label(true, "polling"),
-            "Secours (interrogation)"
-        );
+    fn polling_is_the_fallback_when_telemetry_is_enabled() {
+        assert_eq!(data_source(false, "polling"), DataSource::Polling);
+        assert_eq!(data_source(true, "telemetry"), DataSource::Telemetry);
+        assert_eq!(data_source(true, "polling"), DataSource::Fallback);
     }
 
     #[test]

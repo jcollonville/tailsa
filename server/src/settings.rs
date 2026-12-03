@@ -34,13 +34,14 @@ pub(crate) enum SettingGroup {
 }
 
 impl SettingGroup {
-    pub(crate) const fn label(self) -> &'static str {
+    /// Stable code; the web app words it.
+    pub(crate) const fn code(self) -> &'static str {
         match self {
-            Self::Polling => "Polling",
-            Self::Fleet => "Quotas Fleet",
-            Self::Nominatim => "Nominatim",
-            Self::Mqtt => "MQTT",
-            Self::Misc => "Divers",
+            Self::Polling => "polling",
+            Self::Fleet => "fleet",
+            Self::Nominatim => "nominatim",
+            Self::Mqtt => "mqtt",
+            Self::Misc => "misc",
         }
     }
 }
@@ -57,7 +58,6 @@ pub(crate) enum ValueKind {
 pub(crate) struct SettingSpec {
     pub key: &'static str,
     pub group: SettingGroup,
-    pub label: &'static str,
     pub kind: ValueKind,
     #[allow(dead_code)]
     pub mode: ReloadMode,
@@ -68,7 +68,6 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "POLL_DRIVE_FALLBACK_SECS",
         group: SettingGroup::Polling,
-        label: "Poll conduite (repli)",
         kind: ValueKind::U64 {
             min: crate::budget::DRIVE_FALLBACK_MIN_SECS,
             max: crate::budget::DRIVE_FALLBACK_MAX_SECS,
@@ -78,7 +77,6 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "POLL_CHARGE_SECS",
         group: SettingGroup::Polling,
-        label: "Poll charge",
         kind: ValueKind::U64 {
             min: crate::budget::CHARGE_POLL_MIN_SECS,
             max: crate::budget::CHARGE_POLL_MAX_SECS,
@@ -88,7 +86,6 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "POLL_PARKED_SECS",
         group: SettingGroup::Polling,
-        label: "Poll à l'arrêt",
         kind: ValueKind::U64 {
             min: 60,
             max: 86_400,
@@ -98,7 +95,6 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "POLL_ASLEEP_SECS",
         group: SettingGroup::Polling,
-        label: "Poll endormi",
         kind: ValueKind::U64 {
             min: crate::budget::IDLE_MIN_SECS,
             max: 86_400,
@@ -108,7 +104,6 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "POLL_BACKOFF_SECS",
         group: SettingGroup::Polling,
-        label: "Repli au repos",
         kind: ValueKind::U64 {
             min: crate::budget::IDLE_MIN_SECS,
             max: 86_400,
@@ -118,7 +113,6 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "POLL_GPS_FALLBACK_SECS",
         group: SettingGroup::Polling,
-        label: "Repli GPS",
         kind: ValueKind::U64 {
             min: 60,
             max: 86_400,
@@ -128,14 +122,12 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "POLL_PARKED_LIVE_LIMIT",
         group: SettingGroup::Polling,
-        label: "Lectures à l'arrêt",
         kind: ValueKind::U64 { min: 0, max: 100 },
         mode: ReloadMode::Hot,
     },
     SettingSpec {
         key: "DRIVE_END_GRACE_SECS",
         group: SettingGroup::Polling,
-        label: "Délai fin de trajet",
         kind: ValueKind::U64 {
             min: crate::state::DRIVE_END_GRACE_MIN_SECS,
             max: crate::state::DRIVE_END_GRACE_MAX_SECS,
@@ -145,7 +137,6 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "DRIVE_PARK_GRACE_SECS",
         group: SettingGroup::Polling,
-        label: "Délai à 0 km/h",
         kind: ValueKind::U64 {
             min: crate::state::DRIVE_PARK_GRACE_MIN_SECS,
             max: crate::state::DRIVE_PARK_GRACE_MAX_SECS,
@@ -155,7 +146,6 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "DRIVE_P_CONFIRM_SECS",
         group: SettingGroup::Polling,
-        label: "Confirmation parking",
         kind: ValueKind::U64 {
             min: crate::state::DRIVE_P_CONFIRM_MIN_SECS,
             max: crate::state::DRIVE_P_CONFIRM_MAX_SECS,
@@ -165,7 +155,6 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "DRIVE_STOP_IN_GEAR_SECS",
         group: SettingGroup::Polling,
-        label: "Arrêt en prise",
         kind: ValueKind::U64 {
             min: crate::state::DRIVE_STOP_IN_GEAR_MIN_SECS,
             max: crate::state::DRIVE_STOP_IN_GEAR_MAX_SECS,
@@ -175,7 +164,6 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "FLEET_DATA_DAILY_CAP",
         group: SettingGroup::Fleet,
-        label: "Plafond vehicle_data / jour",
         kind: ValueKind::U64 {
             min: crate::budget::DAILY_CAP_MIN,
             max: crate::budget::DAILY_CAP_MAX,
@@ -185,7 +173,6 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "FLEET_DATA_MONTHLY_CAP",
         group: SettingGroup::Fleet,
-        label: "Plafond vehicle_data / mois",
         kind: ValueKind::U64 {
             min: crate::budget::MONTHLY_CAP_MIN,
             max: crate::budget::MONTHLY_CAP_MAX,
@@ -195,7 +182,6 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "POLL_TELEMETRY_FALLBACK_SECS",
         group: SettingGroup::Polling,
-        label: "Repli télémétrie",
         kind: ValueKind::U64 {
             min: crate::budget::TELEMETRY_FALLBACK_MIN_SECS,
             max: crate::budget::TELEMETRY_FALLBACK_MAX_SECS,
@@ -205,14 +191,12 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "FLEET_DATA_DYNAMIC_BUDGET",
         group: SettingGroup::Fleet,
-        label: "Budget journalier dynamique",
         kind: ValueKind::Bool,
         mode: ReloadMode::Hot,
     },
     SettingSpec {
         key: "FLEET_DATA_MONTH_SEED",
         group: SettingGroup::Fleet,
-        label: "Amorce du mois",
         kind: ValueKind::U64 {
             min: 0,
             max: crate::budget::MONTH_SEED_MAX,
@@ -222,14 +206,12 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "FLEET_DATA_MONTH_SEED_MONTH",
         group: SettingGroup::Fleet,
-        label: "Mois de l'amorce",
         kind: ValueKind::Text,
         mode: ReloadMode::Hot,
     },
     SettingSpec {
         key: "FLEET_BLOCKED_PROBE_SECS",
         group: SettingGroup::Fleet,
-        label: "Sonde blocage Tesla",
         kind: ValueKind::U64 {
             min: crate::budget::BLOCKED_PROBE_MIN_SECS,
             max: crate::budget::BLOCKED_PROBE_MAX_SECS,
@@ -239,21 +221,18 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "NOMINATIM_ENABLED",
         group: SettingGroup::Nominatim,
-        label: "Nominatim",
         kind: ValueKind::Bool,
         mode: ReloadMode::Hot,
     },
     SettingSpec {
         key: "NOMINATIM_URL",
         group: SettingGroup::Nominatim,
-        label: "Nominatim URL",
         kind: ValueKind::Text,
         mode: ReloadMode::Hot,
     },
     SettingSpec {
         key: "NOMINATIM_MIN_INTERVAL_MS",
         group: SettingGroup::Nominatim,
-        label: "Nominatim intervalle (ms)",
         kind: ValueKind::U64 {
             min: 100,
             max: 60_000,
@@ -263,21 +242,18 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "MQTT_ENABLED",
         group: SettingGroup::Mqtt,
-        label: "MQTT",
         kind: ValueKind::Bool,
         mode: ReloadMode::Hot,
     },
     SettingSpec {
         key: "MQTT_HOST",
         group: SettingGroup::Mqtt,
-        label: "MQTT hôte",
         kind: ValueKind::Text,
         mode: ReloadMode::Hot,
     },
     SettingSpec {
         key: "MQTT_PORT",
         group: SettingGroup::Mqtt,
-        label: "MQTT port",
         kind: ValueKind::U64 {
             min: 1,
             max: 65_535,
@@ -287,28 +263,24 @@ pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
         key: "MQTT_TOPIC_PREFIX",
         group: SettingGroup::Mqtt,
-        label: "MQTT préfixe",
         kind: ValueKind::Text,
         mode: ReloadMode::Hot,
     },
     SettingSpec {
         key: "TESLA_TIMEZONE",
         group: SettingGroup::Misc,
-        label: "Fuseau",
         kind: ValueKind::Text,
         mode: ReloadMode::Hot,
     },
     SettingSpec {
         key: "ENERGY_PRICE_PER_KWH",
         group: SettingGroup::Misc,
-        label: "Prix du kWh",
         kind: ValueKind::F64,
         mode: ReloadMode::Hot,
     },
     SettingSpec {
         key: "ADMIN_SEES_ALL_TRIPS",
         group: SettingGroup::Misc,
-        label: "Admin voit tous les trajets",
         kind: ValueKind::Bool,
         mode: ReloadMode::Hot,
     },
@@ -692,14 +664,14 @@ pub(crate) async fn get(
         .fetch_optional(pool)
         .await?;
         if let Some(value) = value {
-            return Ok(Some((value, "véhicule")));
+            return Ok(Some((value, "vehicle")));
         }
     }
     let value: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key = $1")
         .bind(key)
         .fetch_optional(pool)
         .await?;
-    Ok(value.map(|value| (value, "réglage")))
+    Ok(value.map(|value| (value, "setting")))
 }
 
 pub(crate) async fn set_and_publish(
@@ -819,37 +791,31 @@ pub(crate) async fn bounded_u64(
 }
 
 /// Effective value for the settings table: DB override, else env/default.
+/// The value in force for an editable `key`: a stored override wins over the
+/// environment. `source` is `setting`, `setting_env_hidden` (an override hides
+/// an explicit environment value), `env` or `default`.
 pub(crate) fn effective_row(
     boot: &Config,
     snapshot: &RuntimeSnapshot,
     key: &str,
-    label: &'static str,
-    display: String,
+    display: Option<String>,
 ) -> EffectiveSetting {
     let (value, source) = if let Some(override_value) = snapshot.db_overrides.get(key) {
         let source = if boot.env_explicit(key) {
-            "réglage · env masqué"
+            "setting_env_hidden"
         } else {
-            "réglage"
+            "setting"
         };
-        (override_value.clone(), source)
+        (Some(override_value.clone()), source)
     } else {
-        (display, boot.source_label(key))
+        (display, boot.source_code(key))
     };
-    EffectiveSetting {
-        key: key.to_owned(),
-        label,
-        value,
-        source,
-    }
+    EffectiveSetting { value, source }
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct EffectiveSetting {
-    #[allow(dead_code)]
-    pub key: String,
-    pub label: &'static str,
-    pub value: String,
+    pub value: Option<String>,
     pub source: &'static str,
 }
 

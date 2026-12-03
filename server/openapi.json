@@ -9,7 +9,7 @@
     "license": {
       "name": "AGPL-3.0-only"
     },
-    "version": "1.0.0"
+    "version": "2.0.0"
   },
   "paths": {
     "/api/v1/accounts": {
@@ -2965,7 +2965,8 @@
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "description": "`connected`, `disconnected`, `error` or `pending`."
           }
         }
       },
@@ -3102,30 +3103,57 @@
         "type": "object",
         "required": [
           "name",
-          "key",
-          "config",
-          "stream",
-          "health",
+          "message_stale",
           "health_tone"
         ],
         "properties": {
           "config": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`skipped`, `sent`, `not_sent` or `not_requested`."
           },
           "health": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Telemetry health code."
           },
           "health_tone": {
-            "type": "string"
+            "type": "string",
+            "description": "`ok`, `warn` or `bad`."
           },
           "key": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`paired`, `unpaired` or `unknown`."
+          },
+          "message_age_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Seconds since the last telemetry message.",
+            "minimum": 0
+          },
+          "message_stale": {
+            "type": "boolean",
+            "description": "The last message is too old to replace polling."
           },
           "name": {
             "type": "string"
           },
-          "stream": {
-            "type": "string"
+          "skip_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Tesla's skip reason code."
           }
         }
       },
@@ -3376,10 +3404,7 @@
             ]
           },
           "totals": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FactJson"
-            }
+            "$ref": "#/components/schemas/ChargeTotalsJson"
           }
         }
       },
@@ -3545,6 +3570,45 @@
           }
         }
       },
+      "ChargeTotalsJson": {
+        "type": "object",
+        "description": "Totals over the whole filtered range of charges, ignoring the page cursor.",
+        "required": [
+          "count",
+          "energy_added_kwh",
+          "duration_s"
+        ],
+        "properties": {
+          "cost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "dc_share_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Share of the energy added on DC chargers."
+          },
+          "duration_s": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Time plugged in."
+          },
+          "energy_added_kwh": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "CodeJson": {
         "type": "object",
         "required": [
@@ -3572,7 +3636,8 @@
         "required": [
           "admin",
           "sudo",
-          "progress",
+          "validated",
+          "required",
           "steps",
           "shared_names",
           "shared_ok",
@@ -3589,8 +3654,10 @@
               "$ref": "#/components/schemas/DeletableVehicleJson"
             }
           },
-          "progress": {
-            "type": "string"
+          "required": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           },
           "revoke_url": {
             "type": [
@@ -3619,6 +3686,12 @@
           },
           "sudo": {
             "type": "boolean"
+          },
+          "validated": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Required steps done, out of `required`.",
+            "minimum": 0
           }
         }
       },
@@ -3630,7 +3703,8 @@
         ],
         "properties": {
           "label": {
-            "type": "string"
+            "type": "string",
+            "description": "`domain`, `public_key`, `redirect_uri`, `link`, `port` or `variable`."
           },
           "value": {
             "type": "string"
@@ -3665,6 +3739,15 @@
             "type": "string"
           }
         }
+      },
+      "DataSource": {
+        "type": "string",
+        "description": "Where the live state comes from.",
+        "enum": [
+          "polling",
+          "telemetry",
+          "fallback"
+        ]
       },
       "DebugEvent": {
         "type": "object",
@@ -3809,6 +3892,24 @@
           },
           "token_readable": {
             "type": "boolean"
+          }
+        }
+      },
+      "DeclaredWheelJson": {
+        "type": "object",
+        "description": "A wheel the car declares.",
+        "required": [
+          "name",
+          "inches"
+        ],
+        "properties": {
+          "inches": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -4201,7 +4302,7 @@
       },
       "DriveListJson": {
         "type": "object",
-        "description": "One page of the console list (same filters, sort and cursor as `/v/{id}/drives`).",
+        "description": "One page of drives, with the list filters, sort and cursor.",
         "required": [
           "items",
           "totals"
@@ -4224,11 +4325,7 @@
             ]
           },
           "totals": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FactJson"
-            },
-            "description": "Totals over the whole filtered range, formatted in French."
+            "$ref": "#/components/schemas/DriveTotalsJson"
           }
         }
       },
@@ -4368,18 +4465,55 @@
           }
         }
       },
+      "DriveTotalsJson": {
+        "type": "object",
+        "description": "Totals over the whole filtered range of drives, ignoring the page cursor.",
+        "required": [
+          "count",
+          "distance_km",
+          "duration_s"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "distance_km": {
+            "type": "number",
+            "format": "double"
+          },
+          "duration_s": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "energy_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "wh_per_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "EditableSettingJson": {
         "type": "object",
         "description": "A setting an admin may change without a restart.",
         "required": [
           "key",
-          "label",
           "group",
           "kind"
         ],
         "properties": {
           "group": {
-            "type": "string"
+            "type": "string",
+            "description": "`polling`, `fleet`, `nominatim`, `mqtt` or `misc`."
           },
           "key": {
             "type": "string"
@@ -4387,9 +4521,6 @@
           "kind": {
             "type": "string",
             "description": "`bool`, `integer`, `number` or `text`."
-          },
-          "label": {
-            "type": "string"
           },
           "max": {
             "type": [
@@ -4430,25 +4561,9 @@
           }
         }
       },
-      "FactJson": {
-        "type": "object",
-        "description": "A labelled value, already formatted in French as on the server console.",
-        "required": [
-          "label",
-          "value"
-        ],
-        "properties": {
-          "label": {
-            "type": "string"
-          },
-          "value": {
-            "type": "string"
-          }
-        }
-      },
       "FleetFacts": {
         "type": "object",
-        "description": "Fleet API budget, already formatted for display.",
+        "description": "Fleet API budget.",
         "required": [
           "billing_paused",
           "today_calls",
@@ -4466,37 +4581,47 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "format": "date-time",
+            "description": "Tesla has been rejecting calls since then (billing limit)."
           },
           "daily_cap": {
-            "type": "string"
+            "type": "integer",
+            "format": "int64"
           },
           "month_calls": {
-            "type": "string"
+            "type": "integer",
+            "format": "int64"
           },
           "month_cost_usd": {
-            "type": "string"
+            "type": "number",
+            "format": "double"
           },
           "monthly_cap": {
-            "type": "string"
+            "type": "integer",
+            "format": "int64"
           },
           "next_probe": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "format": "date-time"
           },
           "pause": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Why `vehicle_data` is paused: `daily_cap`, `monthly_cap`, `billing` or `counters`."
           },
           "today_calls": {
-            "type": "string"
+            "type": "integer",
+            "format": "int64"
           },
           "today_cost_usd": {
-            "type": "string"
+            "type": "number",
+            "format": "double"
           }
         }
       },
@@ -4647,15 +4772,16 @@
       },
       "GuideStepJson": {
         "type": "object",
-        "description": "One step of the Tesla connection guide.",
+        "description": "One step of the Tesla connection guide. Codes only, see\n`crate::connection::build` for the detail codes of each step.",
         "required": [
           "index",
-          "title",
+          "id",
           "optional",
-          "label",
-          "tone",
+          "state",
           "detail",
-          "help",
+          "missing_scopes",
+          "expiring",
+          "refresh_failed",
           "show_refresh",
           "cars"
         ],
@@ -4674,29 +4800,55 @@
             }
           },
           "detail": {
-            "type": "string"
+            "type": "string",
+            "description": "What the state rests on, per step."
           },
-          "help": {
-            "type": "string"
+          "expiring": {
+            "type": "boolean",
+            "description": "The Fleet token expires within the hour."
+          },
+          "fingerprint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Public key fingerprint, once the `domain` step is done."
+          },
+          "id": {
+            "type": "string",
+            "description": "`domain`, `app`, `partner`, `account`, `key` or `telemetry`."
           },
           "index": {
             "type": "integer",
             "format": "int32",
             "minimum": 0
           },
-          "label": {
-            "type": "string",
-            "description": "Status word shown next to the title."
-          },
           "manual": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ManualJson"
+                "$ref": "#/components/schemas/ManualJson",
+                "description": "Values to copy when the step is done by hand."
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "missing_scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Scopes the Fleet token lacks."
+          },
+          "needs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Step to finish first, when `blocked`.",
+            "minimum": 0
           },
           "optional": {
             "type": "boolean"
@@ -4715,15 +4867,16 @@
             ],
             "description": "Link to open on the phone for `pair`."
           },
+          "refresh_failed": {
+            "type": "boolean",
+            "description": "The last token refresh failed."
+          },
           "show_refresh": {
             "type": "boolean"
           },
-          "title": {
-            "type": "string"
-          },
-          "tone": {
+          "state": {
             "type": "string",
-            "description": "`ok`, `warn`, `bad` or `muted`; always paired with `label`."
+            "description": "`done`, `todo`, `error` or `blocked`."
           }
         }
       },
@@ -4774,6 +4927,100 @@
           "before_id": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "LiveJson": {
+        "type": "object",
+        "description": "What the car reports now, beyond its status.",
+        "required": [
+          "charge_unknown",
+          "data_source"
+        ],
+        "properties": {
+          "charge_energy_added_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "charge_unknown": {
+            "type": "boolean",
+            "description": "The plug state is too old to trust."
+          },
+          "charger_power_kw": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "While charging."
+          },
+          "data_source": {
+            "$ref": "#/components/schemas/DataSource"
+          },
+          "inside_temp_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "is_dc": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "DC (Supercharger) session."
+          },
+          "locked": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "odometer_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "outside_temp_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "sentry": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "software_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "speed_kmh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "While driving."
+          },
+          "time_to_full_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Time to reach the charge limit, while charging."
           }
         }
       },
@@ -4838,7 +5085,6 @@
       "ManualJson": {
         "type": "object",
         "required": [
-          "text",
           "copies"
         ],
         "properties": {
@@ -4847,9 +5093,6 @@
             "items": {
               "$ref": "#/components/schemas/CopyJson"
             }
-          },
-          "text": {
-            "type": "string"
           }
         }
       },
@@ -4903,14 +5146,13 @@
         "type": "object",
         "description": "Projected mini-map. Screen units only: latitude and longitude never leave `Frame`.",
         "required": [
-          "label",
           "moving",
           "empty",
           "width",
           "height",
           "roads",
           "scale_width",
-          "scale_label"
+          "scale_m"
         ],
         "properties": {
           "empty": {
@@ -4927,9 +5169,6 @@
             "type": "number",
             "format": "double"
           },
-          "label": {
-            "type": "string"
-          },
           "moving": {
             "type": "boolean"
           },
@@ -4939,8 +5178,10 @@
               "type": "string"
             }
           },
-          "scale_label": {
-            "type": "string"
+          "scale_m": {
+            "type": "number",
+            "format": "double",
+            "description": "Length the scale bar stands for, in metres (0 without a map)."
           },
           "scale_width": {
             "type": "number",
@@ -4948,6 +5189,44 @@
           },
           "width": {
             "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "MonthJson": {
+        "type": "object",
+        "description": "This month's totals for one vehicle, since the first in the car's zone.",
+        "required": [
+          "distance_km",
+          "drives",
+          "energy_charged_kwh"
+        ],
+        "properties": {
+          "cost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Absent when no charge has a cost."
+          },
+          "distance_km": {
+            "type": "number",
+            "format": "double"
+          },
+          "drives": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "energy_charged_kwh": {
+            "type": "number",
+            "format": "double"
+          },
+          "wh_per_km": {
+            "type": [
+              "number",
+              "null"
+            ],
             "format": "double"
           }
         }
@@ -5020,21 +5299,35 @@
       },
       "NoticeJson": {
         "type": "object",
+        "description": "A telemetry problem for one vehicle.",
         "required": [
           "alert",
-          "icon",
-          "text"
+          "kind"
         ],
         "properties": {
           "alert": {
             "type": "boolean",
             "description": "`true` for a problem (role `alert`), `false` for information."
           },
-          "icon": {
-            "type": "string"
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Refused TLS handshakes, for `tls_rejected`.",
+            "minimum": 0
           },
-          "text": {
-            "type": "string"
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Tesla's skip reason code (`missing_key`, `unsupported_hardware`,\n`unsupported_firmware`, `max_configs` or another), or the receiver's error."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`silent_while_online`, `config_skipped`, `config_missing`,\n`retry_scheduled`, `listener_error` or `tls_rejected`."
           }
         }
       },
@@ -5518,7 +5811,8 @@
             ]
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "Geofence name, or the address without its house number."
           }
         }
       },
@@ -5595,21 +5889,104 @@
           }
         }
       },
-      "RecentJson": {
+      "RecentChargeJson": {
         "type": "object",
+        "description": "The newest charge, for the overview.",
         "required": [
           "id",
-          "when",
-          "to",
-          "primary",
-          "secondary",
+          "start_at",
           "open"
         ],
         "properties": {
-          "from": {
+          "duration_s": {
             "type": [
-              "string",
+              "integer",
               "null"
+            ],
+            "format": "int64",
+            "description": "Elapsed time so far while the charge is in progress."
+          },
+          "end_battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "energy_added_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "is_dc": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "start_battery_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "RecentDriveJson": {
+        "type": "object",
+        "description": "The newest drive, for the overview.",
+        "required": [
+          "id",
+          "start_at",
+          "open"
+        ],
+        "properties": {
+          "distance_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "duration_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceJson"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "id": {
@@ -5620,18 +5997,27 @@
             "type": "boolean",
             "description": "Still in progress."
           },
-          "primary": {
-            "type": "string"
-          },
-          "secondary": {
-            "type": "string"
+          "start_at": {
+            "type": "string",
+            "format": "date-time"
           },
           "to": {
-            "type": "string"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceJson",
+                "description": "Absent while the drive is in progress, or when the place is unknown."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "when": {
-            "type": "string",
-            "description": "Local day and time, e.g. « Aujourd'hui · 10:27 »."
+          "wh_per_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
           }
         }
       },
@@ -5695,6 +6081,55 @@
           "recorded_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "Schedule": {
+        "type": "object",
+        "description": "Charge schedule set in the car, in its local clock. A time is `None` when the\nmode is set without one. Tailsa words it.",
+        "required": [
+          "departure",
+          "charge",
+          "off_peak"
+        ],
+        "properties": {
+          "charge": {
+            "type": "boolean",
+            "description": "Scheduled charging start is on."
+          },
+          "charge_minute": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "departure": {
+            "type": "boolean",
+            "description": "Scheduled departure is on."
+          },
+          "departure_minute": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Minutes after midnight of the departure.",
+            "minimum": 0
+          },
+          "off_peak": {
+            "type": "boolean",
+            "description": "Off-peak charging is on."
+          },
+          "off_peak_end_minute": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Minutes after midnight when off-peak hours end.",
+            "minimum": 0
           }
         }
       },
@@ -5955,24 +6390,28 @@
         "description": "One row of the effective settings table.",
         "required": [
           "key",
-          "label",
-          "value",
-          "source"
+          "source",
+          "editable"
         ],
         "properties": {
+          "editable": {
+            "type": "boolean",
+            "description": "Can be changed with `PUT /api/v1/settings/{key}` (admins)."
+          },
           "key": {
             "type": "string",
-            "description": "Key to send to `PUT /api/v1/settings/{key}`, empty when read-only."
-          },
-          "label": {
-            "type": "string"
+            "description": "Environment variable, or `DATA_SOURCE` (`polling` or `telemetry`)."
           },
           "source": {
             "type": "string",
-            "description": "Where the value comes from: environment, default or réglage."
+            "description": "`env`, `default`, `setting`, or `setting_env_hidden` (a stored value\nhides an explicit environment value)."
           },
           "value": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Value in force; absent when unset."
           }
         }
       },
@@ -6047,9 +6486,7 @@
           "earlier_end",
           "later_start",
           "later_end",
-          "gap_secs",
-          "gap",
-          "odometer_delta"
+          "gap_secs"
         ],
         "properties": {
           "earlier_end": {
@@ -6064,9 +6501,13 @@
             "type": "string",
             "format": "date-time"
           },
-          "gap": {
-            "type": "string",
-            "description": "Distance between the two endpoints, formatted (\"120 m\")."
+          "gap_m": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Distance between the end of the first drive and the start of the second."
           },
           "gap_secs": {
             "type": "integer",
@@ -6084,9 +6525,13 @@
             "type": "string",
             "format": "date-time"
           },
-          "odometer_delta": {
-            "type": "string",
-            "description": "Odometer difference, formatted."
+          "odometer_delta_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Odometer difference over the gap."
           }
         }
       },
@@ -6622,12 +7067,8 @@
         "description": "Everything the overview and fleet cards show for one vehicle.",
         "required": [
           "id",
-          "name",
           "status",
-          "status_label",
-          "range",
-          "facts",
-          "updated",
+          "live",
           "mini_map",
           "month"
         ],
@@ -6638,12 +7079,6 @@
               "null"
             ],
             "format": "double"
-          },
-          "facts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FactJson"
-            }
           },
           "id": {
             "type": "integer",
@@ -6659,7 +7094,7 @@
           "last_charge": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/RecentJson"
+                "$ref": "#/components/schemas/RecentChargeJson"
               },
               {
                 "type": "null"
@@ -6669,7 +7104,7 @@
           "last_drive": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/RecentJson"
+                "$ref": "#/components/schemas/RecentDriveJson"
               },
               {
                 "type": "null"
@@ -6680,7 +7115,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Last error Tesla or the poller reported, as received."
           },
           "limit_pct": {
             "type": [
@@ -6688,6 +7124,9 @@
               "null"
             ],
             "format": "double"
+          },
+          "live": {
+            "$ref": "#/components/schemas/LiveJson"
           },
           "mini_map": {
             "$ref": "#/components/schemas/MiniMapModel",
@@ -6700,21 +7139,15 @@
             ]
           },
           "month": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FactJson"
-            },
+            "$ref": "#/components/schemas/MonthJson",
             "description": "This month's totals for the vehicle."
           },
           "name": {
-            "type": "string"
-          },
-          "note": {
             "type": [
               "string",
               "null"
             ],
-            "description": "One line under the battery, such as the charging power and time to full."
+            "description": "Name given in the Tesla app; absent when the car has none."
           },
           "place": {
             "oneOf": [
@@ -6726,21 +7159,26 @@
               }
             ]
           },
-          "range": {
-            "type": "string",
-            "description": "Formatted range, e.g. « 349 km »."
+          "range_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
           },
           "schedule": {
-            "type": [
-              "string",
-              "null"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Schedule",
+                "description": "Charge schedule; absent when nothing is scheduled."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "status": {
             "$ref": "#/components/schemas/StatusKey"
-          },
-          "status_label": {
-            "type": "string"
           },
           "telemetry_notice": {
             "oneOf": [
@@ -6758,23 +7196,19 @@
               "null"
             ]
           },
-          "updated": {
-            "type": "string",
-            "description": "« il y a 3 min »."
-          },
           "updated_at": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Last time the car reported data."
           }
         }
       },
       "SystemFacts": {
         "type": "object",
-        "description": "Facts the System screen shows, shared by the console and Tailsa.",
+        "description": "Facts the System screen shows.",
         "required": [
-          "database_size",
           "migrations",
           "default_rows",
           "auth_mode",
@@ -6792,7 +7226,8 @@
             }
           },
           "auth_mode": {
-            "type": "string"
+            "type": "string",
+            "description": "`local`, `oidc` or `both`, as configured."
           },
           "cursors": {
             "type": "array",
@@ -6800,8 +7235,13 @@
               "$ref": "#/components/schemas/CursorFacts"
             }
           },
-          "database_size": {
-            "type": "string"
+          "database_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Size of the database on disk; absent when it could not be read."
           },
           "default_rows": {
             "type": "integer",
@@ -6825,7 +7265,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "`default_partition` or `partition_horizon`."
           }
         }
       },
@@ -7110,16 +7551,37 @@
         "type": "object",
         "required": [
           "code",
-          "label"
+          "red_calipers"
         ],
         "properties": {
           "code": {
             "type": "string",
             "description": "Code to send to `PUT /api/v1/vehicles/{id}/wheels` and as `?wheel=` of `car.png`."
           },
-          "label": {
-            "type": "string",
-            "description": "French label of what the render draws."
+          "finish": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`silver`, `black`, `grey`, `grey_covers` or `black_silver`."
+          },
+          "inches": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Tesla's design name, when it has one."
+          },
+          "red_calipers": {
+            "type": "boolean"
           }
         }
       },
@@ -7127,15 +7589,10 @@
         "type": "object",
         "description": "The wheel preference of one vehicle.",
         "required": [
-          "auto_label",
           "options",
           "can_edit"
         ],
         "properties": {
-          "auto_label": {
-            "type": "string",
-            "description": "Text of the Automatique option, naming the wheel the car declares."
-          },
           "auto_wheel": {
             "type": [
               "string",
@@ -7146,6 +7603,17 @@
           "can_edit": {
             "type": "boolean",
             "description": "Whether this session may change the preference (an admin session)."
+          },
+          "declared": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeclaredWheelJson",
+                "description": "The wheel the car declares, named by the Automatic option."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "options": {
             "type": "array",

@@ -101,28 +101,6 @@ struct Bounds<'a> {
     sort: Sort,
 }
 
-fn gap_distance_label(metres: Option<f64>) -> String {
-    let Some(metres) = metres.filter(|metres| metres.is_finite() && *metres >= 0.0) else {
-        return "—".to_owned();
-    };
-    if metres < 50.0 {
-        return format!("< 50{}m", format::NNBSP);
-    }
-    if metres < 1_000.0 {
-        let rounded = (metres / 10.0).round() * 10.0;
-        return format!("{}{}m", format::number(rounded, 0), format::NNBSP);
-    }
-    format::km(Some(metres / 1_000.0))
-}
-
-fn odometer_delta_label(delta_km: Option<f64>) -> String {
-    let Some(delta) = delta_km.filter(|delta| delta.is_finite()) else {
-        return "—".to_owned();
-    };
-    let sign = if delta > 0.0 { "+" } else { "" };
-    format!("{sign}{}", format::unit(Some(delta), 2, "km"))
-}
-
 pub(super) async fn drives_csv(
     State(app): State<AppState>,
     headers: HeaderMap,
@@ -433,11 +411,7 @@ type DriveTotals = (i64, Option<f64>, Option<i64>, Option<f64>);
 type ChargeTotals = (i64, Option<f64>, Option<i64>, Option<f64>, Option<f64>);
 
 /// Aggregates over the whole filtered range, ignoring the page cursor.
-async fn drive_totals(
-    app: &AppState,
-    vehicle_id: i64,
-    bounds: &Bounds<'_>,
-) -> Vec<(&'static str, String)> {
+async fn drive_totals(app: &AppState, vehicle_id: i64, bounds: &Bounds<'_>) -> DriveTotalsJson {
     let energy = super::stats::drive_energy_sql("d", "v");
     let row: Option<DriveTotals> = sqlx::query_as(&format!(
         "SELECT COUNT(*), SUM(d.distance_km), SUM(d.duration_s)::bigint, SUM({energy})
@@ -456,25 +430,18 @@ async fn drive_totals(
     .ok()
     .flatten();
     let Some((count, distance, seconds, energy)) = row else {
-        return Vec::new();
+        return DriveTotalsJson::default();
     };
-    vec![
-        ("Trajets", format::count(count)),
-        ("Distance", format::km(Some(distance.unwrap_or(0.0)))),
-        ("Au volant", format::duration(Some(seconds.unwrap_or(0)))),
-        ("Énergie", format::kwh(energy)),
-        (
-            "Efficacité",
-            format::unit(format::efficiency(energy, distance), 0, "Wh/km"),
-        ),
-    ]
+    DriveTotalsJson {
+        count,
+        distance_km: distance.unwrap_or(0.0),
+        duration_s: seconds.unwrap_or(0),
+        energy_kwh: energy,
+        wh_per_km: format::efficiency(energy, distance),
+    }
 }
 
-async fn charge_totals(
-    app: &AppState,
-    vehicle_id: i64,
-    bounds: &Bounds<'_>,
-) -> Vec<(&'static str, String)> {
+async fn charge_totals(app: &AppState, vehicle_id: i64, bounds: &Bounds<'_>) -> ChargeTotalsJson {
     let row: Option<ChargeTotals> = sqlx::query_as(&format!(
         "SELECT COUNT(*), SUM(c.energy_added_kwh), SUM(c.duration_s)::bigint, SUM(c.cost),
                     SUM(c.energy_added_kwh) FILTER (WHERE c.is_dc)
@@ -493,20 +460,20 @@ async fn charge_totals(
     .ok()
     .flatten();
     let Some((count, energy, seconds, cost, dc)) = row else {
-        return Vec::new();
+        return ChargeTotalsJson::default();
     };
     let share = match (energy, dc) {
         (Some(total), Some(dc)) if total > 0.0 => Some(dc / total * 100.0),
         (Some(total), None) if total > 0.0 => Some(0.0),
         _ => None,
     };
-    vec![
-        ("Charges", format::count(count)),
-        ("Énergie ajoutée", format::kwh(Some(energy.unwrap_or(0.0)))),
-        ("Branchée", format::duration(Some(seconds.unwrap_or(0)))),
-        ("Coût", format::money(cost)),
-        ("Part DC", format::percent(share)),
-    ]
+    ChargeTotalsJson {
+        count,
+        energy_added_kwh: energy.unwrap_or(0.0),
+        duration_s: seconds.unwrap_or(0),
+        cost,
+        dc_share_pct: share,
+    }
 }
 
 fn fmt_num(value: Option<f64>) -> String {
@@ -618,19 +585,40 @@ pub(crate) struct ListCursorJson {
     pub before_id: i64,
 }
 
-/// One page of the console list (same filters, sort and cursor as `/v/{id}/drives`).
+/// Totals over the whole filtered range of drives, ignoring the page cursor.
+#[derive(Serialize, utoipa::ToSchema, Default)]
+pub(crate) struct DriveTotalsJson {
+    pub count: i64,
+    pub distance_km: f64,
+    pub duration_s: i64,
+    pub energy_kwh: Option<f64>,
+    pub wh_per_km: Option<f64>,
+}
+
+/// Totals over the whole filtered range of charges, ignoring the page cursor.
+#[derive(Serialize, utoipa::ToSchema, Default)]
+pub(crate) struct ChargeTotalsJson {
+    pub count: i64,
+    pub energy_added_kwh: f64,
+    /// Time plugged in.
+    pub duration_s: i64,
+    pub cost: Option<f64>,
+    /// Share of the energy added on DC chargers.
+    pub dc_share_pct: Option<f64>,
+}
+
+/// One page of drives, with the list filters, sort and cursor.
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct DriveListJson {
     pub items: Vec<DriveRow>,
-    /// Totals over the whole filtered range, formatted in French.
-    pub totals: Vec<super::contract::FactJson>,
+    pub totals: DriveTotalsJson,
     pub next: Option<ListCursorJson>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct ChargeListJson {
     pub items: Vec<ChargeRow>,
-    pub totals: Vec<super::contract::FactJson>,
+    pub totals: ChargeTotalsJson,
     pub next: Option<ListCursorJson>,
 }
 
@@ -644,20 +632,10 @@ pub(crate) struct SplitCandidateJson {
     pub later_start: DateTime<Utc>,
     pub later_end: DateTime<Utc>,
     pub gap_secs: i64,
-    /// Distance between the two endpoints, formatted ("120 m").
-    pub gap: String,
-    /// Odometer difference, formatted.
-    pub odometer_delta: String,
-}
-
-fn facts(totals: Vec<(&'static str, String)>) -> Vec<super::contract::FactJson> {
-    totals
-        .into_iter()
-        .map(|(label, value)| super::contract::FactJson {
-            label: label.to_owned(),
-            value,
-        })
-        .collect()
+    /// Distance between the end of the first drive and the start of the second.
+    pub gap_m: Option<f64>,
+    /// Odometer difference over the gap.
+    pub odometer_delta_km: Option<f64>,
 }
 
 fn api_vehicle(id: i64) -> Result<(), super::ApiError> {
@@ -697,7 +675,7 @@ pub(crate) async fn api_drives(
         }
     });
     rows.truncate(PAGE);
-    let totals = facts(drive_totals(&app, id, &bounds).await);
+    let totals = drive_totals(&app, id, &bounds).await;
     Ok(axum::Json(DriveListJson {
         items: rows,
         totals,
@@ -734,7 +712,7 @@ pub(crate) async fn api_charges(
         }
     });
     rows.truncate(PAGE);
-    let totals = facts(charge_totals(&app, id, &bounds).await);
+    let totals = charge_totals(&app, id, &bounds).await;
     Ok(axum::Json(ChargeListJson {
         items: rows,
         totals,
@@ -767,8 +745,10 @@ pub(crate) async fn api_split_candidates(
                 later_start: row.later_start,
                 later_end: row.later_end,
                 gap_secs: row.gap_secs,
-                gap: gap_distance_label(row.gap_m),
-                odometer_delta: odometer_delta_label(row.odometer_delta_km),
+                gap_m: row
+                    .gap_m
+                    .filter(|metres| metres.is_finite() && *metres >= 0.0),
+                odometer_delta_km: row.odometer_delta_km.filter(|delta| delta.is_finite()),
             })
             .collect(),
     ))

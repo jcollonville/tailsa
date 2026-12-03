@@ -44,7 +44,16 @@ jobs:
             | tee /dev/stderr \
             | sed -nE -e 's/^([^ :]+\.rs):([0-9]+):([0-9]+): (error|warning): (.*)$/::error file=\1,line=\2,col=\3::\5/p' \
                 -e 's/^(error|thread .* panicked)(.*)$/::error::\1\2/p'
-      - run: cargo test --workspace --all-targets --locked
+      - name: cargo test (failures also shown as annotations)
+        env:
+          CARGO_TERM_COLOR: never
+        run: |
+          set -o pipefail
+          cargo test --workspace --all-targets --locked 2>&1 \
+            | tee /dev/stderr \
+            | sed -nE -e 's/^test (.*) \.\.\. FAILED$/::error::test failed: \1/p' \
+                -e "s/^thread '([^']*)' .*panicked at ([^:]+):([0-9]+):[0-9]+:$/::error file=\2,line=\3::panic in \1/p" \
+                -e 's/^(assertion .*|called .*|  left: .*| right: .*)$/::error::\1/p'
       - run: cargo doc --workspace --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings

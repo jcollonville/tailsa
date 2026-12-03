@@ -151,10 +151,6 @@ impl std::fmt::Debug for Config {
 }
 
 impl Config {
-    pub(crate) fn load() -> Result<Self, AppError> {
-        Self::from_map(&environment())
-    }
-
     /// Receiver cert and key are both set, and telemetry is turned on.
     pub(crate) fn telemetry_configured(&self) -> bool {
         self.telemetry_enabled
@@ -322,7 +318,10 @@ impl Config {
             ),
             token_store_path,
             token_encryption_key: optional(map, "TESLA_TOKEN_ENCRYPTION_KEY"),
-            ui_password: SecretString::from(required(map, "TESLA_LOGGER_UI_PASSWORD")?),
+            // Only used to create the first admin when the setup wizard did not.
+            ui_password: SecretString::from(
+                optional(map, "TESLA_LOGGER_UI_PASSWORD").unwrap_or_default(),
+            ),
             drive_fallback_poll: Duration::from_secs(bounded_secs(
                 map,
                 "POLL_DRIVE_FALLBACK_SECS",
@@ -445,10 +444,7 @@ impl Config {
     /// File that holds the generated encryption key when `TESLA_TOKEN_ENCRYPTION_KEY` is unset:
     /// `secret.key` next to `TESLA_TOKEN_STORE_PATH` (the `/data` volume in Docker).
     pub(crate) fn generated_key_path(&self) -> PathBuf {
-        self.token_store_path
-            .parent()
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .map_or_else(|| PathBuf::from("secret.key"), |dir| dir.join("secret.key"))
+        key_path_next_to(&self.token_store_path)
     }
 
     /// Makes sure secrets at rest are always encrypted. Without `TESLA_TOKEN_ENCRYPTION_KEY`,
@@ -462,30 +458,9 @@ impl Config {
         {
             return Ok("environment");
         }
-        let path = self.generated_key_path();
-        match std::fs::read_to_string(&path) {
-            Ok(text) => {
-                let key = text.trim().to_owned();
-                if key.is_empty() {
-                    return Err(AppError::message(format!(
-                        "{} is empty; delete it only if no token was ever stored with it",
-                        path.display()
-                    )));
-                }
-                self.token_encryption_key = Some(key);
-                Ok("file")
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                let key = crate::crypto::generate_key_hex()?;
-                crate::crypto::write_new_secret(&path, &key)?;
-                self.token_encryption_key = Some(key);
-                Ok("generated")
-            }
-            Err(err) => Err(AppError::message(format!(
-                "cannot read {}: {err}",
-                path.display()
-            ))),
-        }
+        let (key, source) = load_or_create_key(&self.generated_key_path())?;
+        self.token_encryption_key = Some(key);
+        Ok(source)
     }
 
     pub(crate) fn public_settings(&self, admin: bool) -> Vec<PublicSetting> {
@@ -740,6 +715,49 @@ fn unquote(value: &str) -> String {
         }
     }
     value.to_owned()
+}
+
+fn key_path_next_to(token_store_path: &std::path::Path) -> PathBuf {
+    token_store_path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .map_or_else(|| PathBuf::from("secret.key"), |dir| dir.join("secret.key"))
+}
+
+/// The encryption key from the environment map, or from (or into) the generated key file,
+/// before a full [`Config`] can be parsed. Returns the key and where it came from.
+pub(crate) fn encryption_key_from_map(
+    map: &BTreeMap<String, String>,
+) -> Result<(String, &'static str), AppError> {
+    if let Some(key) = optional(map, "TESLA_TOKEN_ENCRYPTION_KEY") {
+        return Ok((key, "environment"));
+    }
+    let store = optional(map, "TESLA_TOKEN_STORE_PATH").unwrap_or_else(|| "tokens.json".to_owned());
+    load_or_create_key(&key_path_next_to(std::path::Path::new(&store)))
+}
+
+fn load_or_create_key(path: &std::path::Path) -> Result<(String, &'static str), AppError> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => {
+            let key = text.trim().to_owned();
+            if key.is_empty() {
+                return Err(AppError::message(format!(
+                    "{} is empty; delete it only if no token was ever stored with it",
+                    path.display()
+                )));
+            }
+            Ok((key, "file"))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            let key = crate::crypto::generate_key_hex()?;
+            crate::crypto::write_new_secret(path, &key)?;
+            Ok((key, "generated"))
+        }
+        Err(err) => Err(AppError::message(format!(
+            "cannot read {}: {err}",
+            path.display()
+        ))),
+    }
 }
 
 fn required(map: &BTreeMap<String, String>, key: &'static str) -> Result<String, AppError> {

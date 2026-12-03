@@ -77,7 +77,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             from_drives,
         } => fetch_dem(tiles, bbox, from_drives).await?,
         Command::RegisterPartner => {
-            let config = Config::load()?;
+            let config = crate::app::configure(false).await?;
             crate::partner::register(&config).await?;
             println!(
                 "registered domain={}",
@@ -382,7 +382,7 @@ async fn fill_drive_temps(apply: bool, batch: i64) -> Result<(), AppError> {
 }
 
 async fn geocoder(pool: &sqlx::PgPool) -> Result<crate::geocode::Geocoder, AppError> {
-    let boot = std::sync::Arc::new(Config::load()?);
+    let boot = std::sync::Arc::new(crate::app::configure(false).await?);
     let runtime =
         crate::settings::RuntimeConfig::load(pool.clone(), std::sync::Arc::clone(&boot)).await?;
     crate::geocode::Geocoder::from_runtime(runtime.subscribe(), &boot)

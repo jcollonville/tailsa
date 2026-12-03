@@ -22,15 +22,6 @@ ask() {
     printf '%s' "$answer"
 }
 
-ask_secret() {
-    printf '%s: ' "$1" >/dev/tty
-    stty -echo </dev/tty 2>/dev/null || true
-    IFS= read -r answer </dev/tty || answer=
-    stty echo </dev/tty 2>/dev/null || true
-    printf '\n' >/dev/tty
-    printf '%s' "$answer"
-}
-
 random_hex() {
     if command -v openssl >/dev/null 2>&1; then openssl rand -hex "$1"
     else od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; fi
@@ -52,48 +43,23 @@ done
 if [ -f .env ]; then
     say ".env already exists: keeping it."
 else
-    say ""
-    say "tesla-logger setup. You need a Tesla developer application"
-    say "(https://developer.tesla.com) with this redirect URI registered:"
-    say "    https://<your domain>/auth/callback"
-    say ""
     domain=$(ask "Public domain name pointing at this server (e.g. tesla.example.com)")
     case $domain in
         ""|*/*|*:*|*" "*) die "enter a bare host name, without https:// or a path" ;;
     esac
-    region=$(ask "Tesla account region: eu, na or cn" "eu")
-    case $region in
-        eu) audience=https://fleet-api.prd.eu.vn.cloud.tesla.com ;;
-        na) audience=https://fleet-api.prd.na.vn.cloud.tesla.com ;;
-        cn) audience=https://fleet-api.prd.cn.vn.cloud.tesla.cn ;;
-        *) die "region must be eu, na or cn" ;;
-    esac
-    client_id=$(ask "Tesla application client ID")
-    [ -n "$client_id" ] || die "the client ID is required"
-    client_secret=$(ask_secret "Tesla application client secret (hidden)")
-    [ -n "$client_secret" ] || die "the client secret is required"
-    case $client_secret in *"'"*) die "the client secret contains a quote; edit .env by hand" ;; esac
     timezone=$(ask "Time zone for statistics" "${TZ:-Europe/Paris}")
-
-    admin_password=$(random_hex 12)
     umask 077
     cat > .env <<ENV
 # Written by install.sh. Keep this file private; it holds secrets.
+# The Tesla application and the first account are entered in the web setup wizard.
 TESLA_DOMAIN=$domain
 TESLA_PUBLIC_BASE_URL=https://$domain
-TESLA_FLEET_AUDIENCE=$audience
-TESLA_CLIENT_ID=$client_id
-TESLA_CLIENT_SECRET='$client_secret'
 TESLA_TIMEZONE=$timezone
-# First sign-in password for the "admin" account; you must change it at first sign-in.
-TESLA_LOGGER_UI_PASSWORD=$admin_password
 POSTGRES_PASSWORD=$(random_hex 24)
 # Pin a release (e.g. 1.0.0) instead of following latest.
 TESLA_LOGGER_VERSION=latest
 BACKUP_KEEP_DAYS=14
 ENV
-    say ""
-    say "First sign-in: user 'admin', password '$admin_password' (you will be asked to change it)."
 fi
 
 mkdir -p backups
@@ -105,7 +71,21 @@ docker compose up -d
 
 domain=$(sed -n 's/^TESLA_DOMAIN=//p' .env)
 say ""
-say "Done. Open https://$domain once the certificate is issued (usually under a minute)."
-say "Next steps in the web interface: Connexion Tesla → register the application,"
-say "sign in with Tesla, then add the virtual key to each car."
+say "waiting for the setup code…"
+code=""
+for _ in $(seq 1 30); do
+    code=$(docker compose logs --no-color tesla-logger 2>/dev/null \
+        | sed -n 's/.*setup_code=\([0-9A-F-]*\).*/\1/p' | tail -n 1)
+    [ -n "$code" ] && break
+    if docker compose logs --no-color tesla-logger 2>/dev/null | grep -q "fleet data source"; then break; fi
+    sleep 2
+done
+say ""
+if [ -n "$code" ]; then
+    say "Open https://$domain and enter the setup code: $code"
+    say "The wizard asks for your Tesla application (https://developer.tesla.com,"
+    say "redirect URI https://$domain/auth/callback) and creates your account."
+else
+    say "Open https://$domain to sign in."
+fi
 say "Backups are written daily to $DIR/backups."

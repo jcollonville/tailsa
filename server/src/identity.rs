@@ -80,6 +80,11 @@ pub(crate) async fn bootstrap(pool: &PgPool, config: &Config) -> Result<(), AppE
     if count.0 > 0 {
         return Ok(());
     }
+    if config.ui_password.expose_secret().trim().is_empty() {
+        return Err(AppError::message(
+            "no account yet: finish the setup wizard or set TESLA_LOGGER_UI_PASSWORD",
+        ));
+    }
     let hash = hash_password(config.ui_password.expose_secret())?;
     let id: (i64,) = sqlx::query_as(
         "INSERT INTO users (username, password_hash, role, must_change_password)
@@ -103,6 +108,50 @@ pub(crate) async fn bootstrap(pool: &PgPool, config: &Config) -> Result<(), AppE
         .await?;
     audit(pool, Some(id.0), "bootstrap", "ok", "{}").await;
     Ok(())
+}
+
+/// Creates the first admin from the setup wizard. Does nothing once any user exists.
+/// Returns true when the account was created.
+pub(crate) async fn create_first_admin(
+    pool: &PgPool,
+    username: &str,
+    password: &str,
+) -> Result<bool, AppError> {
+    let hash = hash_password(password)?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("LOCK TABLE users IN EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+    let (count,): (i64,) = sqlx::query_as("SELECT count(*) FROM users")
+        .fetch_one(&mut *tx)
+        .await?;
+    if count > 0 {
+        return Ok(false);
+    }
+    let (id,): (i64,) = sqlx::query_as(
+        "INSERT INTO users (username, password_hash, role, must_change_password)
+         VALUES ($1, $2, 'admin', false)
+         RETURNING id",
+    )
+    .bind(username)
+    .bind(hash)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO vehicle_access (user_id, vehicle_id, role)
+         SELECT $1, id, 'owner' FROM vehicles
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE api_tokens SET user_id = $1 WHERE user_id IS NULL")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    audit(pool, Some(id), "setup.admin", "ok", "{}").await;
+    Ok(true)
 }
 
 pub(crate) async fn login(

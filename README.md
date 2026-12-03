@@ -210,7 +210,16 @@ The Tesla CA bundles are the ones shipped with the reference server. This exampl
 
 #### Logger environment
 
-Required:
+Only `DATABASE_URL` is required to start. When the Tesla application settings
+(`TESLA_CLIENT_ID`, `TESLA_CLIENT_SECRET`, `TESLA_DOMAIN`, `TESLA_FLEET_AUDIENCE`) or the
+first account are missing, the logger serves a **setup wizard** on `TESLA_LISTEN_ADDR`
+instead of the console. It is protected by a one-time setup code printed in the log
+(`setup required … setup_code=XXXX-…`; set `TESLA_SETUP_CODE`, at least 12 characters, to
+choose it). The answers are stored in the `installation` table, the client secret sealed
+with the encryption key, and the logger then starts normally. An environment variable
+always wins over a stored answer.
+
+Settings (environment, or the setup wizard):
 
 | Variable | Purpose |
 | --- | --- |
@@ -219,7 +228,7 @@ Required:
 | `TESLA_FLEET_AUDIENCE` | Fleet API base URL. One of `https://fleet-api.prd.na.vn.cloud.tesla.com`, `https://fleet-api.prd.eu.vn.cloud.tesla.com`, `https://fleet-api.prd.cn.vn.cloud.tesla.cn`. A trailing slash is accepted. This chooses the region |
 | `TESLA_DOMAIN` | Bare hostname used in the Fleet redirect. No scheme, path, or spaces. `https://<TESLA_DOMAIN>/auth/callback` must be registered on the application |
 | `DATABASE_URL` | Postgres URL the process can open |
-| `TESLA_LOGGER_UI_PASSWORD` | Password for the status UI. This is not the Tesla account password |
+| `TESLA_LOGGER_UI_PASSWORD` | Optional. Password of the first `admin` account when the setup wizard did not create one (it must be changed at first sign-in). This is not the Tesla account password |
 
 Optional:
 

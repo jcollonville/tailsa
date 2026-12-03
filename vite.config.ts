@@ -34,13 +34,34 @@ function version(): Plugin {
   };
 }
 
+/**
+ * Emits dist/sw.js from sw/service-worker.js. The cache name carries the package
+ * version and the revision, so every release replaces the previous cache.
+ */
+function serviceWorker(): Plugin {
+  return {
+    name: "tailsa-service-worker",
+    apply: "build",
+    generateBundle() {
+      const pkg = JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8")) as { version: string };
+      const revision = (process.env["TAILSA_REVISION"] ?? "dev").slice(0, 12).replace(/[^0-9A-Za-z.-]/g, "");
+      const stamp = revision === "dev" ? String(Date.now()) : revision;
+      const source = readFileSync(new URL("sw/service-worker.js", import.meta.url), "utf8").replace(
+        "__TAILSA_CACHE__",
+        `tailsa-${pkg.version}-${stamp}`,
+      );
+      this.emitFile({ type: "asset", fileName: "sw.js", source });
+    },
+  };
+}
+
 const devServer = process.env["TAILSA_DEV_SERVER"] ?? "http://127.0.0.1:4000";
 
 // Served by the tesla-rs server under /app. The build must not need any inline
 // script or style: the server CSP is `script-src 'self' 'nonce-…'; style-src 'self'`.
 export default defineConfig({
   base: "/app/",
-  plugins: [tokens(), version()],
+  plugins: [tokens(), version(), serviceWorker()],
   build: {
     outDir: "dist",
     emptyOutDir: true,

@@ -16,6 +16,8 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   actions are pinned by commit.
 
 ### Deployment
+- First-run setup wizard: only `DATABASE_URL` is required. The Tesla application and
+  the first account are entered in the browser, protected by a setup code from the log.
 - `deploy/`: Compose with Caddy (automatic HTTPS), daily backups, hardened containers,
   and `install.sh`.
 - Images for `linux/arm64` in addition to `linux/amd64`.

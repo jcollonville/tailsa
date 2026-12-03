@@ -30,6 +30,7 @@ mod http;
 mod identity;
 mod import;
 mod ingest;
+mod install;
 mod logs;
 mod mqtt;
 mod partner;

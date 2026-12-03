@@ -66,7 +66,7 @@ pub(crate) struct Inner {
 }
 
 pub(crate) async fn serve(logs: LogBuffer) -> Result<(), AppError> {
-    let mut config = Config::load()?;
+    let mut config = configure(true).await?;
     let key_source = config.ensure_encryption_key()?;
     if key_source == "generated" {
         tracing::warn!(
@@ -170,6 +170,59 @@ pub(crate) async fn serve(logs: LogBuffer) -> Result<(), AppError> {
     let _ = mqtt_task.await;
     let _ = grace_task.await;
     Ok(())
+}
+
+/// Loads the configuration: the environment, completed by the answers stored by the
+/// first-run setup wizard. With `wizard`, the wizard is served until the Tesla
+/// application and the first account are known; only `DATABASE_URL` is required.
+pub(crate) async fn configure(wizard: bool) -> Result<Config, AppError> {
+    let env = crate::config::environment();
+    let database_url = env
+        .get("DATABASE_URL")
+        .filter(|url| !url.trim().is_empty())
+        .cloned()
+        .ok_or_else(|| AppError::message("DATABASE_URL is required"))?;
+    let (key_material, source) = crate::config::encryption_key_from_map(&env)?;
+    if source == "generated" {
+        tracing::warn!(
+            "generated the encryption key for secrets at rest; back it up with the database"
+        );
+    }
+    let key = crate::crypto::derive_encryption_key(&key_material)?;
+    let db = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&database_url)
+        .await?;
+    sqlx::migrate!("./migrations").run(&db).await?;
+    loop {
+        let mut map = env.clone();
+        crate::install::merge_stored(&db, &key, &mut map).await?;
+        let needs = crate::install::needs(&db, &map).await?;
+        if !wizard || !needs.any() {
+            db.close().await;
+            return Config::from_map(&map);
+        }
+        let listen: std::net::SocketAddr = map
+            .get("TESLA_LISTEN_ADDR")
+            .map_or("0.0.0.0:4000", String::as_str)
+            .parse()
+            .map_err(|_| AppError::message("TESLA_LISTEN_ADDR is not a socket address"))?;
+        let key_path = std::path::PathBuf::from(
+            map.get("TESLA_PRIVATE_KEY_PATH")
+                .filter(|path| !path.trim().is_empty())
+                .map_or("private-key.pem", String::as_str),
+        );
+        crate::crypto::ensure_private_key(&key_path)?;
+        let public_key = read_public_key(&key_path)?;
+        crate::install::run(
+            listen,
+            db.clone(),
+            crate::crypto::derive_encryption_key(&key_material)?,
+            needs,
+            public_key,
+        )
+        .await?;
+    }
 }
 
 pub(crate) async fn build(config: Config, logs: LogBuffer) -> Result<AppState, AppError> {

@@ -25,9 +25,10 @@ curl -fsSLO https://raw.githubusercontent.com/jcollonville/tesla-rs/main/deploy/
 sh install.sh
 ```
 
-The script asks for the domain, region, client ID and secret, generates every other
-secret in `.env` (mode 0600), and starts the stack. It prints the first `admin`
-password; you choose a new one at first sign-in.
+The script asks for the domain and time zone, generates the other secrets in `.env`
+(mode 0600), starts the stack and prints a **setup code**. Open `https://<domain>`,
+enter the code, then the Tesla application's client ID and secret, and choose your
+account. (Lost the code? `docker compose logs tesla-logger | grep setup_code`.)
 
 Then, in the web interface, **Connexion Tesla**: register the application with Tesla,
 sign in with your Tesla account, and add the virtual key to each car (QR code).

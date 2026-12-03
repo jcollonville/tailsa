@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiError, AuthRequiredError } from "../api/client.js";
 import { a11yProblems, fakeApi, info, me, session, settle, vehicles } from "../test/fixtures.js";
+import { setLocalePreference, useLocaleForTests } from "../i18n/i18n.js";
 import "./tailsa-app.js";
 import { TailsaApp, isTextEntry } from "./tailsa-app.js";
 
@@ -378,5 +379,79 @@ describe("<tailsa-app> on a phone", () => {
     // No motion on tab change (the shared sheet only cuts motion under prefers-reduced-motion).
     const own = [TailsaApp.styles].flat(3).at(-1);
     expect(own && "cssText" in own ? own.cssText : "").not.toMatch(/transition|animation/);
+  });
+});
+
+describe("<tailsa-app> navigation and back", () => {
+  async function start(path: string, api = fakeApi()): Promise<TailsaApp> {
+    history.replaceState(null, "", path);
+    const el = document.createElement("tailsa-app");
+    el.liveFeed = () => ({ start: () => undefined, stop: () => undefined });
+    el.api = api;
+    document.body.append(el);
+    await settle(el);
+    return el;
+  }
+  const back = (el: TailsaApp) => el.shadowRoot?.querySelector<HTMLAnchorElement>("main > a.back");
+
+  it("shows no back link on a top page, and one to the parent elsewhere", async () => {
+    const el = await start("/");
+    expect(back(el)).toBeNull();
+    el.go("/v/1/drives/7");
+    await settle(el);
+    expect(back(el)?.getAttribute("href")).toBe("/v/1/drives");
+    expect(back(el)?.textContent.trim()).toBe("Trajets");
+    expect(back(el)?.getAttribute("aria-label")).toBe("Retour : Trajets");
+  });
+
+  it("opens the parent when the page was reached directly, keeping the list filters seen before", async () => {
+    const el = await start("/v/1/drives?source=manual");
+    el.go("/v/1/stats");
+    await settle(el);
+    el.go("/v/1/drives/7");
+    await settle(el);
+    expect(back(el)?.getAttribute("href")).toBe("/v/1/drives?source=manual");
+    back(el)?.click();
+    await settle(el);
+    expect(location.pathname + location.search).toBe("/v/1/drives?source=manual");
+    expect(el.shadowRoot?.querySelector("screen-list")).not.toBeNull();
+  });
+
+  it("goes back in history when the previous page is the parent", async () => {
+    const el = await start("/v/1/drives");
+    el.go("/v/1/drives/7");
+    await settle(el);
+    const before = history.length;
+    let wentBack = false;
+    const original = history.back.bind(history);
+    history.back = () => {
+      wentBack = true;
+      original();
+    };
+    back(el)?.click();
+    history.back = original;
+    expect(wentBack).toBe(true);
+    expect(history.length).toBe(before);
+  });
+
+  it("marks the current page in the account menu and closes it with Escape", async () => {
+    const el = await start("/settings");
+    const menu = el.shadowRoot?.querySelector<HTMLDetailsElement>("details.menu");
+    const current = menu?.querySelector('a[aria-current="page"]');
+    expect(current?.textContent.trim()).toBe("Réglages");
+    if (menu) menu.open = true;
+    dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(menu?.open).toBe(false);
+  });
+
+  it("switches the whole interface when the language changes", async () => {
+    const el = await start("/v/1/drives");
+    setLocalePreference("en");
+    await settle(el);
+    const labels = [...(el.shadowRoot?.querySelectorAll("details.menu a") ?? [])].map((a) => a.textContent.trim());
+    expect(labels).toContain("Settings");
+    expect(el.shadowRoot?.querySelector("screen-list")?.shadowRoot?.querySelector("h1")?.textContent).toBe("Drives");
+    localStorage.clear();
+    useLocaleForTests("fr");
   });
 });

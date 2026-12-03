@@ -151,10 +151,46 @@ export const shared = css`
     background: var(--ts-surface);
     font-size: max(16px, var(--ts-text-base));
   }
+  select {
+    -webkit-appearance: none;
+    appearance: none;
+    padding-right: 36px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23808389' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 16px;
+    cursor: pointer;
+  }
   input:hover,
   select:hover,
   textarea:hover {
     border-color: var(--ts-text);
+  }
+  details > summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+    cursor: pointer;
+    font-weight: 500;
+  }
+  details > summary::-webkit-details-marker {
+    display: none;
+  }
+  details > summary::after {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-right: 4px;
+    border-right: 2px solid var(--ts-muted);
+    border-bottom: 2px solid var(--ts-muted);
+    transform: translateY(-2px) rotate(45deg);
+  }
+  details[open] > summary::after {
+    transform: translateY(2px) rotate(-135deg);
   }
   .visually-hidden {
     position: absolute !important;

@@ -5,6 +5,7 @@ import "../components/ts-mini-map.js";
 import "../components/ts-rows.js";
 import "../components/ts-summary-strip.js";
 import "../components/ts-vehicle-card.js";
+import { t } from "../i18n/i18n.js";
 import { Screen, type Load, type RefreshOptions } from "./common.js";
 
 /** Vehicle overview: hero card, position, last drive and charge, month totals. */
@@ -34,43 +35,43 @@ export class ScreenOverview extends Screen {
   }
 
   override render() {
-    return this.show(this.load, "Vue d'ensemble", (car) => {
+    return this.show(this.load, t("overview.title"), (car) => {
       const v = this.vehicle;
       return html`<div class="stack">
-        <h1 class="visually-hidden">${car.name} : vue d'ensemble</h1>
+        <h1 class="visually-hidden">${t("overview.heading", car.name)}</h1>
         ${car.telemetry_notice ? this.telemetryNotice(car.telemetry_notice) : nothing}
-        ${car.last_error ? html`<p class="notice alert" role="alert"><strong>Erreur :</strong> ${car.last_error}</p>` : nothing}
+        ${car.last_error ? html`<p class="notice alert" role="alert"><strong>${t("common.errorLabel")}</strong> ${car.last_error}</p>` : nothing}
         <div class="grid-2">
           <ts-vehicle-card .summary=${car}></ts-vehicle-card>
           <section class="card" aria-labelledby="where">
-            <h2 id="where">Position</h2>
+            <h2 id="where">${t("overview.position")}</h2>
             <ts-mini-map .model=${car.mini_map}></ts-mini-map>
             ${car.place
               ? html`<p><strong>${car.place.name}</strong>${car.place.detail ? html`<br /><span class="muted">${car.place.detail}</span>` : nothing}</p>`
-              : html`<p class="muted">Position inconnue</p>`}
+              : html`<p class="muted">${t("overview.unknownPosition")}</p>`}
           </section>
         </div>
         <div class="grid-2">
           <ts-recent-card
-            heading="Dernier trajet"
-            empty="Aucun trajet enregistré."
+            heading=${t("overview.lastDrive")}
+            empty=${t("overview.noDrive")}
             .recent=${car.last_drive ?? null}
             href=${car.last_drive ? href({ name: "drive", vehicle: v, id: car.last_drive.id }) : ""}
             list-href=${href(listRoute("drives", v))}
-            list-label="Tous les trajets"
+            list-label=${t("overview.allDrives")}
           ></ts-recent-card>
           <ts-recent-card
-            heading="Dernière charge"
-            empty="Aucune charge enregistrée."
+            heading=${t("overview.lastCharge")}
+            empty=${t("overview.noCharge")}
             .recent=${car.last_charge ?? null}
             href=${car.last_charge ? href({ name: "charge", vehicle: v, id: car.last_charge.id }) : ""}
             list-href=${href(listRoute("charges", v))}
-            list-label="Toutes les charges"
+            list-label=${t("overview.allCharges")}
           ></ts-recent-card>
         </div>
         ${car.month.length > 0
           ? html`<section class="card" aria-labelledby="month">
-              <h2 id="month">Ce mois-ci</h2>
+              <h2 id="month">${t("overview.month")}</h2>
               <ts-summary-strip .facts=${car.month}></ts-summary-strip>
             </section>`
           : nothing}
@@ -80,7 +81,7 @@ export class ScreenOverview extends Screen {
 
   private telemetryNotice(notice: NonNullable<Summary["telemetry_notice"]>) {
     return html`<p class=${notice.alert ? "notice alert" : "notice"} role=${notice.alert ? "alert" : "status"}>
-      ${notice.alert ? html`<strong>Attention :</strong> ` : nothing}${notice.text}
+      ${notice.alert ? html`<strong>${t("common.warningLabel")}</strong> ` : nothing}${notice.text}
     </p>`;
   }
 }

@@ -43,6 +43,8 @@ export function isTextEntry(el: Element | null | undefined): boolean {
 
 interface Section extends NavItem {
   icon: IconName;
+  /** Shorter caption under the icon in the bottom bar. */
+  short?: string;
 }
 
 export interface Feed {
@@ -133,6 +135,15 @@ export class TailsaApp extends LitElement {
       .car select {
         min-width: 0;
         max-width: 16rem;
+        min-height: 40px;
+        border-color: transparent;
+        border-radius: var(--ts-radius-pill);
+        background-color: var(--ts-surface-2);
+        font-size: var(--ts-text-sm);
+        font-weight: 500;
+      }
+      .car select:hover {
+        border-color: var(--ts-control-border);
       }
       .spacer {
         flex: 1;
@@ -156,7 +167,8 @@ export class TailsaApp extends LitElement {
         font-size: var(--ts-text-sm);
         font-weight: 500;
       }
-      details.menu summary::-webkit-details-marker {
+      details.menu summary::-webkit-details-marker,
+      details.menu > summary::after {
         display: none;
       }
       details.menu summary:hover,
@@ -416,6 +428,12 @@ export class TailsaApp extends LitElement {
           font-size: 0.6875rem;
           font-weight: 500;
           text-decoration: none;
+        }
+        .tabbar .label {
+          max-width: 100%;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
         }
         .pill {
           display: inline-flex;
@@ -730,7 +748,7 @@ export class TailsaApp extends LitElement {
     if (vehicle === null) return [];
     const name = this.route.name;
     return [
-      { label: t("nav.overview"), icon: "gauge", href: href({ name: "overview", vehicle }), current: name === "overview" },
+      { label: t("nav.overview"), short: t("nav.overviewShort"), icon: "gauge", href: href({ name: "overview", vehicle }), current: name === "overview" },
       {
         label: t("nav.drives"),
         icon: "route",
@@ -814,7 +832,7 @@ export class TailsaApp extends LitElement {
             (item) => html`<li>
               <a href=${item.href} aria-label=${item.label} aria-current=${item.current ? "page" : nothing}
                 ><span class="pill">${icon(item.icon, item.current)}</span
-                ><span class="label" aria-hidden="true">${item.label}</span></a
+                ><span class="label" aria-hidden="true">${item.short ?? item.label}</span></a
               >
             </li>`,
           )}

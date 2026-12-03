@@ -1,4 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
+import { t } from "../i18n/i18n.js";
 
 /**
  * A pending confirmation. Every deletion names what it deletes; `typed` asks the user to type a
@@ -30,7 +31,7 @@ export function confirmDialog(host: ConfirmHost, busy: boolean): TemplateResult 
       if (input?.value.trim() !== pending.typed.expected) {
         input?.setAttribute("aria-invalid", "true");
         const error = host.shadowRoot?.querySelector<HTMLElement>("#confirm-typed-error");
-        if (error) error.textContent = `Erreur : tapez exactement « ${pending.typed.expected} ».`;
+        if (error) error.textContent = t("confirm.typedError", pending.typed.expected);
         input?.focus();
         return;
       }
@@ -54,7 +55,7 @@ export function confirmDialog(host: ConfirmHost, busy: boolean): TemplateResult 
         : nothing}
       <div class="actions">
         <button type="submit" class=${pending.danger ? "danger" : "primary"} ?disabled=${busy}>${pending.confirmLabel}</button>
-        <button type="button" @click=${cancel}>Annuler</button>
+        <button type="button" @click=${cancel}>${t("confirm.cancel")}</button>
       </div>
     </form>
   </dialog>`;

@@ -3,6 +3,7 @@ import type { Summary, Vehicle } from "../api/client.js";
 import { href } from "../app/routes.js";
 import "../components/ts-summary-strip.js";
 import "../components/ts-vehicle-card.js";
+import { t } from "../i18n/i18n.js";
 import { Screen, type Load, type RefreshOptions } from "./common.js";
 
 /** Fleet home: one card per vehicle the user can see. */
@@ -27,13 +28,13 @@ export class ScreenFleet extends Screen {
     const ids = this.vehicles.map((vehicle) => vehicle.id);
     const load = await this.fetch((api) => Promise.all(ids.map((id) => api.summary(id))));
     this.load = this.settle(this.load, load, quiet);
-    if (!quiet) this.announceTitle("Flotte");
+    if (!quiet) this.announceTitle(t("fleet.title"));
   }
 
   override render() {
-    return this.show(this.load, "Flotte", (cars) => html`<div class="stack">
-      <h1>Flotte</h1>
-      ${cars.length === 0 ? html`<p class="notice">Aucune voiture n'est encore reliée à ce compte. Ajoutez-en une depuis la <a href="/connection">connexion Tesla</a>.</p>` : nothing}
+    return this.show(this.load, t("fleet.title"), (cars) => html`<div class="stack">
+      <h1>${t("fleet.title")}</h1>
+      ${cars.length === 0 ? html`<p class="notice">${t("fleet.empty")} <a href="/connection">${t("fleet.emptyLink")}</a>.</p>` : nothing}
       <ul class="grid-2 plain">
         ${cars.map(
           (car) => html`<li class="stack">

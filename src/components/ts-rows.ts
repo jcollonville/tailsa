@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing, svg } from "lit";
+import { LocaleController, t } from "../i18n/i18n.js";
 import type { Charge, ChargeRow, Drive, DriveRow, Schemas } from "../api/client.js";
 import { clock, dayLabel, duration, efficiency, fmt, number, place, unit } from "../lib/format.js";
 import { shared } from "../theme/shared.js";
@@ -18,14 +19,16 @@ const rowStyles = css`
     gap: 4px 12px;
     min-height: 44px;
     padding: 12px;
-    border-radius: 12px;
+    border-radius: var(--ts-radius);
     color: inherit;
     text-decoration: none;
     background: var(--ts-surface);
-    border: 1px solid color-mix(in srgb, var(--ts-text) 10%, transparent);
+    border: 1px solid var(--ts-hairline);
+    box-shadow: var(--ts-shadow-1);
   }
   a:hover {
     border-color: var(--ts-control-border);
+    box-shadow: var(--ts-shadow-2);
   }
   .times {
     grid-area: times;
@@ -44,12 +47,7 @@ const rowStyles = css`
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .route .start::before {
-    content: "De ";
-    color: var(--ts-muted);
-  }
-  .route .end::before {
-    content: "À ";
+  .route .lead {
     color: var(--ts-muted);
   }
   .figures {
@@ -67,7 +65,7 @@ const rowStyles = css`
     display: flex;
     flex-wrap: wrap;
     gap: 4px 16px;
-    font-size: 0.875rem;
+    font-size: var(--ts-text-sm);
   }
   .label {
     color: var(--ts-muted);
@@ -104,7 +102,7 @@ function batterySpan(start: number | null | undefined, end: number | null | unde
 
 /** Mean outside temperature, whole degrees and no colour: « 4 °C » or « non mesurée ». */
 function outsideTemp(celsius: number | null | undefined): string {
-  return typeof celsius === "number" && Number.isFinite(celsius) ? unit(celsius, 0, "°C") : "non mesurée";
+  return typeof celsius === "number" && Number.isFinite(celsius) ? unit(celsius, 0, "°C") : t("rows.notMeasured");
 }
 
 function times(startAt: string, endAt: string | null | undefined, timeZone: string) {
@@ -116,6 +114,8 @@ function times(startAt: string, endAt: string | null | undefined, timeZone: stri
 
 /** One drive in a day list. The whole row is a single link. */
 export class TsDriveRow extends LitElement {
+  /** Re-render when the language changes. */
+  protected readonly i18n = new LocaleController(this);
   static override styles = [shared, rowStyles];
   static override properties = { drive: { attribute: false }, href: {}, timeZone: { attribute: "time-zone" } };
 
@@ -133,21 +133,21 @@ export class TsDriveRow extends LitElement {
   override render() {
     const drive = this.drive;
     if (drive === null) return nothing;
-    const from = place(drive.start_address, drive.start_geofence)?.name ?? "Lieu inconnu";
-    const to = drive.end_at ? (place(drive.end_address, drive.end_geofence)?.name ?? "Lieu inconnu") : "En route";
+    const from = place(drive.start_address, drive.start_geofence)?.name ?? t("rows.unknownPlace");
+    const to = drive.end_at ? (place(drive.end_address, drive.end_geofence)?.name ?? t("rows.unknownPlace")) : t("rows.onTheWay");
     const wh = efficiency(drive.energy_used_kwh, drive.distance_km);
     return html`<a href=${this.href}>
       ${times(drive.start_at, drive.end_at, this.timeZone)}
-      <span class="route"><span class="start">${from}</span><span class="end">${to}</span></span>
+      <span class="route"><span class="start"><span class="lead">${t("drive.from")} </span>${from}</span><span class="end"><span class="lead">${t("drive.to")} </span>${to}</span></span>
       <span class="figures">
         <span class="figure">${fmt.distance(drive.distance_km)}</span>
         <span class="muted">${duration(drive.duration_s)}</span>
       </span>
       <span class="stats">
-        <span><span class="label">Énergie</span>${fmt.energy(drive.energy_used_kwh)}</span>
-        <span><span class="label">Conso.</span>${wh === null ? "—" : unit(wh, 0, "Wh/km")}</span>
-        <span><span class="label">Temp. ext.</span><span class="temp muted">${outsideTemp(drive.outside_temp_avg_c)}</span></span>
-        <span><span class="label">Batterie</span>${batterySpan(drive.start_battery_level, drive.end_battery_level)}</span>
+        <span><span class="label">${t("rows.energy")}</span>${fmt.energy(drive.energy_used_kwh)}</span>
+        <span><span class="label">${t("rows.consumption")}</span>${wh === null ? "—" : unit(wh, 0, "Wh/km")}</span>
+        <span><span class="label">${t("rows.outside")}</span><span class="temp muted">${outsideTemp(drive.outside_temp_avg_c)}</span></span>
+        <span><span class="label">${t("rows.battery")}</span>${batterySpan(drive.start_battery_level, drive.end_battery_level)}</span>
       </span>
     </a>`;
   }
@@ -155,6 +155,8 @@ export class TsDriveRow extends LitElement {
 
 /** One charging session in a day list. */
 export class TsChargeRow extends LitElement {
+  /** Re-render when the language changes. */
+  protected readonly i18n = new LocaleController(this);
   static override styles = [shared, rowStyles];
   static override properties = { charge: { attribute: false }, href: {}, timeZone: { attribute: "time-zone" } };
 
@@ -172,9 +174,9 @@ export class TsChargeRow extends LitElement {
   override render() {
     const charge = this.charge;
     if (charge === null) return nothing;
-    const where = place(charge.address, charge.geofence)?.name ?? "Lieu inconnu";
+    const where = place(charge.address, charge.geofence)?.name ?? t("rows.unknownPlace");
     const added = charge.energy_added_kwh;
-    const figure = typeof added === "number" ? `+${fmt.energy(added)}` : charge.end_at ? "—" : "En cours";
+    const figure = typeof added === "number" ? `+${fmt.energy(added)}` : charge.end_at ? "—" : t("rows.inProgress");
     const dc = charge.is_dc === true;
     const kind = charge.charger_type ?? (charge.is_dc === false ? "AC" : "");
     return html`<a href=${this.href}>
@@ -188,9 +190,9 @@ export class TsChargeRow extends LitElement {
         <span class="muted">${duration(charge.duration_s)}</span>
       </span>
       <span class="stats">
-        <span><span class="label">Batterie</span>${batterySpan(charge.start_battery_level, charge.end_battery_level)}</span>
-        <span><span class="label">Puissance max.</span>${fmt.power(charge.max_power_kw)}</span>
-        <span><span class="label">Coût</span>${fmt.money(charge.cost)}</span>
+        <span><span class="label">${t("rows.battery")}</span>${batterySpan(charge.start_battery_level, charge.end_battery_level)}</span>
+        <span><span class="label">${t("rows.maxPower")}</span>${fmt.power(charge.max_power_kw)}</span>
+        <span><span class="label">${t("rows.cost")}</span>${fmt.money(charge.cost)}</span>
       </span>
     </a>`;
   }
@@ -198,6 +200,8 @@ export class TsChargeRow extends LitElement {
 
 /** "Dernier trajet" / "Dernière charge" card on the overview. */
 export class TsRecentCard extends LitElement {
+  /** Re-render when the language changes. */
+  protected readonly i18n = new LocaleController(this);
   static override styles = [
     shared,
     css`

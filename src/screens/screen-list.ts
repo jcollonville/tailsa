@@ -5,22 +5,27 @@ import { formStyles } from "../components/forms.js";
 import "../components/ts-rows.js";
 import "../components/ts-summary-strip.js";
 import { dayKey, dayLabel } from "../lib/format.js";
+import { t } from "../i18n/i18n.js";
 import { Screen, dayEnd, dayStart, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 
 type Listing = DriveList | ChargeList;
 
-const SOURCE_LABELS: Record<Source, string> = {
-  poll: "Interrogation (poll)",
-  stream: "Télémétrie (stream)",
-  teslamate: "Import TeslaMate",
-  manual: "Saisie manuelle",
-};
-const SORT_LABELS: Record<Sort, string> = { start: "Date (récent d'abord)", distance: "Distance (longue d'abord)", duration: "Durée (longue d'abord)" };
-const SUSPECT_LABELS: Record<Suspect, string> = {
-  zero_km: "Distance nulle",
-  no_energy: "Sans énergie",
-  open: "Non terminé",
-};
+const sourceLabels = (): Record<Source, string> => ({
+  poll: t("list.poll"),
+  stream: t("list.stream"),
+  teslamate: t("list.teslamate"),
+  manual: t("list.manual"),
+});
+const sortLabels = (): Record<Sort, string> => ({
+  start: t("list.sortStart"),
+  distance: t("list.sortDistance"),
+  duration: t("list.sortDuration"),
+});
+const suspectLabels = (): Record<Suspect, string> => ({
+  zero_km: t("list.zeroKm"),
+  no_energy: t("list.noEnergy"),
+  open: t("list.open"),
+});
 
 export function groupByDay<T extends { start_at: string }>(items: T[], timeZone: string): { key: string; first: string; items: T[] }[] {
   const groups: { key: string; first: string; items: T[] }[] = [];
@@ -66,7 +71,7 @@ export class ScreenList extends Screen {
   }
 
   private get heading(): string {
-    return this.route?.name === "charges" ? "Charges" : "Trajets";
+    return this.route?.name === "charges" ? t("nav.charges") : t("nav.drives");
   }
 
   async refresh(options: RefreshOptions = {}) {
@@ -82,7 +87,7 @@ export class ScreenList extends Screen {
     );
     if (route !== this.route) return;
     this.load = this.settle(this.load, load, quiet);
-    if (!quiet) this.announceTitle(route.before !== null ? `${this.heading}, plus anciens` : this.heading);
+    if (!quiet) this.announceTitle(route.before !== null ? t("list.older", this.heading) : this.heading);
   }
 
   override render() {
@@ -93,8 +98,8 @@ export class ScreenList extends Screen {
       <h1>${this.heading}</h1>
       <p class="actions">
         ${route.name === "drives"
-          ? html`<a class="button" href=${href({ name: "suspects", vehicle: v })}>Trajets peut-être coupés</a>`
-          : html`<a class="button" href=${href({ name: "charge-new", vehicle: v })}>Saisir une charge</a>`}
+          ? html`<a class="button" href=${href({ name: "suspects", vehicle: v })}>${t("list.suspects")}</a>`
+          : html`<a class="button" href=${href({ name: "charge-new", vehicle: v })}>${t("list.addCharge")}</a>`}
       </p>
       ${this.filters(route)}
       ${this.show(this.load, this.heading, (listing) => this.listing(route, listing))}
@@ -113,38 +118,38 @@ export class ScreenList extends Screen {
       ${blank === null ? nothing : html`<option value="" ?selected=${current === null}>${blank}</option>`}
       ${(Object.keys(labels) as T[]).map((key) => html`<option value=${key} ?selected=${key === current}>${labels[key]}</option>`)}`;
     return html`<details class="card" ?open=${filtered}>
-      <summary class="text-link">Filtres et tri${filtered ? " (actifs)" : ""}</summary>
-      <form class="toolbar" @submit=${this.onFilter} aria-label="Filtres et tri">
-        <div class="field"><label for="from">Du</label><input id="from" name="from" type="date" .value=${route.from ?? ""} /></div>
-        <div class="field"><label for="to">Au</label><input id="to" name="to" type="date" .value=${route.to ?? ""} /></div>
+      <summary class="text-link">${t("list.filters")}${filtered ? t("list.active") : ""}</summary>
+      <form class="toolbar" @submit=${this.onFilter} aria-label=${t("list.filters")}>
+        <div class="field"><label for="from">${t("list.from")}</label><input id="from" name="from" type="date" .value=${route.from ?? ""} /></div>
+        <div class="field"><label for="to">${t("list.to")}</label><input id="to" name="to" type="date" .value=${route.to ?? ""} /></div>
         <div class="field">
-          <label for="source">Source</label>
-          <select id="source" name="source">${option(SOURCE_LABELS, route.source, "Toutes")}</select>
+          <label for="source">${t("list.source")}</label>
+          <select id="source" name="source">${option(sourceLabels(), route.source, t("list.all"))}</select>
         </div>
         ${route.name === "drives"
           ? html`<div class="field">
-                <label for="min_km">Distance minimale (km)</label>
+                <label for="min_km">${t("list.minKm")}</label>
                 <input id="min_km" name="min_km" type="text" inputmode="decimal" autocomplete="off" .value=${route.minKm === null ? "" : String(route.minKm)} />
               </div>
               <div class="field">
-                <label for="min_s">Durée minimale (s)</label>
+                <label for="min_s">${t("list.minS")}</label>
                 <input id="min_s" name="min_s" type="text" inputmode="numeric" autocomplete="off" .value=${route.minS === null ? "" : String(route.minS)} />
               </div>
               <div class="field">
-                <label for="suspect">Suspects</label>
-                <select id="suspect" name="suspect">${option(SUSPECT_LABELS, route.suspect, "Aucun filtre")}</select>
+                <label for="suspect">${t("list.suspect")}</label>
+                <select id="suspect" name="suspect">${option(suspectLabels(), route.suspect, t("list.noFilter"))}</select>
               </div>`
           : nothing}
         <div class="field">
-          <label for="sort">Trier par</label>
-          <select id="sort" name="sort">${option(SORT_LABELS, route.sort, null)}</select>
+          <label for="sort">${t("list.sort")}</label>
+          <select id="sort" name="sort">${option(sortLabels(), route.sort, null)}</select>
         </div>
-        <button type="submit" class="primary">Appliquer</button>
-        ${filtered ? html`<a class="button" href=${href(listRoute(route.name, route.vehicle))}>Tout afficher</a>` : nothing}
+        <button type="submit" class="primary">${t("list.apply")}</button>
+        ${filtered ? html`<a class="button" href=${href(listRoute(route.name, route.vehicle))}>${t("list.showAll")}</a>` : nothing}
       </form>
     </details>
     <p><a class="text-link" href=${`/v/${String(route.vehicle)}/${route.name}.csv${csvQuery ? `?${csvQuery}` : ""}`} download>
-      Exporter en CSV (filtres appliqués)
+      ${t("list.csv")}
     </a></p>`;
   }
 
@@ -171,11 +176,11 @@ export class ScreenList extends Screen {
     const timeZone = localTimeZone();
     const drives = route.name === "drives";
     const totals = listing.totals.length > 0
-      ? html`<section class="card" aria-labelledby="totals"><h2 id="totals">Totaux de la sélection</h2>
+      ? html`<section class="card" aria-labelledby="totals"><h2 id="totals">${t("list.totals")}</h2>
           <ts-summary-strip .facts=${listing.totals}></ts-summary-strip></section>`
       : nothing;
     if (listing.items.length === 0) {
-      return html`${totals}<p class="notice">${drives ? "Aucun trajet pour ces critères." : "Aucune charge pour ces critères."}</p>`;
+      return html`${totals}<p class="notice">${drives ? t("list.noDrive") : t("list.noCharge")}</p>`;
     }
     const row = (item: DriveRow | ChargeRow) =>
       drives
@@ -192,19 +197,19 @@ export class ScreenList extends Screen {
               <ul>${group.items.map(row)}</ul>
             </section>`,
           )
-        : html`<section class="day" aria-labelledby="sorted"><h2 id="sorted">${SORT_LABELS[route.sort]}</h2><ul>${items.map(row)}</ul></section>`;
+        : html`<section class="day" aria-labelledby="sorted"><h2 id="sorted">${sortLabels()[route.sort]}</h2><ul>${items.map(row)}</ul></section>`;
     const next = listing.next;
     return html`${totals}
-      <p class="muted" role="status">${String(items.length)} ${drives ? "trajets" : "charges"} affichés${route.before !== null ? " (plus anciens)" : ""}</p>
+      <p class="muted" role="status">${t("list.shown", items.length, drives, route.before !== null)}</p>
       ${body}
-      <nav class="pager" aria-label="Pages">
+      <nav class="pager" aria-label=${t("list.pages")}>
         <ul>
           ${route.before !== null
-            ? html`<li><a class="button" href=${href({ ...route, before: null, beforeId: null })}>Revenir au début</a></li>`
+            ? html`<li><a class="button" href=${href({ ...route, before: null, beforeId: null })}>${t("list.first")}</a></li>`
             : nothing}
           ${next
             ? html`<li><a class="button" rel="next" href=${href({ ...route, before: next.before, beforeId: next.before_id })}>
-                ${route.sort === "start" ? "Plus anciens" : "Suite"}</a></li>`
+                ${route.sort === "start" ? t("list.olderButton") : t("list.next")}</a></li>`
             : nothing}
         </ul>
       </nav>`;

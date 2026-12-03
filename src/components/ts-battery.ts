@@ -1,8 +1,11 @@
 import { LitElement, css, nothing, svg } from "lit";
+import { LocaleController, t } from "../i18n/i18n.js";
 import { shared } from "../theme/shared.js";
 
 /** Battery level bar. The value is announced in text; the limit marker is decorative. */
 export class TsBattery extends LitElement {
+  /** Re-render when the language changes. */
+  protected readonly i18n = new LocaleController(this);
   static override styles = [
     shared,
     css`
@@ -57,7 +60,7 @@ export class TsBattery extends LitElement {
     const pct = Math.min(100, Math.max(0, level));
     const limit = this.limit;
     const tone = this.charging ? "charging" : pct <= 20 ? "low" : "";
-    const label = `Batterie ${String(Math.round(pct))} %${limit !== null && limit > 0 && limit < 100 ? `, limite de charge ${String(Math.round(limit))} %` : ""}${this.charging ? ", en charge" : ""}`;
+    const label = `${t("battery.label", Math.round(pct))}${limit !== null && limit > 0 && limit < 100 ? t("battery.limit", Math.round(limit)) : ""}${this.charging ? t("battery.charging") : ""}`;
     return svg`<svg class=${tone} viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label=${label}>
       <rect class="track" width="100" height="8" rx="4"></rect>
       <rect class="fill" width=${Math.max(2, pct).toFixed(1)} height="8" rx="4"></rect>

@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing } from "lit";
+import { LocaleController, t } from "../i18n/i18n.js";
 import type { Summary } from "../api/client.js";
 import { shared } from "../theme/shared.js";
 import "./ts-battery.js";
@@ -18,6 +19,8 @@ const TONE: Record<Summary["status"], string> = {
 
 /** Hero card of a vehicle: name, status, picture, battery, range, facts. */
 export class TsVehicleCard extends LitElement {
+  /** Re-render when the language changes. */
+  protected readonly i18n = new LocaleController(this);
   static override styles = [
     shared,
     css`
@@ -33,11 +36,12 @@ export class TsVehicleCard extends LitElement {
       }
       .eyebrow {
         margin: 0;
-        font-size: 0.875rem;
       }
       h2 {
         margin: 0;
-        font-size: 1.5rem;
+        font-size: var(--ts-text-2xl);
+        font-weight: 500;
+        letter-spacing: -0.01em;
       }
       h2 a {
         color: inherit;
@@ -48,9 +52,9 @@ export class TsVehicleCard extends LitElement {
         gap: 6px;
         padding: 4px 10px;
         border-radius: 999px;
-        border: 1px solid var(--ts-control-border);
-        font-size: 0.875rem;
-        font-weight: 600;
+        background: var(--ts-surface-2);
+        font-size: var(--ts-text-sm);
+        font-weight: 500;
       }
       .dot {
         width: 8px;
@@ -83,9 +87,7 @@ export class TsVehicleCard extends LitElement {
         flex-direction: column;
       }
       .figure {
-        font-size: 1.75rem;
-        font-weight: 700;
-        font-variant-numeric: tabular-nums;
+        font-size: var(--ts-text-figure);
       }
       .note {
         margin: 8px 0 0;
@@ -121,7 +123,7 @@ export class TsVehicleCard extends LitElement {
   override render() {
     const car = this.summary;
     if (car === null) return nothing;
-    const model = car.model ?? "Voiture";
+    const model = car.model ?? t("card.car");
     const charging = car.status === "charging";
     return html`<article class="card" aria-labelledby="name">
       <div class="head">
@@ -136,8 +138,8 @@ export class TsVehicleCard extends LitElement {
       </div>
       <ts-car-image .src=${car.image_url ?? ""} .alt=${car.name}></ts-car-image>
       <div class="energy">
-        <p><span class="figure">${typeof car.battery_pct === "number" ? `${String(Math.round(car.battery_pct))} %` : "—"}</span><span class="muted">Batterie</span></p>
-        <p><span class="figure">${car.range}</span><span class="muted">Autonomie</span></p>
+        <p><span class="figure">${typeof car.battery_pct === "number" ? `${String(Math.round(car.battery_pct))} %` : "—"}</span><span class="muted">${t("card.battery")}</span></p>
+        <p><span class="figure">${car.range}</span><span class="muted">${t("card.range")}</span></p>
       </div>
       <ts-battery .level=${car.battery_pct ?? null} .limit=${car.limit_pct ?? null} .charging=${charging}></ts-battery>
       ${car.note ? html`<p class="note">${car.note}</p>` : nothing}

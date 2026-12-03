@@ -3,6 +3,7 @@ import type { Api, Connection, GuideStep } from "../api/client.js";
 import { href } from "../app/routes.js";
 import { confirmDialog, openDialog, type Confirmation } from "../components/confirm.js";
 import { formStyles } from "../components/forms.js";
+import { t } from "../i18n/i18n.js";
 import { Screen, type Load, type RefreshOptions } from "./common.js";
 
 /** Status words always come with a shape (✓, !, ✕, ·): never colour alone. */
@@ -46,19 +47,19 @@ export class ScreenConnection extends Screen {
     const load = await this.fetch((api) => api.connection(vehicle));
     if (vehicle !== this.vehicle) return;
     this.load = this.settle(this.load, load, quiet);
-    if (!quiet) this.announceTitle("Connexion Tesla");
+    if (!quiet) this.announceTitle(t("conn.title"));
   }
 
   override render() {
-    return this.show(this.load, "Connexion Tesla", (connection) => html`<div class="stack">
-      <h1>Connexion Tesla</h1>
+    return this.show(this.load, t("conn.title"), (connection) => html`<div class="stack">
+      <h1>${t("conn.title")}</h1>
       ${this.statusRegion()}
-      <p><strong>Avancement :</strong> ${connection.progress}</p>
+      <p><strong>${t("conn.progress")}</strong> ${connection.progress}</p>
       ${connection.shared_ok && connection.shared_names.length > 0
-        ? html`<p class="muted">Ce compte Tesla sert aussi pour : ${connection.shared_names.join(", ")}.</p>`
+        ? html`<p class="muted">${t("conn.shared", connection.shared_names.join(", "))}</p>`
         : nothing}
       <ol class="plain stack">${connection.steps.map((step) => this.step(step))}</ol>
-      <p class="muted">Aucun secret n'est affiché : ni jeton, ni clé privée.</p>
+      <p class="muted">${t("conn.noSecret")}</p>
       ${connection.show_disconnect ? this.disconnect(connection) : nothing}
       ${connection.sudo && connection.deletions.length > 0 ? this.deletions(connection) : nothing}
       ${confirmDialog(this, this.busy)}
@@ -68,7 +69,7 @@ export class ScreenConnection extends Screen {
   private step(step: GuideStep) {
     const id = `step-${String(step.index)}`;
     return html`<li class="card" aria-labelledby=${id}>
-      <h2 id=${id}>${String(step.index + 1)}. ${step.title}${step.optional ? " (facultatif)" : ""}</h2>
+      <h2 id=${id}>${String(step.index + 1)}. ${step.title}${step.optional ? t("conn.optional") : ""}</h2>
       <p><strong>${TONE_MARK[step.tone] ?? "·"} ${step.label}</strong></p>
       ${step.detail ? html`<p>${step.detail}</p>` : nothing}
       ${step.help ? html`<p class="muted">${step.help}</p>` : nothing}
@@ -76,7 +77,7 @@ export class ScreenConnection extends Screen {
         ? html`<ul>
             ${step.cars.map(
               (car) => html`<li>
-                <strong>${car.name}</strong>${car.key ? ` — clé ${car.key}` : ""}${car.config ? ` — configuration ${car.config}` : ""}${car.stream ? ` — ${car.stream}` : ""}${car.health ? ` — ${TONE_MARK[car.health_tone] ?? "·"} ${car.health}` : ""}
+                <strong>${car.name}</strong>${car.key ? t("conn.key", car.key) : ""}${car.config ? t("conn.config", car.config) : ""}${car.stream ? ` — ${car.stream}` : ""}${car.health ? ` — ${TONE_MARK[car.health_tone] ?? "·"} ${car.health}` : ""}
               </li>`,
             )}
           </ul>`
@@ -84,7 +85,7 @@ export class ScreenConnection extends Screen {
       <div class="actions">
         ${this.action(step)}
         ${step.show_refresh
-          ? html`<button type="button" ?disabled=${this.busy} @click=${() => this.run((api) => api.refreshFleet(), "Jetons Fleet rafraîchis.")}>Rafraîchir</button>`
+          ? html`<button type="button" ?disabled=${this.busy} @click=${() => this.run((api) => api.refreshFleet(), t("conn.refreshed"))}>${t("conn.refresh")}</button>`
           : nothing}
       </div>
       ${step.manual
@@ -96,16 +97,16 @@ export class ScreenConnection extends Screen {
   private action(step: GuideStep) {
     switch (step.action) {
       case "register_partner":
-        return html`<button type="button" ?disabled=${this.busy} @click=${() => this.run((api) => api.registerPartner(), "Domaine enregistré chez Tesla.")}>Enregistrer le domaine</button>`;
+        return html`<button type="button" ?disabled=${this.busy} @click=${() => this.run((api) => api.registerPartner(), t("conn.registered"))}>${t("conn.register")}</button>`;
       case "connect":
-        return html`<a class="button primary" href="/auth/login">Connecter le compte Tesla</a>`;
+        return html`<a class="button primary" href="/auth/login">${t("conn.connect")}</a>`;
       case "resend_telemetry":
-        return html`<button type="button" ?disabled=${this.busy} @click=${() => this.run((api) => api.resendTelemetry(), "Configuration de télémétrie renvoyée.")}>Renvoyer la configuration</button>`;
+        return html`<button type="button" ?disabled=${this.busy} @click=${() => this.run((api) => api.resendTelemetry(), t("conn.resent"))}>${t("conn.resend")}</button>`;
       case "pair":
         return step.pair_url
           ? html`<div class="stack">
-              <a href=${step.pair_url} rel="noreferrer noopener" target="_blank">Ajouter la clé virtuelle (ouvrir sur le téléphone)</a>
-              ${step.pair_qr ? html`<img src=${step.pair_qr} width="180" height="180" alt="Code QR du lien d'ajout de la clé virtuelle" />` : nothing}
+              <a href=${step.pair_url} rel="noreferrer noopener" target="_blank">${t("conn.pair")}</a>
+              ${step.pair_qr ? html`<img src=${step.pair_qr} width="180" height="180" alt=${t("conn.pairQr")} />` : nothing}
             </div>`
           : nothing;
       default:
@@ -115,32 +116,32 @@ export class ScreenConnection extends Screen {
 
   private disconnect(connection: Connection) {
     return html`<section class="card" aria-labelledby="disconnect">
-      <h2 id="disconnect">Déconnecter le compte Tesla</h2>
-      <p>Efface les jetons Fleet stockés ici, retire la configuration de télémétrie si Tesla l'accepte et arrête l'interrogation. Les voitures, trajets, charges, positions et réglages sont conservés.</p>
+      <h2 id="disconnect">${t("conn.disconnectHeading")}</h2>
+      <p>${t("conn.disconnectText")}</p>
       ${connection.revoke_url
-        ? html`<p><a href=${connection.revoke_url} rel="noreferrer noopener" target="_blank">Ouvrir la page Tesla pour retirer l'application</a></p>`
+        ? html`<p><a href=${connection.revoke_url} rel="noreferrer noopener" target="_blank">${t("conn.revoke")}</a></p>`
         : nothing}
       <button type="button" class="danger" ?disabled=${this.busy}
         @click=${(event: Event) => {
           this.opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
           this.confirmation = {
-            title: "Déconnecter le compte Tesla ?",
-            message: "Déconnecter le compte Tesla de ce serveur ? Les jetons Fleet sont effacés ; les données des voitures restent.",
-            confirmLabel: "Déconnecter le compte Tesla",
+            title: t("conn.disconnectTitle"),
+            message: t("conn.disconnectMessage"),
+            confirmLabel: t("conn.disconnectHeading"),
             danger: true,
             run: async () => {
-              await this.run((api) => api.disconnectFleet("disconnect"), "Le compte Tesla est déconnecté.");
+              await this.run((api) => api.disconnectFleet("disconnect"), t("conn.disconnected"));
               this.closeDialog();
             },
           };
-        }}>Déconnecter le compte Tesla</button>
+        }}>${t("conn.disconnectHeading")}</button>
     </section>`;
   }
 
   private deletions(connection: Connection) {
     return html`<section class="card" aria-labelledby="delete-cars">
-      <h2 id="delete-cars">Supprimer les données d'une voiture</h2>
-      <p>Supprime la voiture et toutes ses données (trajets, charges, positions). Action définitive.</p>
+      <h2 id="delete-cars">${t("conn.deleteHeading")}</h2>
+      <p>${t("conn.deleteText")}</p>
       <ul class="plain stack">
         ${connection.deletions.map(
           (car) => html`<li>
@@ -148,13 +149,13 @@ export class ScreenConnection extends Screen {
               @click=${(event: Event) => {
                 this.opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
                 this.confirmation = {
-                  title: `Supprimer « ${car.name} » ?`,
-                  message: `Supprimer définitivement la voiture « ${car.name} » et toutes ses données ? Les autres voitures ne sont pas touchées.`,
-                  confirmLabel: `Supprimer « ${car.name} »`,
+                  title: t("conn.deleteTitle", car.name),
+                  message: t("conn.deleteMessage", car.name),
+                  confirmLabel: t("conn.delete", car.name),
                   danger: true,
-                  typed: { label: `Tapez le nom de la voiture (${car.name}) pour confirmer`, expected: car.name },
+                  typed: { label: t("conn.deleteTyped", car.name), expected: car.name },
                   run: async () => {
-                    const failure = await this.perform((api) => api.deleteVehicle(car.id, car.name), `« ${car.name} » a été supprimée.`);
+                    const failure = await this.perform((api) => api.deleteVehicle(car.id, car.name), t("conn.deleted", car.name));
                     this.closeDialog();
                     if (failure !== null) {
                       this.notice = failure;
@@ -162,14 +163,14 @@ export class ScreenConnection extends Screen {
                     }
                     this.dispatchEvent(
                       new CustomEvent("ts-navigate", {
-                        detail: { href: href({ name: "home" }), flash: `La voiture « ${car.name} » a été supprimée.`, reload: true },
+                        detail: { href: href({ name: "home" }), flash: t("conn.deletedFlash", car.name), reload: true },
                         bubbles: true,
                         composed: true,
                       }),
                     );
                   },
                 };
-              }}>Supprimer « ${car.name} »</button>
+              }}>${t("conn.delete", car.name)}</button>
           </li>`,
         )}
       </ul>

@@ -1,4 +1,5 @@
 import type { DriveDetail } from "../api/client.js";
+import { t } from "../i18n/i18n.js";
 import type { LngLat } from "../components/ts-route-map.js";
 import { number } from "../lib/format.js";
 
@@ -14,11 +15,11 @@ export function spokenClock(instant: string, timeZone: string): string {
   );
   const hour = parts.find((part) => part.type === "hour")?.value ?? "00";
   const minute = parts.find((part) => part.type === "minute")?.value ?? "00";
-  return `${String(Number(hour))} h ${minute}`;
+  return t("cursor.clock", Number(hour), minute);
 }
 
 const degrees = (celsius: number | null | undefined) =>
-  typeof celsius === "number" && Number.isFinite(celsius) ? `${number(celsius, 0)} °C` : "non mesurée";
+  typeof celsius === "number" && Number.isFinite(celsius) ? `${number(celsius, 0)} °C` : t("cursor.notMeasured");
 
 /**
  * Cursor text, read by screen readers and shown next to the slider:
@@ -37,11 +38,11 @@ export function cursorText(
   if (altitude) {
     parts.push(
       typeof sample.elevation_m === "number" && Number.isFinite(sample.elevation_m)
-        ? `altitude ${number(sample.elevation_m, 0)} m`
-        : "altitude non mesurée",
+        ? t("cursor.altitude", number(sample.elevation_m, 0))
+        : t("cursor.noAltitude"),
     );
   }
-  if (temperatures) parts.push(`extérieur ${degrees(sample.outside_temp_c)}`, `habitacle ${degrees(sample.inside_temp_c)}`);
+  if (temperatures) parts.push(t("cursor.outside", degrees(sample.outside_temp_c)), t("cursor.cabin", degrees(sample.inside_temp_c)));
   return parts.join(", ");
 }
 

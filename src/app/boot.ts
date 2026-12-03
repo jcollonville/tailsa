@@ -1,4 +1,5 @@
 import { AuthRequiredError, compatibility, type Info, type Me, type Session, type Vehicle } from "../api/client.js";
+import { t } from "../i18n/i18n.js";
 import { API_VERSION } from "../api/version.js";
 
 export interface BootApi {
@@ -37,6 +38,6 @@ export async function boot(api: BootApi): Promise<BootState> {
     return { kind: "ready", info, me, vehicles };
   } catch (error) {
     if (error instanceof AuthRequiredError) return { kind: "login" };
-    return { kind: "error", message: "Le serveur ne répond pas. Réessayez dans un instant." };
+    return { kind: "error", message: t("common.errOffline") };
   }
 }

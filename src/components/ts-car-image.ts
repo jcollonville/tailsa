@@ -1,8 +1,11 @@
 import { LitElement, css, html } from "lit";
+import { LocaleController, t } from "../i18n/i18n.js";
 import { shared } from "../theme/shared.js";
 
 /** Car render from the server, with a text placeholder until it loads (or when it fails). */
 export class TsCarImage extends LitElement {
+  /** Re-render when the language changes. */
+  protected readonly i18n = new LocaleController(this);
   static override styles = [
     shared,
     css`
@@ -53,7 +56,7 @@ export class TsCarImage extends LitElement {
     return html`<div class="stage">
       ${showImage
         ? html`<img src=${this.src} alt=${this.alt} decoding="async" @error=${this.onError} />`
-        : html`<p class="placeholder muted">Image de la voiture indisponible</p>`}
+        : html`<p class="placeholder muted">${t("car.imageMissing")}</p>`}
     </div>`;
   }
 

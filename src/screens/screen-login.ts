@@ -1,6 +1,7 @@
 import { css, html, nothing } from "lit";
 import { ApiError } from "../api/client.js";
 import { field, focusFirstError, formStyles, text } from "../components/forms.js";
+import { t } from "../i18n/i18n.js";
 import { Screen, writeError } from "./common.js";
 
 /**
@@ -32,7 +33,7 @@ export class ScreenLogin extends Screen {
 
   override connectedCallback() {
     super.connectedCallback();
-    this.announceTitle("Connexion");
+    this.announceTitle(t("login.title"));
   }
 
   refresh(): Promise<void> {
@@ -41,21 +42,21 @@ export class ScreenLogin extends Screen {
 
   override render() {
     return html`<div class="card login">
-      <h1>Connexion</h1>
+      <h1>${t("login.title")}</h1>
       <form class="edit" id="login-form" novalidate @submit=${this.onSubmit}>
         ${this.error === "" ? nothing : html`<p class="form-alert" role="alert" tabindex="-1">${this.error}</p>`}
-        ${field({ id: "username", label: "Nom d'utilisateur", value: "", required: true, maxlength: 128, autocomplete: "username" })}
+        ${field({ id: "username", label: t("login.username"), value: "", required: true, maxlength: 128, autocomplete: "username" })}
         <div class="field">
-          <label for="password">Mot de passe <span class="muted">(obligatoire)</span></label>
+          <label for="password">${t("login.password")} <span class="muted">${t("common.required")}</span></label>
           <input id="password" name="password" type="password" required maxlength="1024" autocomplete="current-password" />
         </div>
         <div class="field">
-          <label for="totp">Code de double authentification</label>
+          <label for="totp">${t("login.totp")}</label>
           <input id="totp" name="totp" inputmode="numeric" maxlength="64" autocomplete="one-time-code" aria-describedby="totp-hint" />
-          <p class="hint muted" id="totp-hint">Code à 6 chiffres de l'application, ou un code de secours. Laissez vide si la double authentification n'est pas encore configurée.</p>
+          <p class="hint muted" id="totp-hint">${t("login.totpHint")}</p>
         </div>
-        ${field({ id: "remember", label: "Se souvenir de cet appareil", type: "checkbox", value: "false", hint: "Pas besoin de vous reconnecter tant que vous l'utilisez au moins tous les 30 jours (90 jours au plus). Seulement avec la double authentification." })}
-        <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>Se connecter</button></div>
+        ${field({ id: "remember", label: t("login.remember"), type: "checkbox", value: "false", hint: t("login.rememberHint") })}
+        <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>${t("login.submit")}</button></div>
       </form>
     </div>`;
   }
@@ -67,7 +68,7 @@ export class ScreenLogin extends Screen {
     const password = typeof data.get("password") === "string" ? (data.get("password") as string) : "";
     const username = text(data, "username");
     if (username === "" || password === "") {
-      this.error = "Indiquez le nom d'utilisateur et le mot de passe.";
+      this.error = t("login.missing");
     } else {
       this.busy = true;
       this.error = "";

@@ -1,6 +1,7 @@
 import { css, html, nothing, type PropertyValues } from "lit";
 import { ApiError, type Session, type TotpSecret } from "../api/client.js";
 import { focusFirstError, formStyles, text } from "../components/forms.js";
+import { t } from "../i18n/i18n.js";
 import { Screen, writeError } from "./common.js";
 
 type Step =
@@ -99,11 +100,11 @@ export class ScreenSetup extends Screen {
   private stepTitle(): string {
     switch (this.step.kind) {
       case "password":
-        return "Première connexion : nouveau mot de passe";
+        return t("setup.passwordTitle");
       case "totp":
-        return "Première connexion : double authentification";
+        return t("setup.totpTitle");
       case "recovery":
-        return "Première connexion : codes de secours";
+        return t("setup.recoveryTitle");
     }
   }
 
@@ -120,10 +121,10 @@ export class ScreenSetup extends Screen {
 
   override render() {
     const index = { password: 1, totp: 2, recovery: 3 }[this.step.kind];
-    const steps = ["Mot de passe", "Application d'authentification", "Codes de secours"];
+    const steps = [t("setup.stepPassword"), t("setup.stepApp"), t("setup.stepCodes")];
     return html`<div class="card setup">
-      <h1>Première connexion</h1>
-      <ol class="steps" aria-label="Étapes">
+      <h1>${t("setup.title")}</h1>
+      <ol class="steps" aria-label=${t("setup.steps")}>
         ${steps.map(
           (label, i) => html`<li aria-current=${i + 1 === index ? "step" : "false"}>${String(i + 1)}. ${label}</li>`,
         )}
@@ -138,48 +139,48 @@ export class ScreenSetup extends Screen {
     switch (step.kind) {
       case "password":
         return html`<form class="edit" id="password-form" novalidate @submit=${this.onPassword}>
-          <p>Choisissez votre mot de passe : 12 caractères au moins.</p>
+          <p>${t("setup.choose")}</p>
           <div class="field">
-            <label for="current">Mot de passe actuel</label>
+            <label for="current">${t("setup.current")}</label>
             <input id="current" name="current" type="password" required autocomplete="current-password" />
           </div>
           <div class="field">
-            <label for="password">Nouveau mot de passe</label>
+            <label for="password">${t("setup.new")}</label>
             <input id="password" name="password" type="password" required minlength="12" autocomplete="new-password" />
           </div>
           <div class="field">
-            <label for="confirm">Confirmation</label>
+            <label for="confirm">${t("setup.confirm")}</label>
             <input id="confirm" name="confirm" type="password" required minlength="12" autocomplete="new-password" />
           </div>
-          <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>Continuer</button></div>
+          <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>${t("setup.continue")}</button></div>
         </form>`;
       case "totp":
-        if (step.secret === null) return html`<p role="status">Préparation du code…</p>`;
+        if (step.secret === null) return html`<p role="status">${t("setup.preparing")}</p>`;
         return html`<form class="edit" id="totp-form" novalidate @submit=${this.onConfirm}>
-          <p>Scannez ce code avec une application d'authentification (Aegis, Google Authenticator, 1Password…), ou saisissez la clé.</p>
-          <img class="qr" src=${svgDataUrl(step.secret.qr_svg)} alt="Code QR de la double authentification" width="220" height="220" />
-          <p>Clé : <span class="secret">${step.secret.grouped}</span></p>
+          <p>${t("setup.scan")}</p>
+          <img class="qr" src=${svgDataUrl(step.secret.qr_svg)} alt=${t("setup.qr")} width="220" height="220" />
+          <p>${t("setup.key")} <span class="secret">${step.secret.grouped}</span></p>
           <div class="field">
-            <label for="code">Code affiché par l'application</label>
+            <label for="code">${t("setup.code")}</label>
             <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required />
           </div>
           <div class="actions">
-            <button type="submit" class="primary" ?disabled=${this.busy}>Vérifier</button>
-            <button type="button" ?disabled=${this.busy} @click=${() => void this.loadSecret(true)}>Nouveau code QR</button>
+            <button type="submit" class="primary" ?disabled=${this.busy}>${t("setup.verify")}</button>
+            <button type="button" ?disabled=${this.busy} @click=${() => void this.loadSecret(true)}>${t("setup.newQr")}</button>
           </div>
         </form>`;
       case "recovery":
         return html`<div class="edit">
-          <p><strong>Notez ces codes maintenant :</strong> ils ne seront plus affichés. Chacun remplace une fois le code de l'application si vous perdez votre téléphone.</p>
+          <p><strong>${t("setup.noteNow")}</strong> ${t("setup.noteText")}</p>
           <ol class="codes">${step.codes.map((code) => html`<li>${code}</li>`)}</ol>
           <div class="field check">
             <input id="saved" type="checkbox" .checked=${this.saved} @change=${(e: Event) => {
               this.saved = (e.target as HTMLInputElement).checked;
             }} />
-            <label for="saved">J'ai sauvegardé ces codes</label>
+            <label for="saved">${t("setup.saved")}</label>
           </div>
           <div class="actions">
-            <button type="button" class="primary" ?disabled=${!this.saved} @click=${this.onDone}>Terminer</button>
+            <button type="button" class="primary" ?disabled=${!this.saved} @click=${this.onDone}>${t("setup.done")}</button>
           </div>
         </div>`;
     }
@@ -191,8 +192,8 @@ export class ScreenSetup extends Screen {
     const data = new FormData(event.target);
     const value = (name: string) => (typeof data.get(name) === "string" ? (data.get(name) as string) : "");
     const password = value("password");
-    if (password.length < 12) this.error = "Le mot de passe doit contenir au moins 12 caractères.";
-    else if (password !== value("confirm")) this.error = "Les mots de passe ne correspondent pas.";
+    if (password.length < 12) this.error = t("setup.tooShort");
+    else if (password !== value("confirm")) this.error = t("setup.mismatch");
     else {
       const failure = await this.perform((api) => api.changePassword(value("current"), password, value("confirm")), "");
       if (failure === null) {
@@ -211,7 +212,7 @@ export class ScreenSetup extends Screen {
     if (!(event.target instanceof HTMLFormElement) || this.api === null || this.busy) return;
     const code = text(new FormData(event.target), "code").replace(/\s/g, "");
     if (!/^\d{6,8}$/.test(code)) {
-      this.error = "Saisissez le code à 6 chiffres affiché par l'application.";
+      this.error = t("setup.codeRequired");
     } else {
       this.busy = true;
       try {

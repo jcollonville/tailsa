@@ -1,4 +1,5 @@
 import type { ChartData, ChartSeries } from "../components/chart-model.js";
+import { t } from "../i18n/i18n.js";
 import { clock } from "../lib/format.js";
 
 export type TimeChartOptions = {
@@ -19,7 +20,7 @@ export function timeChart<T extends { recorded_at: string }>(
     title,
     x: samples.map((sample) => new Date(sample.recorded_at).getTime()),
     xLabels: samples.map((sample) => clock(sample.recorded_at, timeZone)),
-    xTitle: "Heure",
+    xTitle: t("chart.time"),
     series: series.map(({ pick, ...rest }) => ({ ...rest, values: samples.map(pick) })),
   };
   if (options.note !== undefined) chart.note = options.note;

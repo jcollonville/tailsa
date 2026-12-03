@@ -7,6 +7,7 @@ import "../components/ts-chart.js";
 import "../components/ts-route-map.js";
 import "../components/ts-summary-strip.js";
 import { clock, duration, fmt, number, ofTheDay, place, unit } from "../lib/format.js";
+import { t } from "../i18n/i18n.js";
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 import { hasData, timeChart } from "./series.js";
 
@@ -66,47 +67,47 @@ export class ScreenCharge extends Screen {
   }
 
   private heading(charge: ChargeDetail, timeZone: string): string {
-    return `Charge ${ofTheDay(charge.start_at, timeZone)} à ${clock(charge.start_at, timeZone)}`;
+    return t("charge.heading", ofTheDay(charge.start_at, timeZone), clock(charge.start_at, timeZone));
   }
 
   override render() {
-    return this.show(this.load, "Charge", (charge) => {
+    return this.show(this.load, t("charge.title"), (charge) => {
       const timeZone = localTimeZone();
       const where = place(charge.address, charge.geofence);
-      const kind = charge.is_dc === true ? "Rapide (DC)" : charge.is_dc === false ? "Normale (AC)" : "—";
+      const kind = charge.is_dc === true ? t("charge.dc") : charge.is_dc === false ? t("charge.ac") : "—";
       const facts = [
-        { label: "Énergie ajoutée", value: fmt.energy(charge.energy_added_kwh) },
-        { label: "Énergie consommée", value: fmt.energy(charge.energy_used_kwh) },
-        { label: "Durée", value: duration(charge.duration_s) },
+        { label: t("charge.energyAdded"), value: fmt.energy(charge.energy_added_kwh) },
+        { label: t("charge.energyUsed"), value: fmt.energy(charge.energy_used_kwh) },
+        { label: t("charge.duration"), value: duration(charge.duration_s) },
         {
-          label: "Batterie",
+          label: t("charge.battery"),
           value:
             typeof charge.start_battery_level === "number" && typeof charge.end_battery_level === "number"
               ? `${number(charge.start_battery_level, 0)} → ${fmt.percent(charge.end_battery_level)}`
               : "—",
         },
         {
-          label: "Autonomie",
+          label: t("charge.range"),
           value:
             typeof charge.start_rated_range_km === "number" && typeof charge.end_rated_range_km === "number"
               ? `${number(charge.start_rated_range_km, 0)} → ${unit(charge.end_rated_range_km, 0, "km")}`
               : "—",
         },
-        { label: "Puissance max.", value: fmt.power(charge.max_power_kw) },
-        { label: "Type", value: charge.charger_type ?? kind },
-        { label: "Coût", value: fmt.money(charge.cost) },
-        { label: "Température ext.", value: fmt.temperature(charge.outside_temp_avg_c) },
+        { label: t("charge.maxPower"), value: fmt.power(charge.max_power_kw) },
+        { label: t("charge.type"), value: charge.charger_type ?? kind },
+        { label: t("charge.cost"), value: fmt.money(charge.cost) },
+        { label: t("charge.outside"), value: fmt.temperature(charge.outside_temp_avg_c) },
       ];
       const samples = charge.samples;
       const charts = [
-        timeChart("Puissance", samples, [{ label: "Puissance", unit: "kW", decimals: 1, pick: (s) => s.charger_power_kw }], timeZone),
-        timeChart("Batterie", samples, [{ label: "Batterie", unit: "%", decimals: 0, pick: (s) => s.battery_level }], timeZone),
+        timeChart(t("charge.power"), samples, [{ label: t("charge.power"), unit: "kW", decimals: 1, pick: (s) => s.charger_power_kw }], timeZone),
+        timeChart(t("charge.battery"), samples, [{ label: t("charge.battery"), unit: "%", decimals: 0, pick: (s) => s.battery_level }], timeZone),
         timeChart(
-          "Tension et courant",
+          t("charge.voltageCurrent"),
           samples,
           [
-            { label: "Tension", unit: "V", decimals: 0, pick: (s) => s.charger_voltage },
-            { label: "Courant", unit: "A", decimals: 0, pick: (s) => s.charger_current },
+            { label: t("charge.voltage"), unit: "V", decimals: 0, pick: (s) => s.charger_voltage },
+            { label: t("charge.current"), unit: "A", decimals: 0, pick: (s) => s.charger_current },
           ],
           timeZone,
         ),
@@ -115,24 +116,22 @@ export class ScreenCharge extends Screen {
         typeof charge.longitude === "number" && typeof charge.latitude === "number"
           ? ([charge.longitude, charge.latitude] as [number, number])
           : null;
-      const v = charge.vehicle_id;
       return html`<div class="stack">
-        <p><a class="text-link" href=${href(listRoute("charges", v))}>← Toutes les charges</a></p>
         <h1>${this.heading(charge, timeZone)}</h1>
         ${this.statusRegion()}
-        ${charge.note ? html`<p class="notice"><strong>Note :</strong> ${charge.note}</p>` : nothing}
+        ${charge.note ? html`<p class="notice"><strong>${t("charge.note")}</strong> ${charge.note}</p>` : nothing}
         <p>
-          <strong>${where?.name ?? "Lieu inconnu"}</strong>${where?.detail ? html` <span class="muted">(${where.detail})</span>` : nothing}<br />
-          <span class="muted">${clock(charge.start_at, timeZone)} → ${charge.end_at ? clock(charge.end_at, timeZone) : "en cours"}</span>
+          <strong>${where?.name ?? t("charge.unknownPlace")}</strong>${where?.detail ? html` <span class="muted">(${where.detail})</span>` : nothing}<br />
+          <span class="muted">${clock(charge.start_at, timeZone)} → ${charge.end_at ? clock(charge.end_at, timeZone) : t("charge.ongoing")}</span>
         </p>
-        <section class="card" aria-labelledby="figures"><h2 id="figures">Chiffres</h2><ts-summary-strip .facts=${facts}></ts-summary-strip></section>
-        <ts-route-map .point=${point} label="Lieu de la charge"></ts-route-map>
+        <section class="card" aria-labelledby="figures"><h2 id="figures">${t("charge.figures")}</h2><ts-summary-strip .facts=${facts}></ts-summary-strip></section>
+        <ts-route-map .point=${point} label=${t("charge.place")}></ts-route-map>
         ${charts.length > 0
-          ? html`<section aria-labelledby="curves"><h2 id="curves">Courbes</h2>
+          ? html`<section aria-labelledby="curves"><h2 id="curves">${t("charge.curves")}</h2>
               <div class="grid-2">${charts.map((chart) => html`<div class="card"><ts-chart .data=${chart}></ts-chart></div>`)}</div>
             </section>`
-          : html`<p class="muted">Pas de mesures détaillées pour cette charge.</p>`}
-        ${charge.end_at ? this.editor(charge, timeZone) : html`<p class="notice">Cette charge est en cours : elle pourra être modifiée une fois terminée.</p>`}
+          : html`<p class="muted">${t("charge.noSamples")}</p>`}
+        ${charge.end_at ? this.editor(charge, timeZone) : html`<p class="notice">${t("charge.inProgress")}</p>`}
         ${confirmDialog(this, this.busy)}
       </div>`;
     });
@@ -140,16 +139,16 @@ export class ScreenCharge extends Screen {
 
   private editor(charge: ChargeDetail, timeZone: string) {
     const errors = this.errors;
-    const label = this.heading(charge, timeZone).replace(/^Charge/, "la charge");
+    const label = t("charge.the", ofTheDay(charge.start_at, timeZone), clock(charge.start_at, timeZone));
     return html`<section class="card" aria-labelledby="edit-title">
-        <h2 id="edit-title">Modifier la charge</h2>
+        <h2 id="edit-title">${t("charge.edit")}</h2>
         <form class="edit" id="edit-form" novalidate @submit=${this.onSave} @input=${this.onTyping}>
           ${this.formError ? html`<p class="form-alert" role="alert" tabindex="-1">${this.formError}</p>` : nothing}
-          ${field({ id: "cost", label: "Coût", unit: "€", type: "number", step: "0.01", min: 0, value: typeof charge.cost === "number" ? String(charge.cost) : "", error: errors.cost, hint: "Laisser vide si inconnu." })}
-          ${field({ id: "is_dc", label: "Charge rapide (DC)", type: "checkbox", value: String(charge.is_dc === true), error: errors.is_dc })}
-          ${field({ id: "charger_type", label: "Type de borne", value: charge.charger_type ?? "", error: errors.charger_type, maxlength: 80, hint: "Par exemple : Superchargeur, Wallbox, prise." })}
-          ${field({ id: "note", label: "Note", type: "textarea", value: charge.note ?? "", error: errors.note, maxlength: 2000 })}
-          <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>Enregistrer</button></div>
+          ${field({ id: "cost", label: t("charge.cost"), unit: "€", type: "number", step: "0.01", min: 0, value: typeof charge.cost === "number" ? String(charge.cost) : "", error: errors.cost, hint: t("charge.costHint") })}
+          ${field({ id: "is_dc", label: t("charge.isDc"), type: "checkbox", value: String(charge.is_dc === true), error: errors.is_dc })}
+          ${field({ id: "charger_type", label: t("charge.chargerType"), value: charge.charger_type ?? "", error: errors.charger_type, maxlength: 80, hint: t("charge.chargerHint") })}
+          ${field({ id: "note", label: t("chargeNew.note"), type: "textarea", value: charge.note ?? "", error: errors.note, maxlength: 2000 })}
+          <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>${t("charge.save")}</button></div>
         </form>
       </section>
       <div class="actions">
@@ -157,13 +156,13 @@ export class ScreenCharge extends Screen {
           @click=${(event: Event) => {
             this.opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
             this.confirmation = {
-              title: "Supprimer la charge ?",
-              message: `Supprimer ${label} (${charge.energy_added_kwh == null ? "énergie inconnue" : fmt.energy(charge.energy_added_kwh)}) ? Elle disparaît des listes et des statistiques.`,
-              confirmLabel: "Supprimer la charge",
+              title: t("charge.deleteTitle"),
+              message: t("charge.deleteMessage", label, charge.energy_added_kwh == null ? t("charge.unknownEnergy") : fmt.energy(charge.energy_added_kwh)),
+              confirmLabel: t("charge.delete"),
               danger: true,
               run: () => this.trash(),
             };
-          }}>Supprimer la charge</button>
+          }}>${t("charge.delete")}</button>
       </div>`;
   }
 
@@ -179,9 +178,9 @@ export class ScreenCharge extends Screen {
     const chargerType = text(form, "charger_type");
     const note = text(form, "note");
     const errors: FieldErrors = {};
-    if (cost !== null && (Number.isNaN(cost) || cost < 0 || cost > 100_000)) errors.cost = "Indiquez un montant entre 0 et 100 000 €, par exemple 6,30.";
-    if (chargerType.length > 80) errors.charger_type = "80 caractères au plus.";
-    if (note.length > 2000) errors.note = "2000 caractères au plus.";
+    if (cost !== null && (Number.isNaN(cost) || cost < 0 || cost > 100_000)) errors.cost = t("charge.costRange");
+    if (chargerType.length > 80) errors.charger_type = t("charge.max80");
+    if (note.length > 2000) errors.note = t("common.max2000");
     this.errors = errors;
     this.formError = "";
     if (Object.keys(errors).length === 0) {
@@ -193,7 +192,7 @@ export class ScreenCharge extends Screen {
             charger_type: chargerType === "" ? null : chargerType,
             note: note === "" ? null : note,
           }),
-        "Charge enregistrée.",
+        t("charge.saved"),
       );
       if (failure === null) {
         this.editing = false;
@@ -208,7 +207,7 @@ export class ScreenCharge extends Screen {
   };
 
   private async trash() {
-    const failure = await this.perform((api) => api.trashCharge(this.vehicle, this.charge), "Charge supprimée.");
+    const failure = await this.perform((api) => api.trashCharge(this.vehicle, this.charge), t("charge.deleted"));
     this.shadowRoot?.querySelector<HTMLDialogElement>("dialog#confirm")?.close();
     this.confirmation = null;
     if (failure !== null) {
@@ -217,7 +216,7 @@ export class ScreenCharge extends Screen {
     }
     this.dispatchEvent(
       new CustomEvent("ts-navigate", {
-        detail: { href: href(listRoute("charges", this.vehicle)), flash: "La charge a été supprimée." },
+        detail: { href: href(listRoute("charges", this.vehicle)), flash: t("charge.deletedFlash") },
         bubbles: true,
         composed: true,
       }),

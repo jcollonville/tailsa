@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing, svg } from "lit";
+import { LocaleController, t } from "../i18n/i18n.js";
 import { shared } from "../theme/shared.js";
 import { areaPath, cellText, isTimed, jointGaps, linePath, niceTicks, summarize, tickLabel, type ChartData } from "./chart-model.js";
 
@@ -17,6 +18,8 @@ const hatched = (data: ChartData) => jointGaps(data).length > 0;
  * (line dashes, bar hatching) and the full data as a table.
  */
 export class TsChart extends LitElement {
+  /** Re-render when the language changes. */
+  protected readonly i18n = new LocaleController(this);
   static override styles = [
     shared,
     css`
@@ -181,8 +184,8 @@ export class TsChart extends LitElement {
         </svg>
         ${data.series.length > 1 || hatched(data) ? this.legend(data) : nothing}
         <details>
-          <summary>Afficher les données (tableau)</summary>
-          <div class="table-wrap" tabindex="0" role="region" aria-label=${`Données : ${data.title}`}>
+          <summary>${t("chart.showData")}</summary>
+          <div class="table-wrap" tabindex="0" role="region" aria-label=${t("chart.dataOf", data.title)}>
             <table>
               <caption class="visually-hidden">${data.title}</caption>
               <thead>
@@ -236,7 +239,7 @@ export class TsChart extends LitElement {
   private drawing(data: ChartData) {
     const values = data.series.flatMap((series) => series.values).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
     if (values.length === 0) {
-      return svg`<text class="axis" x=${WIDTH / 2} y=${HEIGHT / 2} text-anchor="middle">Aucune donnée</text>`;
+      return svg`<text class="axis" x=${WIDTH / 2} y=${HEIGHT / 2} text-anchor="middle">${t("chart.noData")}</text>`;
     }
     const min = Math.min(...values);
     const max = Math.max(...values);

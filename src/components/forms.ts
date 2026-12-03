@@ -112,13 +112,17 @@ export function fromLocalInput(value: string): string | null {
 export const formStyles = css`
   form.edit {
     display: grid;
-    gap: 12px;
+    gap: var(--ts-space-4);
     max-width: 560px;
   }
   .field {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
+  }
+  .field > label {
+    font-size: var(--ts-text-sm);
+    font-weight: 500;
   }
   .field.check {
     flex-direction: row;
@@ -127,10 +131,15 @@ export const formStyles = css`
     gap: 8px 12px;
   }
   .field.check input {
-    width: 24px;
-    height: 24px;
-    min-height: 24px;
-    margin: 10px;
+    width: 22px;
+    height: 22px;
+    min-height: 22px;
+    margin: 11px;
+    accent-color: var(--ts-accent);
+  }
+  .field.check > label {
+    font-size: var(--ts-text-base);
+    font-weight: 400;
   }
   .field.check .hint,
   .field.check .field-error {
@@ -138,35 +147,80 @@ export const formStyles = css`
   }
   .hint {
     margin: 0;
-    font-size: 0.875rem;
+    font-size: var(--ts-text-sm);
+    color: var(--ts-muted);
   }
   .field-error,
   .form-alert {
     margin: 0;
     color: var(--ts-danger);
     font-weight: 600;
+    font-size: var(--ts-text-sm);
+  }
+  .form-alert {
+    padding: var(--ts-space-3) var(--ts-space-4);
+    border-radius: var(--ts-radius-sm);
+    background: color-mix(in srgb, var(--ts-danger) 8%, transparent);
   }
   [aria-invalid="true"] {
     border-color: var(--ts-danger);
     border-width: 2px;
   }
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 3px solid var(--ts-focus);
+    outline-offset: 0;
+    border-color: var(--ts-focus);
+  }
+  textarea {
+    min-height: 6rem;
+    resize: vertical;
+  }
+  fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  legend {
+    padding: 0;
+    margin-bottom: 8px;
+    font-size: var(--ts-text-sm);
+    font-weight: 600;
+  }
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--ts-space-2);
+    padding-top: var(--ts-space-1);
   }
   dialog {
-    max-width: min(520px, calc(100vw - 32px));
-    border: 1px solid var(--ts-control-border);
-    border-radius: 14px;
+    width: min(520px, calc(100vw - 32px));
+    max-width: none;
+    border: 0;
+    border-radius: var(--ts-radius-lg);
     background: var(--ts-surface);
     color: var(--ts-text);
-    padding: 16px;
+    padding: var(--ts-space-5);
+    box-shadow: var(--ts-shadow-2);
   }
   dialog::backdrop {
     background: rgb(0 0 0 / 50%);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
   }
   dialog h2 {
     margin-top: 0;
+    font-size: var(--ts-text-xl);
+  }
+  dialog .actions {
+    justify-content: flex-end;
+  }
+  @media (max-width: 479.98px) {
+    dialog .actions {
+      flex-direction: column-reverse;
+      align-items: stretch;
+    }
   }
 `;

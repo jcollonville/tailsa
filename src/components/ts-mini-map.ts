@@ -1,4 +1,5 @@
 import { LitElement, css, nothing, svg } from "lit";
+import { LocaleController, t } from "../i18n/i18n.js";
 import type { Schemas } from "../api/client.js";
 import { shared } from "../theme/shared.js";
 
@@ -6,6 +7,8 @@ export type MiniMapModel = Schemas["MiniMapModel"];
 
 /** Schematic position map drawn by the server (roads around the car), no tiles. */
 export class TsMiniMap extends LitElement {
+  /** Re-render when the language changes. */
+  protected readonly i18n = new LocaleController(this);
   static override styles = [
     shared,
     css`
@@ -93,7 +96,7 @@ export class TsMiniMap extends LitElement {
     const cx = width / 2;
     const cy = height / 2;
     const heading = model.heading;
-    return svg`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label=${model.label || "Position inconnue"}>
+    return svg`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label=${model.label || t("map.unknown")}>
       <rect class="bg" width=${width} height=${height}></rect>
       ${model.empty ? nothing : model.roads.map((road) => svg`<path class="road" d=${road}></path>`)}
       ${model.moving ? svg`<circle class="pulse" cx=${cx} cy=${cy} r="26"></circle>` : nothing}

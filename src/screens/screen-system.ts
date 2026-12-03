@@ -3,13 +3,14 @@ import type { SystemInfo } from "../api/client.js";
 import { confirmDialog, openDialog, type Confirmation } from "../components/confirm.js";
 import { field, focusFirstError, formStyles, text, type FieldErrors } from "../components/forms.js";
 import "../components/ts-summary-strip.js";
+import { t } from "../i18n/i18n.js";
 import { Screen, type Load, type RefreshOptions } from "./common.js";
 
-const STATUS: Record<string, string> = {
-  connected: "connecté",
-  disconnected: "déconnecté",
-  error: "en erreur",
-  pending: "en attente",
+const STATUS: Record<string, () => string> = {
+  connected: () => t("system.connected"),
+  disconnected: () => t("system.disconnected"),
+  error: () => t("system.error"),
+  pending: () => t("system.pending"),
 };
 
 /** Système: database, Fleet API budget, Tesla accounts and import cursors. */
@@ -48,79 +49,79 @@ export class ScreenSystem extends Screen {
     if (!quiet) this.load = { state: "loading" };
     const load = await this.fetch((api) => api.system());
     this.load = this.settle(this.load, load, quiet);
-    if (!quiet) this.announceTitle("Système");
+    if (!quiet) this.announceTitle(t("system.title"));
   }
 
   override render() {
-    return this.show(this.load, "Système", (system) => {
+    return this.show(this.load, t("system.title"), (system) => {
       const fleet = system.fleet;
       return html`<div class="stack">
-        <h1>Système</h1>
+        <h1>${t("system.title")}</h1>
         ${this.statusRegion()}
         <section class="card" aria-labelledby="db">
-          <h2 id="db">Base de données</h2>
-          ${system.storage_alert ? html`<p class="notice alert" role="alert"><strong>Attention :</strong> ${system.storage_alert}</p>` : nothing}
+          <h2 id="db">${t("system.db")}</h2>
+          ${system.storage_alert ? html`<p class="notice alert" role="alert"><strong>${t("common.warningLabel")}</strong> ${system.storage_alert}</p>` : nothing}
           <ts-summary-strip .facts=${[
-            { label: "Taille", value: system.database_size },
-            { label: "Migrations appliquées", value: String(system.migrations) },
-            { label: "Lignes dans positions_default", value: String(system.default_rows) },
-            { label: "Authentification", value: `${system.auth_mode}, OIDC ${system.oidc_configured ? "configuré" : "absent"}` },
-            { label: "Proxys autorisés", value: String(system.proxy_allowlist) },
+            { label: t("system.size"), value: system.database_size },
+            { label: t("system.migrations"), value: String(system.migrations) },
+            { label: t("system.rows"), value: String(system.default_rows) },
+            { label: t("system.auth"), value: t("system.oidc", system.auth_mode, system.oidc_configured) },
+            { label: t("system.proxies"), value: String(system.proxy_allowlist) },
           ]}></ts-summary-strip>
           ${system.sudo
-            ? html`<p><a class="button" href="/system/backup" download>Télécharger une sauvegarde (SQL)</a></p>`
-            : html`<p class="muted">La sauvegarde demande un administrateur avec le mode sudo actif (<a href="/security">Sécurité</a>).</p>`}
+            ? html`<p><a class="button" href="/system/backup" download>${t("system.backup")}</a></p>`
+            : html`<p class="muted">${t("system.backupSudo")} (<a href="/security">${t("nav.security")}</a>).</p>`}
         </section>
         <section class="card" aria-labelledby="fleet">
           <h2 id="fleet">Fleet API</h2>
-          ${fleet.pause ? html`<p class="notice alert" role="alert"><strong>En pause :</strong> ${fleet.pause}</p>` : nothing}
+          ${fleet.pause ? html`<p class="notice alert" role="alert"><strong>${t("system.paused")}</strong> ${fleet.pause}</p>` : nothing}
           <ts-summary-strip .facts=${[
             { label: "Aujourd'hui", value: `${fleet.today_calls} appels (${fleet.today_cost_usd} USD)` },
-            { label: "Ce mois", value: `${fleet.month_calls} appels (${fleet.month_cost_usd} USD)` },
-            { label: "Plafond par jour", value: fleet.daily_cap },
-            { label: "Plafond par mois", value: fleet.monthly_cap },
+            { label: t("system.thisMonth"), value: t("system.calls", fleet.month_calls, fleet.month_cost_usd) },
+            { label: t("system.dailyCap"), value: fleet.daily_cap },
+            { label: t("system.monthlyCap"), value: fleet.monthly_cap },
           ]}></ts-summary-strip>
-          <p class="muted">Estimation : 1 USD pour 500 appels vehicle_data, avant le crédit mensuel de 10 USD. Les réponses 408 comptent.</p>
-          ${fleet.blocked_since ? html`<p>Bloqué par Tesla depuis ${fleet.blocked_since}, prochain essai à ${fleet.next_probe ?? "—"}.</p>` : nothing}
+          <p class="muted">${t("system.estimate")}</p>
+          ${fleet.blocked_since ? html`<p>${t("system.blocked", fleet.blocked_since, fleet.next_probe ?? "—")}</p>` : nothing}
           ${system.admin && fleet.billing_paused
-            ? html`<button type="button" class="primary" ?disabled=${this.busy} @click=${this.onResume}>Reprendre vehicle_data</button>`
+            ? html`<button type="button" class="primary" ?disabled=${this.busy} @click=${this.onResume}>${t("system.resume")}</button>`
             : nothing}
         </section>
         <section class="card" aria-labelledby="accounts">
-          <h2 id="accounts">Comptes Tesla</h2>
+          <h2 id="accounts">${t("system.accounts")}</h2>
           <ul class="plain stack">
             ${system.accounts.map(
               (account) => html`<li class="actions">
-                <span>${account.label} : ${STATUS[account.status] ?? account.status}</span>
+                <span>${account.label} : ${STATUS[account.status]?.() ?? account.status}</span>
                 ${system.sudo
                   ? html`<button type="button" class="danger" ?disabled=${this.busy}
                       @click=${(event: Event) => {
                         this.opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
                         this.confirmation = {
-                          title: "Déconnecter le compte ?",
-                          message: `Déconnecter le compte Tesla « ${account.label} » ? Ses jetons sont effacés ; les données des voitures restent.`,
-                          confirmLabel: `Déconnecter « ${account.label} »`,
+                          title: t("system.disconnectTitle"),
+                          message: t("system.disconnectMessage", account.label),
+                          confirmLabel: t("system.disconnect", account.label),
                           danger: true,
                           run: () => this.disconnect(account.id, account.label),
                         };
-                      }}>Déconnecter « ${account.label} »</button>`
+                      }}>${t("system.disconnect", account.label)}</button>`
                   : nothing}
               </li>`,
             )}
           </ul>
           ${system.sudo
             ? html`<form class="edit" id="account-form" novalidate @submit=${this.onAdd}>
-                ${field({ id: "label", label: "Libellé du nouveau compte Fleet", value: "", required: true, maxlength: 80, error: this.errors.label })}
-                <div class="actions"><button type="submit" ?disabled=${this.busy}>Ajouter un compte Fleet</button></div>
+                ${field({ id: "label", label: t("system.newLabel"), value: "", required: true, maxlength: 80, error: this.errors.label })}
+                <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("system.add")}</button></div>
               </form>`
             : system.admin
-              ? html`<p class="muted">Ajouter ou déconnecter un compte demande le mode sudo (<a href="/security">Sécurité</a>).</p>`
+              ? html`<p class="muted">${t("system.accountSudo")} (<a href="/security">${t("nav.security")}</a>).</p>`
               : nothing}
         </section>
         <section class="card" aria-labelledby="cursors">
-          <h2 id="cursors">Curseurs d'import</h2>
+          <h2 id="cursors">${t("system.cursors")}</h2>
           ${system.cursors.length === 0
-            ? html`<p class="muted">Aucun import en cours.</p>`
+            ? html`<p class="muted">${t("system.noImport")}</p>`
             : html`<ul>${system.cursors.map((item) => html`<li>${item.source} : ${String(item.cursor)}</li>`)}</ul>`}
         </section>
         ${confirmDialog(this, this.busy)}
@@ -134,13 +135,13 @@ export class ScreenSystem extends Screen {
   }
 
   private readonly onResume = async () => {
-    const failure = await this.perform((api) => api.resumeFleet(), "vehicle_data reprend.");
+    const failure = await this.perform((api) => api.resumeFleet(), t("system.resumed"));
     if (failure !== null) this.notice = failure;
     else await this.reload();
   };
 
   private async disconnect(id: number, label: string) {
-    const failure = await this.perform((api) => api.disconnectAccount(id), `Le compte « ${label} » est déconnecté.`);
+    const failure = await this.perform((api) => api.disconnectAccount(id), t("system.disconnected.done", label));
     this.shadowRoot?.querySelector<HTMLDialogElement>("dialog#confirm")?.close();
     this.confirmation = null;
     if (failure !== null) this.notice = failure;
@@ -152,9 +153,9 @@ export class ScreenSystem extends Screen {
     if (!(event.target instanceof HTMLFormElement)) return;
     const form = event.target;
     const label = text(new FormData(form), "label");
-    this.errors = label === "" ? { label: "Indiquez un libellé." } : label.length > 80 ? { label: "80 caractères au plus." } : {};
+    this.errors = label === "" ? { label: t("system.labelRequired") } : label.length > 80 ? { label: t("system.label80") } : {};
     if (label !== "" && label.length <= 80) {
-      const failure = await this.perform((api) => api.addAccount(label), `Compte « ${label} » ajouté.`);
+      const failure = await this.perform((api) => api.addAccount(label), t("system.added", label));
       if (failure === null) {
         form.reset();
         await this.reload();

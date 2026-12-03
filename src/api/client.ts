@@ -1,5 +1,6 @@
 import createClient, { type Middleware } from "openapi-fetch";
 import type { components, paths } from "./schema.js";
+import { t } from "../i18n/i18n.js";
 
 export type Schemas = components["schemas"];
 export type Info = Schemas["InfoJson"];
@@ -60,39 +61,40 @@ export class ApiError extends Error {
   }
 }
 
-/** Server refusals (422) are short English sentences; show them in French. */
-const REFUSALS: [RegExp, string][] = [
-  [/^an open drive cannot be edited$/, "Un trajet en cours ne peut pas être modifié."],
-  [/^drive cannot be edited$/, "Ce trajet ne peut plus être modifié."],
-  [/^drive cannot be split$/, "Ce trajet ne peut pas être découpé."],
-  [/^split time must be inside the drive$/, "L'heure de découpe doit être comprise entre le début et la fin du trajet."],
-  [/^choose two drives$/, "Choisissez deux trajets différents."],
-  [/^drives are not consecutive$/, "Ces deux trajets ne se suivent pas : rien n'a été fusionné."],
-  [/^only closed drives can be merged$/, "Seuls des trajets terminés peuvent être fusionnés."],
-  [/^drive can no longer be restored$/, "Ce trajet ne peut plus être restauré."],
-  [/^drive cannot be deleted$/, "Ce trajet ne peut pas être supprimé."],
-  [/^drive could not be recomputed$/, "Ce trajet n'a pas pu être recalculé."],
-  [/^drive was not found$/, "Ce trajet n'existe plus."],
-  [/^charge end must be after the start$/, "La fin de la charge doit être après son début."],
-  [/^charge cannot be edited$/, "Cette charge ne peut plus être modifiée."],
-  [/^charge cannot be deleted$/, "Cette charge ne peut pas être supprimée."],
-  [/^this setting cannot be changed here$/, "Ce réglage ne se modifie pas ici."],
-  [/^\S+ must be true or false$/, "Indiquez true ou false."],
-  [/^\S+ must be an integer$/, "Indiquez un nombre entier."],
-  [/^\S+ must be between (\d+) and (\d+)$/, "Indiquez une valeur entre $1 et $2."],
-  [/^\S+ must be a number$/, "Indiquez un nombre."],
-  [/^NOMINATIM_URL must be https$/, "L'adresse doit commencer par https://."],
-  [/^NOMINATIM_URL is invalid$/, "Cette adresse n'est pas valide."],
+/** Server refusals (422) are short English sentences; show them in the user's language. */
+const REFUSALS: [RegExp, (match: RegExpExecArray) => string][] = [
+  [/^an open drive cannot be edited$/, () => t("refusal.openDrive")],
+  [/^drive cannot be edited$/, () => t("refusal.driveEdit")],
+  [/^drive cannot be split$/, () => t("refusal.driveSplit")],
+  [/^split time must be inside the drive$/, () => t("refusal.splitInside")],
+  [/^choose two drives$/, () => t("refusal.twoDrives")],
+  [/^drives are not consecutive$/, () => t("refusal.notConsecutive")],
+  [/^only closed drives can be merged$/, () => t("refusal.closedOnly")],
+  [/^drive can no longer be restored$/, () => t("refusal.noRestore")],
+  [/^drive cannot be deleted$/, () => t("refusal.driveDelete")],
+  [/^drive could not be recomputed$/, () => t("refusal.driveRecompute")],
+  [/^drive was not found$/, () => t("refusal.driveGone")],
+  [/^charge end must be after the start$/, () => t("refusal.chargeEnd")],
+  [/^charge cannot be edited$/, () => t("refusal.chargeEdit")],
+  [/^charge cannot be deleted$/, () => t("refusal.chargeDelete")],
+  [/^this setting cannot be changed here$/, () => t("refusal.settingHere")],
+  [/^\S+ must be true or false$/, () => t("refusal.bool")],
+  [/^\S+ must be an integer$/, () => t("refusal.integer")],
+  [/^\S+ must be between (\d+) and (\d+)$/, (m) => t("refusal.between", m[1] ?? "", m[2] ?? "")],
+  [/^\S+ must be a number$/, () => t("refusal.number")],
+  [/^NOMINATIM_URL must be https$/, () => t("refusal.https")],
+  [/^NOMINATIM_URL is invalid$/, () => t("refusal.url")],
 ];
 
-/** French text for a refused write; French server messages pass through unchanged. */
+/** Text for a refused write. Sentences the server already wrote in French pass through unchanged. */
 export function refusalMessage(text: string): string {
-  for (const [pattern, french] of REFUSALS) {
-    if (pattern.test(text)) return text.replace(pattern, french);
+  for (const [pattern, message] of REFUSALS) {
+    const match = pattern.exec(text);
+    if (match !== null) return message(match);
   }
   return /^[\p{Lu}][^]*[.!]$/u.test(text) && /[àâçéèêëîïôûùüÿœ]|\b(le|la|les|un|une|des|du)\b/i.test(text)
     ? text
-    : "Le serveur a refusé cette modification.";
+    : t("refusal.generic");
 }
 
 export interface ApiOptions {
@@ -326,7 +328,7 @@ export function createApi(options: ApiOptions = {}) {
     saveWheel: (vehicle: number, wheel: string | null) =>
       unwrap(client.PUT("/api/v1/vehicles/{id}/wheels", { ...id(vehicle), body: { wheel } })).catch((error: unknown) => {
         if (error instanceof ApiError && error.status === 400) {
-          throw new ApiError(422, "Ces jantes ne sont pas proposées pour cette voiture.");
+          throw new ApiError(422, t("refusal.wheel"));
         }
         throw error;
       }),

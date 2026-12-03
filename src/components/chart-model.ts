@@ -1,4 +1,5 @@
 import { number, unit } from "../lib/format.js";
+import { t } from "../i18n/i18n.js";
 
 export interface ChartSeries {
   label: string;
@@ -69,16 +70,16 @@ function runsSentence(words: string, values: (number | null | undefined)[], labe
   const runs = missingRuns(values);
   const count = runs.reduce((total, [first, last]) => total + last - first + 1, 0);
   if (count === 0) return "";
-  const points = count === 1 ? "1 point" : `${String(count)} points`;
+  const points = t("chart.points", count);
   const where = runs
     .slice(0, MAX_RUNS)
-    .map(([first, last]) => (first === last ? (labels[first] ?? "") : `de ${labels[first] ?? ""} à ${labels[last] ?? ""}`))
+    .map(([first, last]) => (first === last ? (labels[first] ?? "") : t("chart.range", labels[first] ?? "", labels[last] ?? "")))
     .join(", ");
-  const more = runs.length > MAX_RUNS ? ", etc." : "";
-  return `${words} sur ${points} sur ${String(values.length)} (${where}${more})`;
+  const more = runs.length > MAX_RUNS ? t("chart.etc") : "";
+  return t("chart.runs", words, points, values.length, `${where}${more}`);
 }
 
-const capital = (words: string) => words.charAt(0).toLocaleUpperCase("fr") + words.slice(1);
+const capital = (words: string) => words.charAt(0).toLocaleUpperCase() + words.slice(1);
 
 /** Per point: null where every series that names its missing values has none (nothing measured at all). */
 function unmeasured(data: ChartData): (number | null)[] | null {
@@ -102,8 +103,8 @@ const sentence = (text: string) => (text === "" ? "" : ` ${text}.`);
 function jointSentence(data: ChartData): string {
   const values = unmeasured(data);
   if (values === null || data.series.filter((series) => series.missing !== undefined).length < 2) return "";
-  const text = runsSentence("Aucune mesure", values, data.xLabels);
-  return text === "" ? "" : ` ${text} : zone hachurée.`;
+  const text = runsSentence(t("chart.noMeasure"), values, data.xLabels);
+  return text === "" ? "" : t("chart.hatched", text);
 }
 
 /** One sentence per series for screen readers: range, mean and latest value, and what is not measured. */
@@ -117,8 +118,8 @@ export function summarize(data: ChartData): string {
       const last = points.at(-1);
       if (first === undefined || last === undefined) {
         return series.missing === undefined
-          ? `${series.label} : aucune donnée sur la période.`
-          : `${series.label} : ${series.missing} sur toute la période.`;
+          ? t("chart.noDataPeriod", series.label)
+          : t("chart.missingPeriod", series.label, series.missing);
       }
       let min = first;
       let max = first;
@@ -130,10 +131,9 @@ export function summarize(data: ChartData): string {
       }
       const show = (value: number) => unit(value, series.decimals, series.unit);
       const mean = total / points.length;
-      const count = points.length === 1 ? "1 valeur" : `${points.length} valeurs`;
+      const count = t("chart.values", points.length);
       return (
-        `${series.label} : de ${show(min.value)} (${min.label}) à ${show(max.value)} (${max.label}), ` +
-        `moyenne ${show(mean)} sur ${count}. Dernière valeur : ${show(last.value)} (${last.label}).` +
+        t("chart.summary", series.label, show(min.value), min.label, show(max.value), max.label, show(mean), count, show(last.value), last.label) +
         (series.missing === undefined ? "" : sentence(runsSentence(capital(series.missing), series.values, data.xLabels)))
       );
     })

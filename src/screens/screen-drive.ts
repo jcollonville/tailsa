@@ -9,18 +9,18 @@ import type { LngLat } from "../components/ts-route-map.js";
 import "../components/ts-summary-strip.js";
 import type { Fact } from "../components/ts-summary-strip.js";
 import { clock, duration, efficiency, fmt, number, ofTheDay, place, unit } from "../lib/format.js";
+import { t } from "../i18n/i18n.js";
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 import { cursorText, minuteStep, positionAt } from "./drive-cursor.js";
 import { hasData, timeChart } from "./series.js";
 
 const MAX_TEXT = 2000;
 
-const NOT_MEASURED = "non mesurée";
 
 /** Origin of the altitudes, shown once in the chart title, beside the dénivelé, and in the summary. */
 function elevationOriginNote(origin: DriveDetail["elevation"]["origin"] | undefined): string {
-  if (origin === "estimated") return "estimée d'après le relief";
-  if (origin === "mixed") return "en partie estimée d'après le relief";
+  if (origin === "estimated") return t("drive.estimated");
+  if (origin === "mixed") return t("drive.mixed");
   return "";
 }
 
@@ -31,14 +31,14 @@ function elevationChangeFact(drive: DriveDetail): Fact {
   const note = elevationOriginNote(drive.elevation.origin);
   // Gain and loss are written together. If either side is missing, the whole pair is unmeasured.
   if (!known(drive.elevation_gain_m) || !known(drive.elevation_loss_m)) {
-    const fact: Fact = { label: "Dénivelé", value: "non mesuré" };
+    const fact: Fact = { label: t("drive.elevationChange"), value: t("drive.notMeasuredM") };
     if (note) fact.detail = note;
     return fact;
   }
   const fact: Fact = {
-    label: "Dénivelé",
+    label: t("drive.elevationChange"),
     value: `+${unit(drive.elevation_gain_m, 0, "m")} / −${unit(drive.elevation_loss_m, 0, "m")}`,
-    spoken: `montée ${unit(drive.elevation_gain_m, 0, "m")}, descente ${unit(drive.elevation_loss_m, 0, "m")}`,
+    spoken: t("drive.elevationSpoken", unit(drive.elevation_gain_m, 0, "m"), unit(drive.elevation_loss_m, 0, "m")),
   };
   if (note) fact.detail = note;
   return fact;
@@ -47,9 +47,9 @@ function elevationChangeFact(drive: DriveDetail): Fact {
 /** « moy. 6,5 °C » with « min. 2,5 °C, max. 8,0 °C » underneath, or « non mesurée » (never 0 °C). */
 function temperatureFact(label: string, avg?: number | null, min?: number | null, max?: number | null): Fact {
   const known = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value);
-  if (!known(avg)) return { label, value: NOT_MEASURED };
-  const fact: Fact = { label, value: `moy. ${fmt.temperature(avg)}` };
-  if (known(min) && known(max)) fact.detail = `min. ${fmt.temperature(min)}, max. ${fmt.temperature(max)}`;
+  if (!known(avg)) return { label, value: t("drive.notMeasured") };
+  const fact: Fact = { label, value: t("drive.avg", fmt.temperature(avg)) };
+  if (known(min) && known(max)) fact.detail = t("drive.minMax", fmt.temperature(min), fmt.temperature(max));
   return fact;
 }
 
@@ -124,12 +124,12 @@ export class ScreenDrive extends Screen {
   }
 
   private heading(drive: DriveDetail, timeZone: string): string {
-    return `Trajet ${ofTheDay(drive.start_at, timeZone)} à ${clock(drive.start_at, timeZone)}`;
+    return t("drive.heading", ofTheDay(drive.start_at, timeZone), clock(drive.start_at, timeZone));
   }
 
   override render() {
     if (this.trashed !== null) return this.trashedView(this.trashed);
-    return this.show(this.load, "Trajet", (drive) => {
+    return this.show(this.load, t("drive.title"), (drive) => {
       const timeZone = localTimeZone();
       const from = place(drive.start_address, drive.start_geofence);
       const to = place(drive.end_address, drive.end_geofence);
@@ -140,54 +140,54 @@ export class ScreenDrive extends Screen {
           : null;
       const originNote = elevationOriginNote(drive.elevation.origin);
       const facts = [
-        { label: "Distance", value: fmt.distance(drive.distance_km) },
-        { label: "Durée", value: duration(drive.duration_s) },
-        { label: "Énergie", value: fmt.energy(drive.energy_used_kwh) },
-        { label: "Consommation", value: wh === null ? "—" : fmt.whPerKm(wh) },
-        { label: "Vitesse moyenne", value: fmt.speed(drive.avg_speed_kmh) },
-        { label: "Vitesse max.", value: fmt.speed(drive.max_speed_kmh) },
+        { label: t("drive.distance"), value: fmt.distance(drive.distance_km) },
+        { label: t("drive.duration"), value: duration(drive.duration_s) },
+        { label: t("drive.energy"), value: fmt.energy(drive.energy_used_kwh) },
+        { label: t("drive.consumption"), value: wh === null ? "—" : fmt.whPerKm(wh) },
+        { label: t("drive.avgSpeed"), value: fmt.speed(drive.avg_speed_kmh) },
+        { label: t("drive.maxSpeed"), value: fmt.speed(drive.max_speed_kmh) },
         {
-          label: "Batterie",
+          label: t("drive.battery"),
           value:
             typeof drive.start_battery_level === "number" && typeof drive.end_battery_level === "number"
               ? `${number(drive.start_battery_level, 0)} → ${fmt.percent(drive.end_battery_level)}`
               : "—",
         },
-        { label: "Autonomie utilisée", value: fmt.distance(rangeUsed) },
+        { label: t("drive.rangeUsed"), value: fmt.distance(rangeUsed) },
         elevationChangeFact(drive),
         {
-          label: "Altitude",
+          label: t("drive.altitude"),
           value:
             typeof drive.elevation.min_m === "number" && typeof drive.elevation.max_m === "number"
-              ? `min. ${unit(drive.elevation.min_m, 0, "m")}, max. ${unit(drive.elevation.max_m, 0, "m")}`
-              : NOT_MEASURED,
+              ? t("drive.minMax", unit(drive.elevation.min_m, 0, "m"), unit(drive.elevation.max_m, 0, "m"))
+              : t("drive.notMeasured"),
         },
-        { label: "Puissance max.", value: fmt.power(drive.max_power_kw) },
-        temperatureFact("Température extérieure", drive.outside_temp_avg_c, drive.temperatures.outside_min_c, drive.temperatures.outside_max_c),
-        temperatureFact("Température habitacle", drive.inside_temp_avg_c, drive.temperatures.inside_min_c, drive.temperatures.inside_max_c),
+        { label: t("drive.maxPower"), value: fmt.power(drive.max_power_kw) },
+        temperatureFact(t("drive.outsideTemp"), drive.outside_temp_avg_c, drive.temperatures.outside_min_c, drive.temperatures.outside_max_c),
+        temperatureFact(t("drive.cabinTemp"), drive.inside_temp_avg_c, drive.temperatures.inside_min_c, drive.temperatures.inside_max_c),
       ];
       const route: LngLat[] = drive.route.map((point) => [point.longitude, point.latitude]);
       const charts = [
-        timeChart("Vitesse", drive.series, [{ label: "Vitesse", unit: "km/h", decimals: 0, pick: (s) => s.speed_kmh }], timeZone),
+        timeChart(t("drive.speed"), drive.series, [{ label: t("drive.speed"), unit: "km/h", decimals: 0, pick: (s) => s.speed_kmh }], timeZone),
         timeChart(
           originNote
-            ? `Altitude (${originNote})`
-            : "Altitude",
+            ? t("drive.altitudeNote", originNote)
+            : t("drive.altitude"),
           drive.series,
-          [{ label: "Altitude", unit: "m", decimals: 0, missing: NOT_MEASURED, pick: (s) => s.elevation_m }],
+          [{ label: t("drive.altitude"), unit: "m", decimals: 0, missing: t("drive.notMeasured"), pick: (s) => s.elevation_m }],
           timeZone,
           { kind: "area", ...(originNote ? { note: originNote } : {}) },
         ),
-        timeChart("Puissance", drive.series, [{ label: "Puissance", unit: "kW", decimals: 0, pick: (s) => s.power_kw }], timeZone),
-        timeChart("Batterie", drive.series, [{ label: "Batterie", unit: "%", decimals: 0, pick: (s) => s.battery_level }], timeZone),
+        timeChart(t("drive.power"), drive.series, [{ label: t("drive.power"), unit: "kW", decimals: 0, pick: (s) => s.power_kw }], timeZone),
+        timeChart(t("drive.battery"), drive.series, [{ label: t("drive.battery"), unit: "%", decimals: 0, pick: (s) => s.battery_level }], timeZone),
       ].filter(hasData);
       // Separate chart (no second axis): outside solid (series 0), cabin dashed (series 1).
       const temperatures = timeChart(
-        "Température",
+        t("drive.temperature"),
         drive.series,
         [
-          { label: "Extérieur", unit: "°C", decimals: 1, missing: "non mesurée", pick: (s) => s.outside_temp_c },
-          { label: "Habitacle", unit: "°C", decimals: 1, missing: "non mesurée", pick: (s) => s.inside_temp_c },
+          { label: t("drive.outside"), unit: "°C", decimals: 1, missing: t("drive.notMeasured"), pick: (s) => s.outside_temp_c },
+          { label: t("drive.cabin"), unit: "°C", decimals: 1, missing: t("drive.notMeasured"), pick: (s) => s.inside_temp_c },
         ],
         timeZone,
       );
@@ -197,27 +197,26 @@ export class ScreenDrive extends Screen {
       const sample = drive.series[this.cursor];
       const cursorPoint = sample ? positionAt(drive.route, sample.recorded_at) : null;
       return html`<div class="stack">
-        <p><a class="text-link" href=${href(listRoute("drives", drive.vehicle_id))}>← Tous les trajets</a></p>
         <h1>${this.heading(drive, timeZone)}</h1>
         ${this.statusRegion()}
         <p>
-          <strong>De</strong> ${from?.name ?? "lieu inconnu"}${from?.detail ? html` <span class="muted">(${from.detail})</span>` : nothing}<br />
-          <strong>À</strong> ${drive.end_at ? (to?.name ?? "lieu inconnu") : "en route"}${to?.detail && drive.end_at ? html` <span class="muted">(${to.detail})</span>` : nothing}<br />
-          <span class="muted">${clock(drive.start_at, timeZone)} → ${drive.end_at ? clock(drive.end_at, timeZone) : "en cours"}</span>
+          <strong>${t("drive.from")}</strong> ${from?.name ?? t("drive.unknownPlace")}${from?.detail ? html` <span class="muted">(${from.detail})</span>` : nothing}<br />
+          <strong>${t("drive.to")}</strong> ${drive.end_at ? (to?.name ?? t("drive.unknownPlace")) : t("drive.onTheWay")}${to?.detail && drive.end_at ? html` <span class="muted">(${to.detail})</span>` : nothing}<br />
+          <span class="muted">${clock(drive.start_at, timeZone)} → ${drive.end_at ? clock(drive.end_at, timeZone) : t("drive.ongoing")}</span>
         </p>
         ${drive.note || drive.tag
-          ? html`<p class="notice">${drive.tag ? html`<strong>Étiquette :</strong> ${drive.tag}<br />` : nothing}${drive.note ? html`<strong>Note :</strong> ${drive.note}` : nothing}</p>`
+          ? html`<p class="notice">${drive.tag ? html`<strong>${t("drive.tagLabel")}</strong> ${drive.tag}<br />` : nothing}${drive.note ? html`<strong>${t("drive.noteLabel")}</strong> ${drive.note}` : nothing}</p>`
           : nothing}
-        <section class="card" aria-labelledby="figures"><h2 id="figures">Chiffres</h2><ts-summary-strip .facts=${facts}></ts-summary-strip></section>
+        <section class="card" aria-labelledby="figures"><h2 id="figures">${t("drive.figures")}</h2><ts-summary-strip .facts=${facts}></ts-summary-strip></section>
         ${drive.series.length > 1 ? this.cursorControl(drive, timeZone, measured, hasAltitude) : nothing}
-        <ts-route-map .route=${route} .cursor=${cursorPoint} label="Carte du trajet"></ts-route-map>
+        <ts-route-map .route=${route} .cursor=${cursorPoint} label=${t("drive.map")}></ts-route-map>
         ${charts.length > 0
-          ? html`<section aria-labelledby="curves"><h2 id="curves">Courbes</h2>
+          ? html`<section aria-labelledby="curves"><h2 id="curves">${t("drive.curves")}</h2>
               <div class="grid-2">${charts.map((chart) => html`<div class="card"><ts-chart .data=${chart} .cursor=${this.cursor}></ts-chart></div>`)}</div>
             </section>`
-          : html`<p class="muted">Pas de mesures détaillées pour ce trajet.</p>`}
-        ${charts.length > 0 && !measured ? html`<p class="muted" id="no-temps">Température : non mesurée sur ce trajet.</p>` : nothing}
-        ${drive.end_at ? this.editing_(drive, timeZone) : html`<p class="notice">Ce trajet est en cours : il pourra être modifié une fois terminé.</p>`}
+          : html`<p class="muted">${t("drive.noSamples")}</p>`}
+        ${charts.length > 0 && !measured ? html`<p class="muted" id="no-temps">${t("drive.noTemps")}</p>` : nothing}
+        ${drive.end_at ? this.editing_(drive, timeZone) : html`<p class="notice">${t("drive.inProgress")}</p>`}
         ${confirmDialog(this, this.busy)}
       </div>`;
     });
@@ -228,14 +227,14 @@ export class ScreenDrive extends Screen {
     const sample = drive.series[this.cursor];
     const valueText = cursorText(sample, timeZone, temperatures, altitude);
     return html`<section class="card" aria-labelledby="cursor-title">
-      <h2 id="cursor-title">Curseur carte et courbes</h2>
+      <h2 id="cursor-title">${t("drive.cursorTitle")}</h2>
       <div class="field">
-        <label for="cursor">Position dans le trajet</label>
+        <label for="cursor">${t("drive.cursorLabel")}</label>
         <input id="cursor" type="range" min="0" max=${String(drive.series.length - 1)} step="1"
           .value=${String(this.cursor)} aria-valuetext=${valueText} aria-describedby="cursor-help"
           @input=${this.onCursor} @keydown=${this.onCursorKey} />
         <output for="cursor" class="cursor-value">${valueText}</output>
-        <p id="cursor-help" class="hint muted">Flèches : point suivant ou précédent. Page précédente / Page suivante : une minute.</p>
+        <p id="cursor-help" class="hint muted">${t("drive.cursorHelp")}</p>
       </div>
     </section>`;
   }
@@ -254,58 +253,58 @@ export class ScreenDrive extends Screen {
   private editing_(drive: DriveDetail, timeZone: string) {
     const errors = this.errors;
     const admin = this.me?.admin === true && this.me.sudo;
-    const label = this.heading(drive, timeZone).replace(/^Trajet/, "le trajet");
+    const label = t("drive.the", ofTheDay(drive.start_at, timeZone), clock(drive.start_at, timeZone));
     const sample = drive.series[this.cursor];
     return html`<section class="card" aria-labelledby="edit-title">
-        <h2 id="edit-title">Note et étiquette</h2>
+        <h2 id="edit-title">${t("drive.editTitle")}</h2>
         <form class="edit" id="edit-form" novalidate @submit=${this.onSave} @input=${this.onTyping}>
           ${this.formError ? html`<p class="form-alert" role="alert" tabindex="-1">${this.formError}</p>` : nothing}
-          ${field({ id: "tag", label: "Étiquette", value: drive.tag ?? "", error: errors.tag, maxlength: 80, hint: "Par exemple : travail, vacances." })}
-          ${field({ id: "note", label: "Note", type: "textarea", value: drive.note ?? "", error: errors.note, maxlength: MAX_TEXT })}
-          <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>Enregistrer</button></div>
+          ${field({ id: "tag", label: t("drive.tag"), value: drive.tag ?? "", error: errors.tag, maxlength: 80, hint: t("drive.tagHint") })}
+          ${field({ id: "note", label: t("drive.note"), type: "textarea", value: drive.note ?? "", error: errors.note, maxlength: MAX_TEXT })}
+          <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>${t("drive.save")}</button></div>
         </form>
       </section>
       <section class="card" aria-labelledby="tools-title">
-        <h2 id="tools-title">Outils</h2>
+        <h2 id="tools-title">${t("drive.tools")}</h2>
         <div class="stack">
           <div class="actions">
-            <button type="button" ?disabled=${this.busy} @click=${this.onRecompute}>Recalculer ce trajet</button>
+            <button type="button" ?disabled=${this.busy} @click=${this.onRecompute}>${t("drive.recompute")}</button>
           </div>
           <form class="edit" id="split-form" novalidate @submit=${this.onSplit} aria-labelledby="split-title">
-            <h3 id="split-title">Découper le trajet</h3>
+            <h3 id="split-title">${t("drive.splitTitle")}</h3>
             ${field({
               id: "split-at",
-              label: "Heure de découpe",
+              label: t("drive.splitAt"),
               type: "datetime-local",
               value: localInput(sample?.recorded_at ?? null),
               error: errors["split-at"],
-              hint: "Prérempli avec la position du curseur. Le trajet est coupé en deux à cette heure.",
+              hint: t("drive.splitHint"),
             })}
-            <div class="actions"><button type="submit" ?disabled=${this.busy}>Découper</button></div>
+            <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("drive.split")}</button></div>
           </form>
           <div class="actions">
             <button type="button" class="danger" ?disabled=${this.busy}
               @click=${(event: Event) => {
                 this.ask(event, {
-                  title: "Mettre à la corbeille ?",
-                  message: `Mettre à la corbeille ${label} (${fmt.distance(drive.distance_km)}) ? Il pourra être restauré.`,
-                  confirmLabel: "Mettre à la corbeille",
+                  title: t("drive.trashTitle"),
+                  message: t("drive.trashMessage", label, fmt.distance(drive.distance_km)),
+                  confirmLabel: t("drive.trash"),
                   danger: true,
                   run: () => this.trash(drive, label),
                 });
-              }}>Mettre à la corbeille</button>
+              }}>${t("drive.trash")}</button>
             ${admin
               ? html`<button type="button" class="danger" ?disabled=${this.busy}
                   @click=${(event: Event) => {
                     this.ask(event, {
-                      title: "Supprimer définitivement ?",
-                      message: `Supprimer définitivement ${label} (n° ${String(drive.id)}) ? Les positions sont gardées sans trajet. Cette action ne peut pas être annulée.`,
-                      confirmLabel: "Supprimer définitivement",
+                      title: t("drive.purgeTitle"),
+                      message: t("drive.purgeMessage", label, drive.id),
+                      confirmLabel: t("drive.purge"),
                       danger: true,
-                      typed: { label: `Tapez le numéro du trajet (${String(drive.id)}) pour confirmer`, expected: String(drive.id) },
+                      typed: { label: t("drive.purgeTyped", drive.id), expected: String(drive.id) },
                       run: () => this.purge(drive),
                     });
-                  }}>Supprimer définitivement</button>`
+                  }}>${t("drive.purge")}</button>`
               : nothing}
           </div>
         </div>
@@ -333,8 +332,8 @@ export class ScreenDrive extends Screen {
     const tag = text(form, "tag");
     const note = text(form, "note");
     const errors: FieldErrors = {};
-    if (tag.length > 80) errors.tag = "80 caractères au plus.";
-    if (note.length > MAX_TEXT) errors.note = `${String(MAX_TEXT)} caractères au plus.`;
+    if (tag.length > 80) errors.tag = t("drive.max80");
+    if (note.length > MAX_TEXT) errors.note = t("drive.maxText", MAX_TEXT);
     this.errors = errors;
     this.formError = "";
     if (Object.keys(errors).length > 0) {
@@ -342,7 +341,7 @@ export class ScreenDrive extends Screen {
       focusFirstError(this.shadowRoot, "#edit-form");
       return;
     }
-    const failure = await this.perform((api) => api.editDrive(this.vehicle, this.drive, { tag, note }), "Note et étiquette enregistrées.");
+    const failure = await this.perform((api) => api.editDrive(this.vehicle, this.drive, { tag, note }), t("drive.saved"));
     if (failure !== null) {
       this.formError = failure;
       await this.updateComplete;
@@ -354,7 +353,7 @@ export class ScreenDrive extends Screen {
   };
 
   private readonly onRecompute = async () => {
-    const failure = await this.perform((api) => api.recomputeDrive(this.vehicle, this.drive), "Trajet recalculé.");
+    const failure = await this.perform((api) => api.recomputeDrive(this.vehicle, this.drive), t("drive.recomputed"));
     if (failure !== null) this.notice = failure;
     else await this.reloadInPlace();
   };
@@ -365,9 +364,9 @@ export class ScreenDrive extends Screen {
     const drive = this.load.data;
     const at = fromLocalInput(text(new FormData(event.target), "split-at"));
     const errors: FieldErrors = {};
-    if (at === null) errors["split-at"] = "Indiquez une date et une heure.";
+    if (at === null) errors["split-at"] = t("drive.splitRequired");
     else if (drive.end_at && (at <= new Date(drive.start_at).toISOString() || at >= new Date(drive.end_at).toISOString())) {
-      errors["split-at"] = "L'heure doit être strictement entre le début et la fin du trajet.";
+      errors["split-at"] = t("drive.splitRange");
     }
     this.errors = errors;
     if (at === null || Object.keys(errors).length > 0) {
@@ -375,7 +374,7 @@ export class ScreenDrive extends Screen {
       focusFirstError(this.shadowRoot, "#split-form");
       return;
     }
-    const failure = await this.perform((api) => api.splitDrive(this.vehicle, this.drive, at), "Trajet découpé en deux.");
+    const failure = await this.perform((api) => api.splitDrive(this.vehicle, this.drive, at), t("drive.splitDone"));
     if (failure !== null) {
       this.errors = { "split-at": failure };
       await this.updateComplete;
@@ -386,7 +385,7 @@ export class ScreenDrive extends Screen {
   };
 
   private async trash(drive: DriveDetail, label: string) {
-    const failure = await this.perform((api) => api.trashDrive(this.vehicle, drive.id), `${label[0]?.toUpperCase() ?? ""}${label.slice(1)} est dans la corbeille.`);
+    const failure = await this.perform((api) => api.trashDrive(this.vehicle, drive.id), t("drive.trashed", label));
     this.closeDialog();
     if (failure !== null) {
       this.notice = failure;
@@ -398,7 +397,7 @@ export class ScreenDrive extends Screen {
   }
 
   private async purge(drive: DriveDetail) {
-    const failure = await this.perform((api) => api.purgeDrive(this.vehicle, drive.id, "detach"), "Trajet supprimé définitivement.");
+    const failure = await this.perform((api) => api.purgeDrive(this.vehicle, drive.id, "detach"), t("drive.purged"));
     this.closeDialog();
     if (failure !== null) {
       this.notice = failure;
@@ -406,7 +405,7 @@ export class ScreenDrive extends Screen {
     }
     this.dispatchEvent(
       new CustomEvent("ts-navigate", {
-        detail: { href: href(listRoute("drives", this.vehicle)), flash: "Le trajet a été supprimé définitivement." },
+        detail: { href: href(listRoute("drives", this.vehicle)), flash: t("drive.purgedFlash") },
         bubbles: true,
         composed: true,
       }),
@@ -415,18 +414,18 @@ export class ScreenDrive extends Screen {
 
   private trashedView(label: string) {
     return html`<div class="stack">
-      <h1 tabindex="-1">Trajet dans la corbeille</h1>
+      <h1 tabindex="-1">${t("drive.trashedTitle")}</h1>
       ${this.statusRegion()}
-      <p>${label[0]?.toUpperCase()}${label.slice(1)} n'apparaît plus dans les listes ni les statistiques.</p>
+      <p>${t("drive.trashedText", label)}</p>
       <div class="actions">
-        <button type="button" class="primary" ?disabled=${this.busy} @click=${this.onRestore}>Restaurer ${label}</button>
-        <a class="button" href=${href(listRoute("drives", this.vehicle))}>Tous les trajets</a>
+        <button type="button" class="primary" ?disabled=${this.busy} @click=${this.onRestore}>${t("drive.restore", label)}</button>
+        <a class="button" href=${href(listRoute("drives", this.vehicle))}>${t("drive.all")}</a>
       </div>
     </div>`;
   }
 
   private readonly onRestore = async () => {
-    const failure = await this.perform((api) => api.restoreDrive(this.vehicle, this.drive), "Trajet restauré.");
+    const failure = await this.perform((api) => api.restoreDrive(this.vehicle, this.drive), t("drive.restored"));
     if (failure !== null) {
       this.notice = failure;
       return;

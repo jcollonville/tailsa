@@ -1,4 +1,5 @@
 import { LitElement, css, html, unsafeCSS, type PropertyValues } from "lit";
+import { LocaleController, t } from "../i18n/i18n.js";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import mapCss from "maplibre-gl/dist/maplibre-gl.css?inline";
 import { shared } from "../theme/shared.js";
@@ -25,11 +26,11 @@ async function maplibreMap(container: HTMLElement, style: string): Promise<MapLi
     fadeDuration: 0,
     cooperativeGestures: true,
     locale: {
-      "NavigationControl.ZoomIn": "Zoom avant",
-      "NavigationControl.ZoomOut": "Zoom arrière",
-      "CooperativeGesturesHandler.WindowsHelpText": "Utilisez Ctrl + molette pour zoomer",
-      "CooperativeGesturesHandler.MacHelpText": "Utilisez ⌘ + molette pour zoomer",
-      "CooperativeGesturesHandler.MobileHelpText": "Utilisez deux doigts pour déplacer la carte",
+      "NavigationControl.ZoomIn": t("map.zoomIn"),
+      "NavigationControl.ZoomOut": t("map.zoomOut"),
+      "CooperativeGesturesHandler.WindowsHelpText": t("map.helpWindows"),
+      "CooperativeGesturesHandler.MacHelpText": t("map.helpMac"),
+      "CooperativeGesturesHandler.MobileHelpText": t("map.helpMobile"),
     },
   });
   map.addControl(new maplibre.NavigationControl({ showCompass: false, visualizePitch: false }), "top-right");
@@ -61,6 +62,8 @@ function darkScheme(): boolean {
  * the start and end places in text.
  */
 export class TsRouteMap extends LitElement {
+  /** Re-render when the language changes. */
+  protected readonly i18n = new LocaleController(this);
   static override styles = [
     shared,
     unsafeCSS(mapCss),
@@ -128,7 +131,7 @@ export class TsRouteMap extends LitElement {
     this.route = [];
     this.point = null;
     this.cursor = null;
-    this.label = "Carte";
+    this.label = t("map.label");
     this.failed = false;
   }
 
@@ -136,7 +139,7 @@ export class TsRouteMap extends LitElement {
     const empty = this.route.length === 0 && this.point === null;
     return html`<div class="frame" role="region" aria-label=${this.label}>
       ${empty || this.failed
-        ? html`<p class="fallback muted">${empty ? "Pas de position enregistrée." : "La carte n'a pas pu se charger."}</p>`
+        ? html`<p class="fallback muted">${empty ? t("map.noPosition") : t("map.failed")}</p>`
         : html`<div class="map"></div>`}
     </div>`;
   }

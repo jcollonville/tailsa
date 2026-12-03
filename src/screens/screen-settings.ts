@@ -2,6 +2,8 @@ import { css, html, nothing, type PropertyValues } from "lit";
 import type { EditableSetting, Settings, Vehicle, Wheels } from "../api/client.js";
 import "../components/ts-car-image.js";
 import { field, focusFirstError, formStyles, text, type FieldErrors } from "../components/forms.js";
+import { localePreference, setLocalePreference, t, type LocalePreference } from "../i18n/i18n.js";
+import { setThemePreference, themePreference, type ThemePreference } from "../app/theme-preference.js";
 import { Screen, type Load, type RefreshOptions } from "./common.js";
 
 /** Unit shown in the label, read from the setting key. */
@@ -9,7 +11,7 @@ export function settingUnit(key: string): string | undefined {
   if (key.endsWith("_MS")) return "ms";
   if (key.endsWith("_SECS")) return "s";
   if (key === "ENERGY_PRICE_PER_KWH") return "€/kWh";
-  if (key.endsWith("_CAP")) return "appels";
+  if (key.endsWith("_CAP")) return t("settings.unitCalls");
   return undefined;
 }
 
@@ -18,19 +20,19 @@ export function checkSetting(spec: EditableSetting, value: string): string | nul
   if (value === "") return null;
   switch (spec.kind) {
     case "bool":
-      return value === "true" || value === "false" ? null : "Choisissez oui ou non.";
+      return value === "true" || value === "false" ? null : t("settings.chooseBool");
     case "integer": {
-      if (!/^\d+$/.test(value)) return "Indiquez un nombre entier.";
+      if (!/^\d+$/.test(value)) return t("settings.integer");
       const n = Number(value);
       if (typeof spec.min === "number" && typeof spec.max === "number" && (n < spec.min || n > spec.max)) {
-        return `Indiquez une valeur entre ${String(spec.min)} et ${String(spec.max)}.`;
+        return t("settings.between", spec.min, spec.max);
       }
       return null;
     }
     case "number":
-      return /^\d+([.,]\d+)?$/.test(value) ? null : "Indiquez un nombre, par exemple 0,25.";
+      return /^\d+([.,]\d+)?$/.test(value) ? null : t("settings.number");
     default:
-      return value.length > 2000 ? "2000 caractères au plus." : null;
+      return value.length > 2000 ? t("settings.tooLong") : null;
   }
 }
 
@@ -40,6 +42,11 @@ export class ScreenSettings extends Screen {
     ...Screen.styles,
     formStyles,
     css`
+      .prefs {
+        display: grid;
+        gap: 16px;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+      }
       .wheel-layout {
         display: grid;
         gap: 16px;
@@ -159,20 +166,21 @@ export class ScreenSettings extends Screen {
     this.load = this.settle(this.load, load, quiet);
     await this.loadWheels();
     if (load.state === "ready" && this.key === "") this.key = load.data.editable[0]?.key ?? "";
-    if (!quiet) this.announceTitle("Réglages");
+    if (!quiet) this.announceTitle(t("settings.title"));
   }
 
   override render() {
-    return this.show(this.load, "Réglages", (settings) => html`<div class="stack">
-      <h1>Réglages</h1>
+    return this.show(this.load, t("settings.title"), (settings) => html`<div class="stack">
+      <h1>${t("settings.title")}</h1>
       ${this.statusRegion()}
-      ${settings.editable.length > 0 ? this.editor(settings) : html`<p class="muted">Seul un administrateur peut modifier les réglages.</p>`}
+      ${this.display()}
+      ${settings.editable.length > 0 ? this.editor(settings) : html`<p class="muted">${t("settings.adminOnly")}</p>`}
       ${this.wheelSection()}
       <section class="card" aria-labelledby="effective">
-        <h2 id="effective">Valeurs en vigueur</h2>
+        <h2 id="effective">${t("settings.effective")}</h2>
         <div class="table-wrap" tabindex="0" role="region" aria-labelledby="effective">
           <table>
-            <thead><tr><th scope="col">Réglage</th><th scope="col">Valeur</th><th scope="col">Origine</th></tr></thead>
+            <thead><tr><th scope="col">${t("settings.colSetting")}</th><th scope="col">${t("settings.colValue")}</th><th scope="col">${t("settings.colSource")}</th></tr></thead>
             <tbody>
               ${settings.rows.map((row) => html`<tr><th scope="row">${row.label}</th><td>${row.value}</td><td>${row.source}</td></tr>`)}
             </tbody>
@@ -182,43 +190,83 @@ export class ScreenSettings extends Screen {
     </div>`);
   }
 
+  /** Language and theme: stored on this device, applied at once. */
+  private display() {
+    const language = localePreference();
+    const theme = themePreference();
+    return html`<section class="card" aria-labelledby="display">
+      <h2 id="display">${t("prefs.title")}</h2>
+      <p class="muted">${t("prefs.hint")}</p>
+      <div class="prefs">
+        <div class="field">
+          <label for="pref-language">${t("prefs.language")}</label>
+          <select id="pref-language" @change=${this.onLanguage}>
+            <option value="system" ?selected=${language === "system"}>${t("prefs.system")}</option>
+            <option value="fr" lang="fr" ?selected=${language === "fr"}>${t("prefs.fr")}</option>
+            <option value="en" lang="en" ?selected=${language === "en"}>${t("prefs.en")}</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="pref-theme">${t("prefs.theme")}</label>
+          <select id="pref-theme" @change=${this.onTheme}>
+            <option value="system" ?selected=${theme === "system"}>${t("prefs.themeSystem")}</option>
+            <option value="light" ?selected=${theme === "light"}>${t("prefs.light")}</option>
+            <option value="dark" ?selected=${theme === "dark"}>${t("prefs.dark")}</option>
+          </select>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  private readonly onLanguage = (event: Event) => {
+    if (!(event.target instanceof HTMLSelectElement)) return;
+    setLocalePreference(event.target.value as LocalePreference);
+    this.announceTitle(t("settings.title"));
+  };
+
+  private readonly onTheme = (event: Event) => {
+    if (!(event.target instanceof HTMLSelectElement)) return;
+    setThemePreference(event.target.value as ThemePreference);
+    this.requestUpdate();
+  };
+
   private editor(settings: Settings) {
     const spec = settings.editable.find((item) => item.key === this.key) ?? settings.editable[0];
     if (spec === undefined) return nothing;
     const groups = [...new Set(settings.editable.map((item) => item.group))];
     const current = settings.rows.find((row) => row.key === spec.key)?.value ?? "";
-    const range = typeof spec.min === "number" && typeof spec.max === "number" ? `Entre ${String(spec.min)} et ${String(spec.max)}. ` : "";
+    const range = typeof spec.min === "number" && typeof spec.max === "number" ? t("settings.range", spec.min, spec.max) : "";
     const valueField =
       spec.kind === "bool"
         ? field({
             id: "value",
-            label: "Valeur",
+            label: t("settings.colValue"),
             type: "select",
             value: "",
             error: this.errors.value,
             options: [
-              { value: "", label: "Revenir à l'environnement" },
-              { value: "true", label: "Oui (true)" },
-              { value: "false", label: "Non (false)" },
+              { value: "", label: t("settings.backToEnv") },
+              { value: "true", label: t("settings.yes") },
+              { value: "false", label: t("settings.no") },
             ],
           })
         : field({
             id: "value",
-            label: "Valeur",
+            label: t("settings.colValue"),
             unit: settingUnit(spec.key),
             type: spec.kind === "text" ? "text" : "number",
             step: spec.kind === "number" ? "any" : "1",
             value: "",
             error: this.errors.value,
-            hint: `${range}Valeur actuelle : ${current || "—"}. Laisser vide pour revenir à l'environnement.`,
+            hint: t("settings.valueHint", range, current || "—"),
           });
     return html`<section class="card" aria-labelledby="change">
-      <h2 id="change">Modifier un réglage</h2>
-      <p class="muted">La valeur est appliquée tout de suite, sans redémarrage. Les secrets restent dans l'environnement.</p>
+      <h2 id="change">${t("settings.change")}</h2>
+      <p class="muted">${t("settings.changeHint")}</p>
       <form class="edit" id="setting-form" novalidate @submit=${this.onSave} @input=${this.onTyping}>
         ${this.formError ? html`<p class="form-alert" role="alert" tabindex="-1">${this.formError}</p>` : nothing}
         <div class="field">
-          <label for="key">Réglage</label>
+          <label for="key">${t("settings.colSetting")}</label>
           <select id="key" name="key" @change=${this.onKey}>
             ${groups.map(
               (group) => html`<optgroup label=${group}>
@@ -232,13 +280,13 @@ export class ScreenSettings extends Screen {
         ${valueField}
         ${field({
           id: "vehicle",
-          label: "Voiture concernée",
+          label: t("settings.forCar"),
           type: "select",
           value: "",
           error: this.errors.vehicle,
-          options: [{ value: "", label: "Toutes les voitures" }, ...this.vehicles.map((car) => ({ value: String(car.id), label: car.name ?? `Voiture ${String(car.id)}` }))],
+          options: [{ value: "", label: t("settings.allCars") }, ...this.vehicles.map((car) => ({ value: String(car.id), label: car.name ?? t("nav.carN", car.id) }))],
         })}
-        <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>Enregistrer</button></div>
+        <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>${t("settings.save")}</button></div>
       </form>
     </section>`;
   }
@@ -247,13 +295,13 @@ export class ScreenSettings extends Screen {
     const cars = this.vehicles.filter((car) => this.wheels[car.id] !== undefined);
     if (cars.length === 0) return nothing;
     return html`<section class="card" aria-labelledby="vehicle-heading">
-      <h2 id="vehicle-heading">Véhicule</h2>
+      <h2 id="vehicle-heading">${t("settings.vehicle")}</h2>
       ${cars.map((car) => this.wheelForm(car, this.wheels[car.id] as Wheels))}
     </section>`;
   }
 
   private wheelForm(car: Vehicle, wheels: Wheels) {
-    const name = car.name ?? `Voiture ${String(car.id)}`;
+    const name = car.name ?? t("nav.carN", car.id);
     const picked = this.picked[car.id] ?? "";
     const pickedLabel =
       picked === "" ? wheels.auto_label : (wheels.options.find((wheel) => wheel.code === picked)?.label ?? wheels.auto_label);
@@ -271,15 +319,15 @@ export class ScreenSettings extends Screen {
       ${error ? html`<p class="form-alert" role="alert">${error}</p>` : nothing}
       <div class="wheel-layout">
         <fieldset class="wheel-picker" ?disabled=${!wheels.can_edit}>
-          <legend>Jantes affichées</legend>
+          <legend>${t("settings.wheels")}</legend>
           ${option("", wheels.auto_label, wheels.auto_wheel)}
           ${wheels.options.map((wheel) => option(wheel.code, wheel.label, wheel.code))}
         </fieldset>
-        <ts-car-image class="wheel-preview" src=${url(picked === "" ? wheels.auto_wheel : picked)} alt=${`Aperçu : ${name}, ${pickedLabel}`}></ts-car-image>
+        <ts-car-image class="wheel-preview" src=${url(picked === "" ? wheels.auto_wheel : picked)} alt=${t("settings.preview", name, pickedLabel)}></ts-car-image>
       </div>
       ${wheels.can_edit
-        ? html`<div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>Enregistrer</button></div>`
-        : html`<p class="muted">Seul un administrateur peut changer les jantes.</p>`}
+        ? html`<div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>${t("settings.save")}</button></div>`
+        : html`<p class="muted">${t("settings.wheelsAdminOnly")}</p>`}
     </form>`;
   }
 
@@ -295,7 +343,7 @@ export class ScreenSettings extends Screen {
     let saved: Wheels | undefined;
     const failure = await this.perform(async (api) => {
       saved = await api.saveWheel(vehicle, choice === "" ? null : choice);
-    }, "Jantes enregistrées");
+    }, t("settings.wheelsSaved"));
     this.wheelErrors = { ...this.wheelErrors, [vehicle]: failure ?? "" };
     if (failure === null && saved !== undefined) this.wheels = { ...this.wheels, [vehicle]: saved };
   }
@@ -325,7 +373,7 @@ export class ScreenSettings extends Screen {
     if (problem === null) {
       const failure = await this.perform(
         (api) => api.saveSetting(spec.key, value, vehicle),
-        value === "" ? `« ${spec.label} » revient à la valeur de l'environnement.` : `« ${spec.label} » enregistré : ${value}.`,
+        value === "" ? t("settings.resetDone", spec.label) : t("settings.saved", spec.label, value),
       );
       if (failure === null) {
         this.editing = false;

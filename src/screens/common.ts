@@ -70,6 +70,11 @@ export const screenStyles = css`
   .grid-2 > * {
     min-width: 0;
   }
+  /* The grid gap spaces the blocks; their own margins would double it. */
+  .stack > * {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
   select,
   input,
   textarea {

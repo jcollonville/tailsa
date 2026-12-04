@@ -28,8 +28,43 @@ export class TsSummaryStrip extends LitElement {
         gap: 12px;
         margin: 0;
       }
+      .scroller {
+        display: block;
+      }
       div {
         min-width: 0;
+      }
+      :host([compact]) .scroller {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        mask-image: linear-gradient(90deg, #000 85%, transparent);
+      }
+      :host([compact]) dl {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 16px;
+        width: max-content;
+      }
+      :host([compact]) dl > div {
+        flex: 0 0 auto;
+        min-width: 5.5rem;
+      }
+      @media (max-width: 480px) {
+        .scroller {
+          overflow-x: auto;
+          -webkit-overflow-scrolling: touch;
+          mask-image: linear-gradient(90deg, #000 85%, transparent);
+        }
+        dl {
+          display: flex;
+          flex-wrap: nowrap;
+          gap: 16px;
+          width: max-content;
+        }
+        dl > div {
+          flex: 0 0 auto;
+          min-width: 5.5rem;
+        }
       }
       dt {
         font-size: 0.8125rem;
@@ -51,9 +86,13 @@ export class TsSummaryStrip extends LitElement {
     `,
   ];
 
-  static override properties = { facts: { attribute: false } };
+  static override properties = {
+    facts: { attribute: false },
+    compact: { type: Boolean, reflect: true },
+  };
 
   declare facts: Fact[];
+  declare compact: boolean;
 
   constructor() {
     super();
@@ -62,14 +101,16 @@ export class TsSummaryStrip extends LitElement {
 
   override render() {
     if (this.facts.length === 0) return nothing;
-    return html`<dl>
-      ${this.facts.map((fact) => html`<div>
-          <dt>${fact.label}</dt>
-          <dd>${fact.spoken
-            ? html`<span aria-hidden="true">${fact.value}</span><span class="visually-hidden">${fact.spoken}</span>`
-            : fact.value}${fact.detail ? html`<span class="detail">${fact.detail}</span>` : nothing}</dd>
-        </div>`)}
-    </dl>`;
+    return html`<div class="scroller">
+      <dl>
+        ${this.facts.map((fact) => html`<div>
+            <dt>${fact.label}</dt>
+            <dd>${fact.spoken
+              ? html`<span aria-hidden="true">${fact.value}</span><span class="visually-hidden">${fact.spoken}</span>`
+              : fact.value}${fact.detail ? html`<span class="detail">${fact.detail}</span>` : nothing}</dd>
+          </div>`)}
+      </dl>
+    </div>`;
   }
 }
 

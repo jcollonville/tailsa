@@ -162,4 +162,18 @@ describe("rows and cards", () => {
     expect(spoken?.textContent).toBe("montée 20 m, descente 10 m");
     expect(root.querySelector("dd")?.textContent).toContain("montée 20 m, descente 10 m");
   });
+
+  it("can lay out facts in a horizontally scrollable compact row", async () => {
+    const { root, el } = await mount("ts-summary-strip", {
+      facts: [
+        { label: "Trajets", value: "12" },
+        { label: "Distance", value: "100 km" },
+        { label: "Énergie", value: "20 kWh" },
+      ],
+    });
+    el.setAttribute("compact", "");
+    await el.updateComplete;
+    expect(root.querySelector(".scroller")).not.toBeNull();
+    expect(getComputedStyle(root.querySelector(".scroller")!).overflowX).toMatch(/auto|scroll/);
+  });
 });

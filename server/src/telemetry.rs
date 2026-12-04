@@ -68,6 +68,7 @@ pub(crate) fn subscription(
         .field_with("ScheduledDepartureTime", pace(300, None, Some(3600)))
         .field_with("ChargePortLatch", pace(60, None, Some(900)))
         .field_with("ChargingCableType", pace(60, None, Some(900)))
+        .field_with("FastChargerType", pace(60, None, Some(900)))
         .field_with("ChargePortDoorOpen", pace(60, None, Some(900)))
         .field_with("TimeToFullCharge", pace(300, Some(0.1), None))
         .field_with("ACChargingPower", pace(60, Some(0.5), None))
@@ -740,6 +741,10 @@ mod tests {
         // Drive power is pack voltage times pack current.
         assert!(fields.contains_key("PackVoltage"));
         assert!(fields.contains_key("PackCurrent"));
+        assert!(fields.contains_key("FastChargerType"));
+        assert_eq!(fields["FastChargerType"].interval_seconds, 60);
+        assert_eq!(fields["FastChargerType"].minimum_delta, None);
+        assert_eq!(fields["FastChargerType"].resend_interval_seconds, Some(900));
         // Drive energy is the rated range used times the car's efficiency; the
         // value parked before a drive must already be known when it starts.
         assert!(fields["RatedRange"].resend_interval_seconds.is_some());

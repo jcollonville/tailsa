@@ -156,6 +156,51 @@ describe("drive list filters", () => {
     expect(root.textContent).not.toMatch(/trajet[s]? affiché/i);
   });
 
+  it("discards an in-flight loadMore after a quiet refresh replaces page 1", async () => {
+    type Page = { items: Array<typeof driveRow>; totals: typeof driveTotals; next: { before: string; before_id: number } | null };
+    let resolveMore!: (value: Page) => void;
+    const moreGate = new Promise<Page>((resolve) => {
+      resolveMore = resolve;
+    });
+    let calls = 0;
+    const page1: Page = {
+      items: [{ ...driveRow, id: 41 }],
+      totals: driveTotals,
+      next: { before: "2026-11-30T08:00:00Z", before_id: 41 },
+    };
+    const refreshed: Page = {
+      items: [{ ...driveRow, id: 50 }],
+      totals: driveTotals,
+      next: null,
+    };
+    const { el, root } = await mount("screen-list", {
+      api: fakeApi({
+        driveList: () => {
+          calls += 1;
+          if (calls === 1) return Promise.resolve(page1);
+          if (calls === 2) return moreGate;
+          return Promise.resolve(refreshed);
+        },
+      }),
+      route: listRoute("drives", 1),
+    });
+    expect(root.querySelectorAll("ts-drive-row")).toHaveLength(1);
+    const pendingMore = el.loadMore();
+    await el.refresh({ quiet: true });
+    await settleEl(el);
+    expect(root.querySelectorAll("ts-drive-row")).toHaveLength(1);
+    resolveMore({
+      items: [{ ...driveRow, id: 40, start_at: "2026-11-29T08:00:00Z" }],
+      totals: driveTotals,
+      next: null,
+    });
+    await pendingMore;
+    await el.updateComplete;
+    expect(root.querySelectorAll("ts-drive-row")).toHaveLength(1);
+    expect(el.loadingMore).toBe(false);
+    expect(el.load.state === "ready" && el.load.data.items.map((row) => row.id)).toEqual([50]);
+  });
+
   it("strips before cursor from the URL on first paint", async () => {
     // navigations() only records events after the listener is attached — before mount.
     const el = document.createElement("screen-list");

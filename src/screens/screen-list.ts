@@ -209,6 +209,8 @@ export class ScreenList extends Screen {
   #mql: MediaQueryList | null = null;
   #sentinel: HTMLElement | null = null;
   #observer: IntersectionObserver | null = null;
+  /** Bumped on successful page-1 refresh so in-flight loadMore results are discarded. */
+  #listEpoch = 0;
 
   constructor() {
     super();
@@ -288,6 +290,7 @@ export class ScreenList extends Screen {
       return { totals: listing.totals, items: listing.items, next: listing.next ?? null };
     });
     if (route !== this.route) return;
+    if (load.state === "ready") this.#listEpoch += 1;
     this.load = this.settle(this.load, load, quiet);
     if (!quiet) this.announceTitle(this.heading);
   }
@@ -298,26 +301,30 @@ export class ScreenList extends Screen {
     const route = this.route;
     if (route === null) return;
     const cursor = this.load.data.next;
+    const epoch = this.#listEpoch;
     this.loadingMore = true;
     this.loadMoreError = "";
-    const query = apiQuery({ ...route, before: cursor.before, beforeId: cursor.before_id });
-    const load = await this.fetch<DriveList | ChargeList>((api) =>
-      route.name === "drives" ? api.driveList(route.vehicle, query) : api.chargeList(route.vehicle, query),
-    );
-    this.loadingMore = false;
-    if (route !== this.route || this.load.state !== "ready") return;
-    if (load.state === "error") {
-      this.loadMoreError = t("list.loadMoreFailed");
-      return;
+    try {
+      const query = apiQuery({ ...route, before: cursor.before, beforeId: cursor.before_id });
+      const load = await this.fetch<DriveList | ChargeList>((api) =>
+        route.name === "drives" ? api.driveList(route.vehicle, query) : api.chargeList(route.vehicle, query),
+      );
+      if (epoch !== this.#listEpoch || route !== this.route || this.load.state !== "ready") return;
+      if (load.state === "error") {
+        this.loadMoreError = t("list.loadMoreFailed");
+        return;
+      }
+      this.load = {
+        state: "ready",
+        data: {
+          totals: this.load.data.totals,
+          items: [...this.load.data.items, ...load.data.items],
+          next: load.data.next ?? null,
+        },
+      };
+    } finally {
+      this.loadingMore = false;
     }
-    this.load = {
-      state: "ready",
-      data: {
-        totals: this.load.data.totals,
-        items: [...this.load.data.items, ...load.data.items],
-        next: load.data.next ?? null,
-      },
-    };
   }
 
   #disconnectObserver() {

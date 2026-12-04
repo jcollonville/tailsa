@@ -1143,11 +1143,7 @@ mod tests {
         ];
         for (kind, expected) in cases {
             let value = DatumValue::FastCharger(TypedEnum::Known(kind));
-            assert_eq!(
-                fast_charger_label(&value).as_deref(),
-                expected,
-                "{kind:?}"
-            );
+            assert_eq!(fast_charger_label(&value).as_deref(), expected, "{kind:?}");
         }
         assert_eq!(
             fast_charger_label(&DatumValue::String("  Supercharger  ".into())).as_deref(),

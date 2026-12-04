@@ -225,8 +225,7 @@ pub(crate) async fn login(
     throttle_clear(&app.inner.db, &ip_key).await?;
     throttle_clear(&app.inner.db, &user_key).await?;
     let mut issued = insert_session(&app.inner.db, user.id, ip).await?;
-    issued.two_factor =
-        !must_change_password && (!totp_required || user.totp_enabled);
+    issued.two_factor = !must_change_password && (!totp_required || user.totp_enabled);
     audit(&app.inner.db, Some(user.id), "login", "ok", "{}").await;
     Ok(LoginResult::Session(issued))
 }

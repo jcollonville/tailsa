@@ -144,7 +144,13 @@ describe("drive list filters", () => {
     ];
     let calls = 0;
     const { el, root } = await mount("screen-list", {
-      api: fakeApi({ driveList: () => Promise.resolve(pages[calls++]!) }),
+      api: fakeApi({
+        driveList: () => {
+          const page = pages[calls++];
+          if (page === undefined) throw new Error("unexpected driveList call");
+          return Promise.resolve(page);
+        },
+      }),
       route: listRoute("drives", 1),
     });
     expect(root.querySelectorAll("ts-drive-row")).toHaveLength(1);

@@ -197,7 +197,9 @@ describe("rows and cards", () => {
     });
     el.setAttribute("compact", "");
     await el.updateComplete;
-    expect(root.querySelector(".scroller")).not.toBeNull();
-    expect(getComputedStyle(root.querySelector(".scroller")!).overflowX).toMatch(/auto|scroll/);
+    const scroller = root.querySelector(".scroller");
+    expect(scroller).not.toBeNull();
+    if (scroller === null) return;
+    expect(getComputedStyle(scroller).overflowX).toMatch(/auto|scroll/);
   });
 });

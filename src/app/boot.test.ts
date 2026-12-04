@@ -13,6 +13,7 @@ const signedIn: Session = {
   sudo: false,
   must_change_password: false,
   totp_enabled: true,
+  totp_required: true,
   needs_setup: false,
 };
 const signedOut: Session = { ...signedIn, signed_in: false, username: null, admin: false, totp_enabled: false };

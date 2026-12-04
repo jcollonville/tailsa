@@ -34,6 +34,7 @@ export const session: Session = {
   sudo: false,
   must_change_password: false,
   totp_enabled: true,
+  totp_required: true,
   needs_setup: false,
 };
 export const security: Security = {

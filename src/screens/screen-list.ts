@@ -301,28 +301,33 @@ export class ScreenList extends Screen {
 
   /** Append the next page; used by the sentinel observer and tests. */
   async loadMore(): Promise<void> {
-    if (this.loadingMore || this.load.state !== "ready" || this.load.data.next === null) return;
+    const current = this.load;
+    if (this.loadingMore || current.state !== "ready" || current.data.next === null) return;
     const route = this.route;
     if (route === null) return;
-    const cursor = this.load.data.next;
+    const cursor = current.data.next;
     const epoch = this.#listEpoch;
     this.loadingMore = true;
     this.loadMoreError = "";
     try {
       const query = apiQuery({ ...route, before: cursor.before, beforeId: cursor.before_id });
-      const load = await this.fetch<DriveList | ChargeList>((api) =>
-        route.name === "drives" ? api.driveList(route.vehicle, query) : api.chargeList(route.vehicle, query),
-      );
-      if (epoch !== this.#listEpoch || route !== this.route || this.load.state !== "ready") return;
-      if (load.state === "error") {
-        this.loadMoreError = t("list.loadMoreFailed");
+      const load = await this.fetch<ListData>(async (api) => {
+        const listing =
+          route.name === "drives" ? await api.driveList(route.vehicle, query) : await api.chargeList(route.vehicle, query);
+        return { totals: listing.totals, items: listing.items, next: listing.next ?? null };
+      });
+      // Re-read after await: a refresh may have replaced this.load.
+      const listing: Load<ListData> = this.load;
+      if (epoch !== this.#listEpoch || route !== this.route || listing.state !== "ready") return;
+      if (load.state !== "ready") {
+        if (load.state === "error") this.loadMoreError = t("list.loadMoreFailed");
         return;
       }
       this.load = {
         state: "ready",
         data: {
-          totals: this.load.data.totals,
-          items: [...this.load.data.items, ...load.data.items],
+          totals: listing.data.totals,
+          items: [...listing.data.items, ...load.data.items],
           next: load.data.next ?? null,
         },
       };
@@ -427,6 +432,8 @@ export class ScreenList extends Screen {
     return html`<div class="filters-panel">${this.filterForm(route)}</div>`;
   }
 
+  /* eslint-disable lit-a11y/click-events-have-key-events -- the dialog click is a tap on its
+     backdrop; the keyboard closes it with Escape (native to <dialog>) or the Fermer button. */
   private filtersSheet(route: ListRoute) {
     return html`<dialog
       id="list-filters"
@@ -444,6 +451,7 @@ export class ScreenList extends Screen {
       </div>
     </dialog>`;
   }
+  /* eslint-enable lit-a11y/click-events-have-key-events */
 
   private filterForm(route: ListRoute) {
     const filtered = isFiltered(route);

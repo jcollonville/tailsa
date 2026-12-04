@@ -6323,6 +6323,7 @@
           "sudo",
           "must_change_password",
           "totp_enabled",
+          "totp_required",
           "needs_setup"
         ],
         "properties": {
@@ -6350,6 +6351,10 @@
           "totp_enabled": {
             "type": "boolean",
             "description": "Two-factor authentication is set up."
+          },
+          "totp_required": {
+            "type": "boolean",
+            "description": "When false, the second factor is optional (server `TOTP_REQUIRED=false`)."
           },
           "username": {
             "type": [
@@ -6469,7 +6474,7 @@
           },
           "totp": {
             "type": "string",
-            "description": "Authenticator or recovery code, when two-factor authentication is on."
+            "description": "Authenticator or recovery code when TOTP is on and `TOTP_REQUIRED` is true."
           },
           "username": {
             "type": "string"

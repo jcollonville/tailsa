@@ -2058,10 +2058,8 @@ export interface components {
             sudo: boolean;
             /** @description Two-factor authentication is set up. */
             totp_enabled: boolean;
-            /**
-             * @description When false, TOTP is optional (dev/seed). Absent on older servers: treat as true.
-             */
-            totp_required?: boolean;
+            /** @description When false, the second factor is optional (server `TOTP_REQUIRED=false`). */
+            totp_required: boolean;
             username?: string | null;
         };
         SessionLineJson: {
@@ -2105,7 +2103,7 @@ export interface components {
             password: string;
             /** @description Remember this device (only after a full sign-in with a second factor). */
             remember?: boolean;
-            /** @description Authenticator or recovery code, when two-factor authentication is on. */
+            /** @description Authenticator or recovery code when TOTP is on and `TOTP_REQUIRED` is true. */
             totp?: string;
             username?: string;
         };

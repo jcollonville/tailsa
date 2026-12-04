@@ -3,6 +3,7 @@ dist/
 coverage/
 *.log
 .env
+.worktrees/
 # Android (android/): build output, local SDK path, and never a signing key.
 android/.gradle/
 android/build/

@@ -325,6 +325,11 @@ pub(crate) async fn build(config: Config, logs: LogBuffer) -> Result<AppState, A
     let web = tokio::task::spawn_blocking(move || crate::http::WebBundle::load(&web_dir))
         .await
         .unwrap_or_default();
+    if boot.totp_required {
+        tracing::info!("TOTP is required at sign-in");
+    } else {
+        tracing::warn!("TOTP_REQUIRED=false; second-factor authentication is disabled");
+    }
     let basemap = Basemap::from_config(&boot);
     Ok(AppState {
         inner: Arc::new(Inner {
@@ -408,13 +413,19 @@ pub(crate) async fn test_state(pool: PgPool) -> AppState {
 
 #[cfg(test)]
 pub(crate) async fn test_state_with(pool: PgPool, energy_price_per_kwh: Option<f64>) -> AppState {
-    test_state_full(pool, energy_price_per_kwh, None, None).await
+    test_state_full(pool, energy_price_per_kwh, None, None, &[]).await
+}
+
+/// Like [`test_state`], with extra environment keys (for example `TOTP_REQUIRED=false`).
+#[cfg(test)]
+pub(crate) async fn test_state_env(pool: PgPool, env: &[(&str, &str)]) -> AppState {
+    test_state_full(pool, None, None, None, env).await
 }
 
 /// Test state whose car renders come from `renders`, normally a mock server.
 #[cfg(test)]
 pub(crate) async fn test_state_renders(pool: PgPool, renders: CarRenders) -> AppState {
-    test_state_full(pool, None, Some(renders), None).await
+    test_state_full(pool, None, Some(renders), None, &[]).await
 }
 
 /// Points the Fleet token endpoint at a local mock and stores tokens on `fleet_account_id`.
@@ -426,7 +437,7 @@ pub(crate) struct OauthDouble {
 
 #[cfg(test)]
 pub(crate) async fn test_state_oauth(pool: PgPool, oauth: OauthDouble) -> AppState {
-    test_state_full(pool, None, None, Some(oauth)).await
+    test_state_full(pool, None, None, Some(oauth), &[]).await
 }
 
 #[cfg(test)]
@@ -436,6 +447,7 @@ async fn test_state_full(
     energy_price_per_kwh: Option<f64>,
     renders: Option<CarRenders>,
     oauth: Option<OauthDouble>,
+    env: &[(&str, &str)],
 ) -> AppState {
     use std::collections::BTreeMap;
 
@@ -483,6 +495,9 @@ async fn test_state_full(
     map.insert("CAR_RENDERS_ENABLED".to_owned(), "false".to_owned());
     if let Some(price) = energy_price_per_kwh {
         map.insert("ENERGY_PRICE_PER_KWH".to_owned(), price.to_string());
+    }
+    for &(key, value) in env {
+        map.insert(key.to_owned(), value.to_owned());
     }
     let config = Config::from_map(&map).unwrap();
     let public_key_pem = read_public_key(&config.private_key_path).unwrap();

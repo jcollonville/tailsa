@@ -98,6 +98,8 @@ pub(crate) struct SessionJson {
     pub must_change_password: bool,
     /// Two-factor authentication is set up.
     pub totp_enabled: bool,
+    /// When false, the second factor is optional (server `TOTP_REQUIRED=false`).
+    pub totp_required: bool,
     /// The first sign-in is not finished: only the security setup routes answer.
     pub needs_setup: bool,
 }
@@ -117,6 +119,7 @@ pub(crate) async fn session_state(State(app): State<AppState>, headers: HeaderMa
             sudo: p.sudo_active(),
             must_change_password: p.must_change_password,
             totp_enabled: p.totp_enabled,
+            totp_required: p.totp_required,
             needs_setup: p.needs_setup(),
             username: Some(p.username),
         },
@@ -128,6 +131,7 @@ pub(crate) async fn session_state(State(app): State<AppState>, headers: HeaderMa
             sudo: false,
             must_change_password: false,
             totp_enabled: false,
+            totp_required: app.inner.config.totp_required,
             needs_setup: false,
         },
     };
@@ -143,7 +147,7 @@ pub(crate) struct SignInJson {
     #[serde(default)]
     pub username: String,
     pub password: String,
-    /// Authenticator or recovery code, when two-factor authentication is on.
+    /// Authenticator or recovery code when TOTP is on and `TOTP_REQUIRED` is true.
     #[serde(default)]
     pub totp: String,
     /// Remember this device (only after a full sign-in with a second factor).
@@ -202,7 +206,9 @@ pub(crate) async fn sign_in(
             return ApiError::Internal.into_response();
         }
     };
-    let Ok(Some(principal)) = identity::load_session(&app.inner.db, &issued.id).await else {
+    let Ok(Some(principal)) =
+        identity::load_session(&app.inner.db, &issued.id, app.inner.config.totp_required).await
+    else {
         return ApiError::Internal.into_response();
     };
     let csrf = cookie(&headers, "tl_csrf").unwrap_or_default().to_owned();
@@ -213,6 +219,7 @@ pub(crate) async fn sign_in(
         sudo: principal.sudo_active(),
         must_change_password: principal.must_change_password,
         totp_enabled: principal.totp_enabled,
+        totp_required: principal.totp_required,
         needs_setup: principal.needs_setup(),
         username: Some(principal.username),
     };

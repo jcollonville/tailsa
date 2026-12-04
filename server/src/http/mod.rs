@@ -292,7 +292,7 @@ async fn needs_setup(app: &AppState, headers: &HeaderMap, path: &str) -> bool {
     let Some(id) = cookie(headers, crate::identity::SESSION_COOKIE).map(str::to_owned) else {
         return false;
     };
-    crate::identity::load_session(&app.inner.db, &id)
+    crate::identity::load_session(&app.inner.db, &id, app.inner.config.totp_required)
         .await
         .ok()
         .flatten()
@@ -515,7 +515,7 @@ pub(crate) async fn ui_session(
     headers: &HeaderMap,
 ) -> Option<crate::identity::Principal> {
     let id = cookie(headers, crate::identity::SESSION_COOKIE)?;
-    crate::identity::load_session(&app.inner.db, id)
+    crate::identity::load_session(&app.inner.db, id, app.inner.config.totp_required)
         .await
         .ok()
         .flatten()

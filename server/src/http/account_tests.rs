@@ -320,3 +320,62 @@ async fn security_lists_are_for_admins_and_writes_need_the_csrf_header() {
     let (status, _, _) = send(&state, "GET", "/api/v1/security", "", None, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn totp_required_false_skips_second_factor_and_setup() {
+    let Some(db) = TestDb::migrated("account_totp_optional").await else {
+        return;
+    };
+    let state = crate::app::test_state_env(db.pool.clone(), &[("TOTP_REQUIRED", "false")]).await;
+    assert!(!state.inner.config.totp_required);
+
+    sqlx::query(
+        "UPDATE users SET must_change_password = false, totp_enabled = true
+         WHERE username = 'admin'",
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    // Seed a real authenticator secret so a required login would demand a code.
+    let raw = b"12345678901234567890";
+    let sealed = crate::crypto::seal(
+        crate::crypto::derive_encryption_key("test-key")
+            .unwrap()
+            .primary(),
+        raw,
+    )
+    .unwrap();
+    sqlx::query("UPDATE users SET totp_secret = $1 WHERE username = 'admin'")
+        .bind(&sealed)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+    let anonymous = format!("tl_csrf={CSRF}");
+    let (status, body, cookies) = send(
+        &state,
+        "POST",
+        "/api/v1/session",
+        &anonymous,
+        Some(CSRF),
+        Some(json!({
+            "username": "admin",
+            "password": "test-password",
+            "totp": ""
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["totp_required"], false);
+    assert_eq!(body["totp_enabled"], true);
+    assert_eq!(body["needs_setup"], false);
+    let session = session_from(&cookies);
+
+    let (status, body, _) = send(&state, "GET", "/api/v1/session", &session, None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["needs_setup"], false);
+    assert_eq!(body["totp_required"], false);
+
+    let (status, _, _) = send(&state, "GET", "/api/v1/vehicles", &session, None, None).await;
+    assert_eq!(status, StatusCode::OK);
+}

@@ -36,6 +36,7 @@ environment.
 | `DATA_DIR` | `.dev` | Database volume, keys, logs (`.dev/logs/server.log`, `web.log`) |
 | `ADMIN_PASSWORD` | `tailsa-dev-password` | First admin's password on an empty database |
 | `CAR_RENDERS_ENABLED`, `NOMINATIM_ENABLED` | `false` | Optional outbound features |
+| `TOTP_REQUIRED` | `false` | Second factor at sign-in / setup (`true` in production) |
 | `TILE_UPSTREAM` | default basemap | `off` disables the map tiles |
 | `TIME_ZONE` | `Europe/Paris` | `TESLA_TIMEZONE` for the server |
 

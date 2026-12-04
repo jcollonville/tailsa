@@ -160,7 +160,12 @@ struct TokenRow {
 ///
 /// The row is locked (`FOR UPDATE`), so two racing refreshes serialise: the
 /// second one sees the token replaced and falls into [`GRACE`].
-pub(crate) async fn refresh(pool: &PgPool, raw: &str, ip: &str) -> Result<Refresh, AppError> {
+pub(crate) async fn refresh(
+    pool: &PgPool,
+    raw: &str,
+    ip: &str,
+    totp_required: bool,
+) -> Result<Refresh, AppError> {
     if raw.is_empty() {
         return Ok(Refresh::Rejected);
     }
@@ -168,13 +173,14 @@ pub(crate) async fn refresh(pool: &PgPool, raw: &str, ip: &str) -> Result<Refres
     let row = sqlx::query_as::<_, TokenRow>(
         "SELECT d.id, d.user_id, d.family_id, d.label, d.expires_at, d.family_expires_at,
                 d.replaced_at, d.revoked_at,
-                (u.totp_enabled AND NOT u.must_change_password) AS ready
+                (NOT u.must_change_password AND (u.totp_enabled OR NOT $2)) AS ready
          FROM device_tokens d
          JOIN users u ON u.id = d.user_id
          WHERE d.token_hash = $1
          FOR UPDATE OF d",
     )
     .bind(sha256_hex(raw))
+    .bind(totp_required)
     .fetch_optional(&mut *tx)
     .await?;
     let Some(row) = row else {
@@ -503,7 +509,7 @@ mod tests {
         };
         let id = user(&db).await;
         let first = raw(&issue(&db.pool, id, "s0", "ua", "ip").await.unwrap());
-        let (session, second) = rotated(refresh(&db.pool, &first, "ip").await.unwrap());
+        let (session, second) = rotated(refresh(&db.pool, &first, "ip", true).await.unwrap());
         assert_ne!(first, second);
         assert_eq!(family_of(&db, &first).await, family_of(&db, &second).await);
         let (replaced,): (bool,) = sqlx::query_as(
@@ -516,7 +522,7 @@ mod tests {
         .await
         .unwrap();
         assert!(replaced);
-        let loaded = crate::identity::load_session(&db.pool, &session)
+        let loaded = crate::identity::load_session(&db.pool, &session, true)
             .await
             .unwrap();
         assert_eq!(loaded.map(|p| p.user_id), Some(id));
@@ -527,7 +533,7 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(linked, Some(sha256_hex(&session)));
-        let (_, third) = rotated(refresh(&db.pool, &second, "ip").await.unwrap());
+        let (_, third) = rotated(refresh(&db.pool, &second, "ip", true).await.unwrap());
         assert_ne!(third, second);
     }
 
@@ -538,18 +544,18 @@ mod tests {
         };
         let id = user(&db).await;
         let first = raw(&issue(&db.pool, id, "s0", "ua", "ip").await.unwrap());
-        let (_, second) = rotated(refresh(&db.pool, &first, "ip").await.unwrap());
-        let Refresh::Grace { session_id } = refresh(&db.pool, &first, "ip").await.unwrap() else {
+        let (_, second) = rotated(refresh(&db.pool, &first, "ip", true).await.unwrap());
+        let Refresh::Grace { session_id } = refresh(&db.pool, &first, "ip", true).await.unwrap() else {
             panic!("expected grace");
         };
         assert!(
-            crate::identity::load_session(&db.pool, &session_id)
+            crate::identity::load_session(&db.pool, &session_id, true)
                 .await
                 .unwrap()
                 .is_some()
         );
         assert!(!family_revoked(&db, &family_of(&db, &first).await).await);
-        rotated(refresh(&db.pool, &second, "ip").await.unwrap());
+        rotated(refresh(&db.pool, &second, "ip", true).await.unwrap());
     }
 
     #[tokio::test]
@@ -559,23 +565,23 @@ mod tests {
         };
         let id = user(&db).await;
         let first = raw(&issue(&db.pool, id, "s0", "ua", "ip").await.unwrap());
-        let (session, second) = rotated(refresh(&db.pool, &first, "ip").await.unwrap());
+        let (session, second) = rotated(refresh(&db.pool, &first, "ip", true).await.unwrap());
         sqlx::query("UPDATE device_tokens SET replaced_at = now() - interval '1 minute' WHERE token_hash = $1")
             .bind(sha256_hex(&first))
             .execute(&db.pool)
             .await
             .unwrap();
         assert!(matches!(
-            refresh(&db.pool, &first, "ip").await.unwrap(),
+            refresh(&db.pool, &first, "ip", true).await.unwrap(),
             Refresh::Rejected
         ));
         assert!(family_revoked(&db, &family_of(&db, &first).await).await);
         assert!(matches!(
-            refresh(&db.pool, &second, "ip").await.unwrap(),
+            refresh(&db.pool, &second, "ip", true).await.unwrap(),
             Refresh::Rejected
         ));
         assert!(
-            crate::identity::load_session(&db.pool, &session)
+            crate::identity::load_session(&db.pool, &session, true)
                 .await
                 .unwrap()
                 .is_none()
@@ -602,7 +608,7 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            refresh(&db.pool, &token, "ip").await.unwrap(),
+            refresh(&db.pool, &token, "ip", true).await.unwrap(),
             Refresh::Rejected
         ));
     }
@@ -621,7 +627,7 @@ mod tests {
         .execute(&db.pool)
         .await
         .unwrap();
-        let Refresh::Rotated { token, .. } = refresh(&db.pool, &first, "ip").await.unwrap() else {
+        let Refresh::Rotated { token, .. } = refresh(&db.pool, &first, "ip", true).await.unwrap() else {
             panic!("expected rotation");
         };
         assert!(token.max_age <= 86_400, "{}", token.max_age);
@@ -634,7 +640,7 @@ mod tests {
         .await
         .unwrap();
         assert!(matches!(
-            refresh(&db.pool, &second, "ip").await.unwrap(),
+            refresh(&db.pool, &second, "ip", true).await.unwrap(),
             Refresh::Rejected
         ));
     }
@@ -646,18 +652,18 @@ mod tests {
         };
         let id = user(&db).await;
         assert!(matches!(
-            refresh(&db.pool, "", "ip").await.unwrap(),
+            refresh(&db.pool, "", "ip", true).await.unwrap(),
             Refresh::Rejected
         ));
         assert!(matches!(
-            refresh(&db.pool, "nope", "ip").await.unwrap(),
+            refresh(&db.pool, "nope", "ip", true).await.unwrap(),
             Refresh::Rejected
         ));
         let token = raw(&issue(&db.pool, id, "s0", "ua", "ip").await.unwrap());
         let family = family_of(&db, &token).await;
         assert!(revoke_family(&db.pool, id, &family).await.unwrap());
         assert!(matches!(
-            refresh(&db.pool, &token, "ip").await.unwrap(),
+            refresh(&db.pool, &token, "ip", true).await.unwrap(),
             Refresh::Rejected
         ));
     }
@@ -696,10 +702,10 @@ mod tests {
         let kept = raw(&issue(&db.pool, id, "other-hash", "ua", "ip").await.unwrap());
         revoke_for_session(&db.pool, "session-hash").await.unwrap();
         assert!(matches!(
-            refresh(&db.pool, &token, "ip").await.unwrap(),
+            refresh(&db.pool, &token, "ip", true).await.unwrap(),
             Refresh::Rejected
         ));
-        rotated(refresh(&db.pool, &kept, "ip").await.unwrap());
+        rotated(refresh(&db.pool, &kept, "ip", true).await.unwrap());
     }
 
     #[tokio::test]
@@ -710,7 +716,7 @@ mod tests {
         let id = user(&db).await;
         let a = raw(&issue(&db.pool, id, "a", "Phone", "ip").await.unwrap());
         let b = raw(&issue(&db.pool, id, "b", "Laptop", "ip").await.unwrap());
-        rotated(refresh(&db.pool, &a, "ip").await.unwrap());
+        rotated(refresh(&db.pool, &a, "ip", true).await.unwrap());
         let lines = list(&db.pool, id).await.unwrap();
         assert_eq!(lines.len(), 2, "one line per device, not per rotation");
         revoke_user(&db.pool, id, "password.change", None)
@@ -718,7 +724,7 @@ mod tests {
             .unwrap();
         assert!(list(&db.pool, id).await.unwrap().is_empty());
         assert!(matches!(
-            refresh(&db.pool, &b, "ip").await.unwrap(),
+            refresh(&db.pool, &b, "ip", true).await.unwrap(),
             Refresh::Rejected
         ));
     }
@@ -732,7 +738,7 @@ mod tests {
     }
 
     async fn session_alive(db: &TestDb, raw_session: &str) -> bool {
-        crate::identity::load_session(&db.pool, raw_session)
+        crate::identity::load_session(&db.pool, raw_session, true)
             .await
             .unwrap()
             .is_some()
@@ -747,7 +753,7 @@ mod tests {
         let (first, first_hash) = session_for(&db, id).await;
         let token = raw(&issue(&db.pool, id, &first_hash, "ua", "ip").await.unwrap());
         let (second, _) = {
-            let (session, _) = rotated(refresh(&db.pool, &token, "ip").await.unwrap());
+            let (session, _) = rotated(refresh(&db.pool, &token, "ip", true).await.unwrap());
             let hash = sha256_hex(&session);
             (session, hash)
         };
@@ -761,7 +767,7 @@ mod tests {
             session_alive(&db, &other).await,
             "another device keeps its session"
         );
-        rotated(refresh(&db.pool, &unrelated, "ip").await.unwrap());
+        rotated(refresh(&db.pool, &unrelated, "ip", true).await.unwrap());
     }
 
     #[tokio::test]
@@ -798,7 +804,7 @@ mod tests {
         issue(&db.pool, id, &laptop_hash, "Laptop", "ip")
             .await
             .unwrap();
-        let (refreshed, _) = rotated(refresh(&db.pool, &token, "ip").await.unwrap());
+        let (refreshed, _) = rotated(refresh(&db.pool, &token, "ip", true).await.unwrap());
         revoke_user(&db.pool, id, "password.change", None)
             .await
             .unwrap();
@@ -849,7 +855,7 @@ mod tests {
         let (first, first_hash) = session_for(&db, id).await;
         let token = raw(&issue(&db.pool, id, &first_hash, "ua", "ip").await.unwrap());
         let (second, second_hash) = {
-            let (session, _) = rotated(refresh(&db.pool, &token, "ip").await.unwrap());
+            let (session, _) = rotated(refresh(&db.pool, &token, "ip", true).await.unwrap());
             let hash = sha256_hex(&session);
             (session, hash)
         };
@@ -889,7 +895,7 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            refresh(&db.pool, &token, "ip").await.unwrap(),
+            refresh(&db.pool, &token, "ip", true).await.unwrap(),
             Refresh::Rejected
         ));
     }
@@ -902,7 +908,7 @@ mod tests {
         let id = user(&db).await;
         let live = raw(&issue(&db.pool, id, "a", "ua", "ip").await.unwrap());
         let dead = raw(&issue(&db.pool, id, "b", "ua", "ip").await.unwrap());
-        rotated(refresh(&db.pool, &live, "ip").await.unwrap());
+        rotated(refresh(&db.pool, &live, "ip", true).await.unwrap());
         sqlx::query("UPDATE device_tokens SET expires_at = now() - interval '1 second' WHERE token_hash = $1")
             .bind(sha256_hex(&dead))
             .execute(&db.pool)

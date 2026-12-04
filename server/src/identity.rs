@@ -34,6 +34,8 @@ pub(crate) struct Principal {
     pub role: String,
     pub must_change_password: bool,
     pub totp_enabled: bool,
+    /// From `TOTP_REQUIRED`. When false, setup ignores missing TOTP.
+    pub totp_required: bool,
     pub sudo_until: Option<DateTime<Utc>>,
     pub last_vehicle: Option<i64>,
 }
@@ -44,7 +46,7 @@ impl Principal {
     }
 
     pub(crate) fn needs_setup(&self) -> bool {
-        self.must_change_password || !self.totp_enabled
+        self.must_change_password || (self.totp_required && !self.totp_enabled)
     }
 
     pub(crate) fn sudo_active(&self) -> bool {
@@ -210,7 +212,11 @@ pub(crate) async fn login(
         audit(&app.inner.db, Some(user.id), "login", "failure", "{}").await;
         return Ok(LoginResult::Rejected);
     }
-    if user.totp_enabled && !second_factor(&app.inner.db, &user, totp, &app.inner.config).await? {
+    let totp_required = app.inner.config.totp_required;
+    if totp_required
+        && user.totp_enabled
+        && !second_factor(&app.inner.db, &user, totp, &app.inner.config).await?
+    {
         throttle_fail(&app.inner.db, &ip_key, Lockout::Hard).await?;
         throttle_fail(&app.inner.db, &user_key, Lockout::Soft).await?;
         audit(&app.inner.db, Some(user.id), "2fa", "failure", "{}").await;
@@ -219,7 +225,8 @@ pub(crate) async fn login(
     throttle_clear(&app.inner.db, &ip_key).await?;
     throttle_clear(&app.inner.db, &user_key).await?;
     let mut issued = insert_session(&app.inner.db, user.id, ip).await?;
-    issued.two_factor = user.totp_enabled && !must_change_password;
+    issued.two_factor =
+        !must_change_password && (!totp_required || user.totp_enabled);
     audit(&app.inner.db, Some(user.id), "login", "ok", "{}").await;
     Ok(LoginResult::Session(issued))
 }
@@ -227,6 +234,7 @@ pub(crate) async fn login(
 pub(crate) async fn load_session(
     pool: &PgPool,
     raw_id: &str,
+    totp_required: bool,
 ) -> Result<Option<Principal>, AppError> {
     if raw_id.is_empty() {
         return Ok(None);
@@ -266,6 +274,7 @@ pub(crate) async fn load_session(
         role: row.role,
         must_change_password: row.must_change_password,
         totp_enabled: row.totp_enabled,
+        totp_required,
         sudo_until: row.sudo_until,
         last_vehicle: row.last_vehicle_id,
     }))
@@ -1037,7 +1046,28 @@ fn decode_base32(value: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{base32, hotp, origin_allowed, totp_matches};
+    use super::{Principal, base32, hotp, origin_allowed, totp_matches};
+
+    #[test]
+    fn needs_setup_ignores_missing_totp_when_not_required() {
+        let principal = Principal {
+            raw_id: String::new(),
+            user_id: 1,
+            username: "admin".into(),
+            role: "admin".into(),
+            must_change_password: false,
+            totp_enabled: false,
+            totp_required: false,
+            sudo_until: None,
+            last_vehicle: None,
+        };
+        assert!(!principal.needs_setup());
+        let still_password = Principal {
+            must_change_password: true,
+            ..principal
+        };
+        assert!(still_password.needs_setup());
+    }
     use axum::http::{HeaderMap, Method};
 
     #[test]
@@ -1146,7 +1176,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(access.0, 1);
-        let loaded = super::load_session(&db.pool, &issued.id)
+        let loaded = super::load_session(&db.pool, &issued.id, true)
             .await
             .unwrap()
             .unwrap();
@@ -1264,7 +1294,7 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(confirmed, super::TotpConfirm::Accepted(_)));
-        let outcome = crate::devices::refresh(&db.pool, device.raw_for_tests(), "ip")
+        let outcome = crate::devices::refresh(&db.pool, device.raw_for_tests(), "ip", true)
             .await
             .unwrap();
         assert!(matches!(outcome, crate::devices::Refresh::Rejected));

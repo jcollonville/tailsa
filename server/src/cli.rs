@@ -25,6 +25,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let cli = Cli::parse();
     let logs = crate::logs::LogBuffer::new(400);
     init_tracing(logs.clone());
+    tracing::info!(target: "tesla_logger", "Version: {}", env!("CARGO_PKG_VERSION"));
     match cli.command.unwrap_or(Command::Serve) {
         Command::Serve => app::serve(logs).await?,
         Command::ImportTeslaMate { source, batch_size } => {

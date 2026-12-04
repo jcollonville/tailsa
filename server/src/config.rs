@@ -84,6 +84,9 @@ pub(crate) struct Config {
     pub drive_stop_in_gear: Duration,
     /// `local` (default), `oidc`, or `proxy`. Proxy requires an IP allowlist.
     pub auth_mode: String,
+    /// When false, login skips the second factor and setup does not require TOTP.
+    /// Intended for local development (`TOTP_REQUIRED`, default true).
+    pub totp_required: bool,
     /// Fetch and serve official Tesla renders of the cars. Off keeps the drawings.
     pub car_renders_enabled: bool,
     /// Tailsa web build served under `/app` (`TAILSA_WEB_DIR`).
@@ -425,6 +428,7 @@ impl Config {
             drive_p_confirm: Duration::from_secs(drive_p_confirm),
             drive_stop_in_gear: Duration::from_secs(drive_stop_in_gear),
             auth_mode: auth_mode(map)?,
+            totp_required: optional_bool(map, "TOTP_REQUIRED")?.unwrap_or(true),
             car_renders_enabled: optional_bool(map, "CAR_RENDERS_ENABLED")?.unwrap_or(true),
             tailsa_web_dir: map
                 .get("TAILSA_WEB_DIR")
@@ -1012,6 +1016,7 @@ mod tests {
         assert_eq!(config.timezone, "Europe/Paris");
         assert_eq!(config.energy_price_per_kwh, None);
         assert_eq!(config.auth_mode, "local");
+        assert!(config.totp_required);
         assert_eq!(
             config.gps_fallback_poll,
             std::time::Duration::from_secs(300)

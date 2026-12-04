@@ -78,7 +78,14 @@ pub(super) async fn refresh(State(app): State<AppState>, headers: HeaderMap) -> 
     }
     let raw = cookie(&headers, REFRESH_COOKIE).unwrap_or("");
     let ip = crate::identity::client_ip(&headers);
-    let outcome = match devices::refresh(&app.inner.db, raw, &ip).await {
+    let outcome = match devices::refresh(
+        &app.inner.db,
+        raw,
+        &ip,
+        app.inner.config.totp_required,
+    )
+    .await
+    {
         Ok(outcome) => outcome,
         Err(err) => {
             tracing::error!(error = %crate::error::redact_secrets(&err.to_string()), "device refresh failed");

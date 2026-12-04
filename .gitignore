@@ -6,3 +6,5 @@ ui/node_modules/
 *.pem
 *.key
 /.dev/
+/tmp
+/.worktrees/

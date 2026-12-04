@@ -1,5 +1,7 @@
 # Local development stack
 
+Ubuntu setup, daily workflow, `web.lock` and image publishing: [CONTRIBUTING.md](../CONTRIBUTING.md).
+
 Two scripts run the whole project on one machine, with test data. They need
 Rust, Node.js 22 or newer, curl and Docker (or a Postgres you already run), and
 the Tailsa repository next to this one (`../tailsa-app`, or set `TAILSA_DIR`).

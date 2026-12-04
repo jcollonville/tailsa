@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Optional pre-push hook. Install from the repository root:
+#   ln -sf ../../dev/hooks/pre-push .git/hooks/pre-push
+# SKIP_DOCKER=1 skips the image build; CI still runs that job.
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+args=()
+if [ "${SKIP_DOCKER:-}" = 1 ]; then
+  args+=(--skip-docker)
+fi
+exec "$ROOT/dev/check.sh" "${args[@]}"

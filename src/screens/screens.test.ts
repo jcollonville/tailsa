@@ -55,14 +55,16 @@ describe("fleet", () => {
 
 describe("drive and charge lists", () => {
   it("groups drives by day with a labelled date filter and a CSV link", async () => {
-    const { root } = await mount("screen-list", {
+    const { el, root } = await mount("screen-list", {
       api: fakeApi(),
       route: listRoute("drives", 1, { from: "2026-11-01" }),
     });
     expect(root.querySelectorAll("section.day")).toHaveLength(1);
     expect(root.querySelector("ts-drive-row")?.getAttribute("href")).toBe("/v/1/drives/41");
+    el.filtersOpen = true;
+    await settle(el);
     expect(root.querySelector<HTMLInputElement>("#from")?.value).toBe("2026-11-01");
-    expect(root.querySelector("a[download]")?.getAttribute("href")).toMatch(/^\/v\/1\/drives\.csv\?from=/);
+    expect(root.querySelector("details.tools a[download]")?.getAttribute("href")).toMatch(/^\/v\/1\/drives\.csv\?from=/);
     expect(a11yProblems(root)).toEqual([]);
   });
 
@@ -71,6 +73,9 @@ describe("drive and charge lists", () => {
       api: fakeApi(),
       route: listRoute("charges", 1),
     });
+    expect(root.querySelector('.list-toolbar a[href="/v/1/charges/new"]')).not.toBeNull();
+    el.filtersOpen = true;
+    await settle(el);
     const targets: string[] = [];
     el.addEventListener("ts-navigate", (event) => targets.push(String((event as CustomEvent).detail)));
     const from = root.querySelector<HTMLInputElement>("#from");

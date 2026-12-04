@@ -312,6 +312,7 @@ export const fr = {
   "list.suspects": "Trajets peut-être coupés",
   "list.addCharge": "Saisir une charge",
   "list.filters": "Filtres et tri",
+  "list.tools": "Outils",
   "list.active": " (actifs)",
   "list.from": "Du",
   "list.to": "Au",

@@ -101,6 +101,8 @@ describe("live refresh in place", () => {
 
   it("keeps focus inside a list while it refreshes", async () => {
     const { el, root } = await mount("screen-list", { api: fakeApi(), route: listRoute("drives", 1) });
+    el.filtersOpen = true;
+    await settleEl(el);
     const sort = root.querySelector<HTMLSelectElement>("#sort");
     sort?.focus();
     await el.refresh({ quiet: true });
@@ -116,22 +118,28 @@ describe("drive list filters", () => {
     ).toEqual({ source: "manual", min_km: 2, min_s: 30, suspect: "open", sort: "distance", before: "12.5", before_id: 9 });
   });
 
-  it("shows totals, a link to older drives and the suspect drives screen", async () => {
+  it("shows totals, toolbar Tools with suspects, and no pager", async () => {
     const { root } = await mount("screen-list", {
       api: fakeApi({
-        driveList: () => fakeApi().driveList(1, {}).then((list) => ({ ...list, next: { before: "2026-11-30T08:00:00Z", before_id: 41 } })),
+        driveList: () => fakeApi().driveList(1, {}).then((list) => ({
+          ...list,
+          next: { before: "2026-11-30T08:00:00Z", before_id: 41 },
+        })),
       }),
       route: listRoute("drives", 1),
     });
     expect(root.querySelector("ts-summary-strip")).not.toBeNull();
-    expect(root.querySelector("a[rel=next]")?.getAttribute("href")).toBe("/v/1/drives?before=2026-11-30T08%3A00%3A00Z&before_id=41");
-    expect(root.querySelector('a[href="/v/1/drives/suspects"]')).not.toBeNull();
-    for (const id of ["source", "min_km", "min_s", "suspect", "sort"]) expect(root.querySelector(`label[for=${id}]`)).not.toBeNull();
-    expect(a11yProblems(root)).toEqual([]);
+    expect(root.querySelector("#totals")).toBeNull();
+    expect(root.querySelector("a[rel=next]")).toBeNull();
+    expect(root.querySelector(".list-toolbar")).not.toBeNull();
+    expect(root.querySelector('details.tools a[href="/v/1/drives/suspects"]')).not.toBeNull();
+    expect(root.querySelector("a[download]")?.getAttribute("href")).toMatch(/^\/v\/1\/drives\.csv/);
   });
 
   it("applies sort and filters through the URL", async () => {
     const { el, root } = await mount("screen-list", { api: fakeApi(), route: listRoute("drives", 1) });
+    el.filtersOpen = true;
+    await settleEl(el);
     const seen = navigations(el);
     setValue(root, "#sort", "duration");
     setValue(root, "#min_km", "1,5");

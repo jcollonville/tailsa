@@ -305,6 +305,7 @@ export const en: Messages = {
   "list.suspects": "Possibly split drives",
   "list.addCharge": "Add a charge",
   "list.filters": "Filters and sorting",
+  "list.tools": "Tools",
   "list.active": " (active)",
   "list.from": "From",
   "list.to": "To",

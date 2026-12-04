@@ -10,6 +10,9 @@ To run the logger, you do not need Rust: see [`deploy/`](deploy/README.md). One 
 sets up tesla-logger, Postgres, automatic HTTPS and daily backups on any Docker host
 (amd64 or arm64).
 
+To work on the code (Ubuntu setup, daily workflow, Tailsa `web.lock`, and image
+builds), see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Crates
 
 | Path | Crate | Status | License |
@@ -543,19 +546,11 @@ A successful run prints one line per vehicle (`name`, VIN, state) or `no vehicle
 
 ## Development
 
+Local setup, daily workflow, migrations, Tailsa `web.lock`, and image builds: [CONTRIBUTING.md](CONTRIBUTING.md). `dev/check.sh` runs the same jobs as `.github/workflows/ci.yml`.
+
 * Edition 2024
 * MSRV 1.88 (`rust-version` in the workspace)
 * `rust-toolchain.toml` pins the current stable toolchain used by CI (1.99.1)
-
-```bash
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --all-targets
-cargo doc --workspace --no-deps
-cargo deny check
-cargo audit
-cargo +1.88.0 check --workspace --all-targets --locked
-```
 
 Tests use a local mock server and do not call Tesla. `tesla-logger` database tests create throwaway databases and skip when `DATABASE_URL` is unset outside CI. CI sets `DATABASE_URL=postgres://tesla:tesla@localhost:5432/tesla_logger` against Postgres 17. That role is the test fixture; the Compose file uses a different role, `tesla_logger`.
 

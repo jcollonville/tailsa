@@ -72,10 +72,20 @@ export default defineConfig({
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
   },
+  // Same Host-preserving proxy for `npm run dev` and `npm run prod` (preview).
   server: {
     proxy: {
-      "/api": devServer,
-      "/tiles": devServer,
+      // Keep the browser Host (e.g. localhost:5174). A string target would set
+      // changeOrigin: true, rewrite Host to the backend, and tesla-rs would reject
+      // POSTs as cross-origin (Origin still points at the Vite page).
+      "/api": { target: devServer, changeOrigin: false },
+      "/tiles": { target: devServer, changeOrigin: false },
+    },
+  },
+  preview: {
+    proxy: {
+      "/api": { target: devServer, changeOrigin: false },
+      "/tiles": { target: devServer, changeOrigin: false },
     },
   },
 });

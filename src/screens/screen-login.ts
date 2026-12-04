@@ -5,8 +5,9 @@ import { t } from "../i18n/i18n.js";
 import { Screen, writeError } from "./common.js";
 
 /**
- * Sign-in: user name, password and, when two-factor authentication is on, the authenticator
- * or a recovery code. On success it fires `ts-signed-in` and the shell boots again.
+ * Sign-in: user name, password and, when two-factor authentication is required by the
+ * server, the authenticator or a recovery code. On success it fires `ts-signed-in` and
+ * the shell boots again.
  */
 export class ScreenLogin extends Screen {
   static override styles = [
@@ -21,13 +22,17 @@ export class ScreenLogin extends Screen {
   ];
   static override properties = {
     ...Screen.properties,
+    totpRequired: { type: Boolean, attribute: "totp-required" },
     error: { state: true },
   };
 
+  /** From `session.totp_required` (default true when the server omits the flag). */
+  declare totpRequired: boolean;
   declare error: string;
 
   constructor() {
     super();
+    this.totpRequired = true;
     this.error = "";
   }
 
@@ -50,11 +55,13 @@ export class ScreenLogin extends Screen {
           <label for="password">${t("login.password")} <span class="muted">${t("common.required")}</span></label>
           <input id="password" name="password" type="password" required maxlength="1024" autocomplete="current-password" />
         </div>
-        <div class="field">
-          <label for="totp">${t("login.totp")}</label>
-          <input id="totp" name="totp" inputmode="numeric" maxlength="64" autocomplete="one-time-code" aria-describedby="totp-hint" />
-          <p class="hint muted" id="totp-hint">${t("login.totpHint")}</p>
-        </div>
+        ${this.totpRequired
+          ? html`<div class="field">
+              <label for="totp">${t("login.totp")}</label>
+              <input id="totp" name="totp" inputmode="numeric" maxlength="64" autocomplete="one-time-code" aria-describedby="totp-hint" />
+              <p class="hint muted" id="totp-hint">${t("login.totpHint")}</p>
+            </div>`
+          : nothing}
         ${field({ id: "remember", label: t("login.remember"), type: "checkbox", value: "false", hint: t("login.rememberHint") })}
         <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>${t("login.submit")}</button></div>
       </form>
@@ -73,7 +80,12 @@ export class ScreenLogin extends Screen {
       this.busy = true;
       this.error = "";
       try {
-        await this.api.signIn({ username, password, totp: text(data, "totp"), remember: data.get("remember") === "on" });
+        await this.api.signIn({
+          username,
+          password,
+          totp: this.totpRequired ? text(data, "totp") : "",
+          remember: data.get("remember") === "on",
+        });
         this.dispatchEvent(new CustomEvent("ts-signed-in", { bubbles: true, composed: true }));
         return;
       } catch (error) {

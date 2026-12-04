@@ -36,7 +36,15 @@ describe("boot", () => {
     const state = await boot(
       api({ session: () => Promise.resolve(signedOut), info: () => Promise.reject(new AuthRequiredError()) }),
     );
-    expect(state).toEqual({ kind: "login" });
+    expect(state).toEqual({ kind: "login", totp_required: true });
+  });
+
+  it("passes totp_required false to the login screen from the anonymous session", async () => {
+    const open = { ...signedOut, totp_required: false };
+    const state = await boot(
+      api({ session: () => Promise.resolve(open), info: () => Promise.reject(new AuthRequiredError()) }),
+    );
+    expect(state).toEqual({ kind: "login", totp_required: false });
   });
 
   it("goes on when a remembered device renewed the session", async () => {

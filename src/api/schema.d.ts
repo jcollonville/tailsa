@@ -2058,6 +2058,10 @@ export interface components {
             sudo: boolean;
             /** @description Two-factor authentication is set up. */
             totp_enabled: boolean;
+            /**
+             * @description When false, TOTP is optional (dev/seed). Absent on older servers: treat as true.
+             */
+            totp_required?: boolean;
             username?: string | null;
         };
         SessionLineJson: {

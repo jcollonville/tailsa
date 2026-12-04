@@ -52,6 +52,14 @@ export type VehicleListQuery = NonNullable<paths["/api/v1/vehicles/{id}/drives"]
 
 type ListQuery = NonNullable<paths["/api/v1/drives"]["get"]["parameters"]["query"]>;
 
+/**
+ * Whether the UI must treat TOTP as required. Older servers omit `totp_required`;
+ * missing means required (production behaviour).
+ */
+export function totpRequired(session: { totp_required?: boolean } | null | undefined): boolean {
+  return session?.totp_required !== false;
+}
+
 /** No signed-in session, and no remembered device to renew it: send the user to the console login. */
 export class AuthRequiredError extends Error {
   constructor() {

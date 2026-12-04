@@ -12,6 +12,7 @@
     "dev": "vite",
     "build": "vite build && node scripts/check-dist.ts",
     "preview": "vite preview",
+    "prod": "npm run build && vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",

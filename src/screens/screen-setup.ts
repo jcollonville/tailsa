@@ -1,5 +1,5 @@
 import { css, html, nothing, type PropertyValues } from "lit";
-import { ApiError, type Session, type TotpSecret } from "../api/client.js";
+import { ApiError, totpRequired, type Session, type TotpSecret } from "../api/client.js";
 import { focusFirstError, formStyles, text } from "../components/forms.js";
 import { t } from "../i18n/i18n.js";
 import { Screen, writeError } from "./common.js";
@@ -7,7 +7,8 @@ import { Screen, writeError } from "./common.js";
 type Step =
   | { kind: "password" }
   | { kind: "totp"; secret: TotpSecret | null }
-  | { kind: "recovery"; codes: string[] };
+  | { kind: "recovery"; codes: string[] }
+  | { kind: "done" };
 
 /** `data:` URL for the QR SVG drawn by the server, shown through `<img>` (no inline markup). */
 export function svgDataUrl(svg: string): string {
@@ -17,10 +18,15 @@ export function svgDataUrl(svg: string): string {
   return `data:image/svg+xml;base64,${btoa(binary)}`;
 }
 
+function firstStep(session: Session): Step {
+  if (session.must_change_password) return { kind: "password" };
+  if (totpRequired(session)) return { kind: "totp", secret: null };
+  return { kind: "done" };
+}
+
 /**
- * First sign-in, as in the console: a new password when required, then an authenticator
- * (QR code or secret, confirmed with one code), then the recovery codes, shown once.
- * Fires `ts-signed-in` when done, and the shell boots again.
+ * First sign-in: a new password when required, then (when the server requires TOTP) an
+ * authenticator and recovery codes. Fires `ts-signed-in` when done, and the shell boots again.
  */
 export class ScreenSetup extends Screen {
   static override styles = [
@@ -84,13 +90,17 @@ export class ScreenSetup extends Screen {
 
   override willUpdate(changed: PropertyValues<this>) {
     if (changed.has("session") && this.session !== null) {
-      this.step = this.session.must_change_password ? { kind: "password" } : { kind: "totp", secret: null };
+      this.step = firstStep(this.session);
     }
   }
 
   override updated(changed: PropertyValues<this>) {
+    if (changed.has("step") && this.step.kind === "done") {
+      this.onDone();
+      return;
+    }
     if (changed.has("step") && this.step.kind === "totp" && this.step.secret === null) void this.loadSecret(false);
-    if (changed.has("step")) this.announceTitle(this.stepTitle());
+    if (changed.has("step") && this.step.kind !== "done") this.announceTitle(this.stepTitle());
   }
 
   refresh(): Promise<void> {
@@ -105,7 +115,13 @@ export class ScreenSetup extends Screen {
         return t("setup.totpTitle");
       case "recovery":
         return t("setup.recoveryTitle");
+      case "done":
+        return t("setup.title");
     }
+  }
+
+  private wantsTotp(): boolean {
+    return totpRequired(this.session);
   }
 
   private async loadSecret(reset: boolean) {
@@ -120,8 +136,14 @@ export class ScreenSetup extends Screen {
   }
 
   override render() {
-    const index = { password: 1, totp: 2, recovery: 3 }[this.step.kind];
-    const steps = [t("setup.stepPassword"), t("setup.stepApp"), t("setup.stepCodes")];
+    if (this.step.kind === "done") return html`<p class="center" role="status">${t("common.loading")}</p>`;
+    const withTotp = this.wantsTotp();
+    const index = withTotp
+      ? { password: 1, totp: 2, recovery: 3, done: 0 }[this.step.kind]
+      : 1;
+    const steps = withTotp
+      ? [t("setup.stepPassword"), t("setup.stepApp"), t("setup.stepCodes")]
+      : [t("setup.stepPassword")];
     return html`<div class="card setup">
       <h1>${t("setup.title")}</h1>
       <ol class="steps" aria-label=${t("setup.steps")}>
@@ -183,6 +205,8 @@ export class ScreenSetup extends Screen {
             <button type="button" class="primary" ?disabled=${!this.saved} @click=${this.onDone}>${t("setup.done")}</button>
           </div>
         </div>`;
+      case "done":
+        return nothing;
     }
   }
 
@@ -198,7 +222,7 @@ export class ScreenSetup extends Screen {
       const failure = await this.perform((api) => api.changePassword(value("current"), password, value("confirm")), "");
       if (failure === null) {
         this.error = "";
-        this.step = { kind: "totp", secret: null };
+        this.step = this.wantsTotp() ? { kind: "totp", secret: null } : { kind: "done" };
         return;
       }
       this.error = failure;

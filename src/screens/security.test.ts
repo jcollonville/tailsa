@@ -73,6 +73,28 @@ describe("security", () => {
     await settle(el);
     expect(root.textContent).toContain("tl_secret");
   });
+
+  it("offers TOTP enroll without sudo when it is still off", async () => {
+    let reset: boolean | undefined;
+    const { el, root } = await mount(
+      fakeApi({
+        security: () => Promise.resolve({ ...security, totp_enabled: false, sudo: false }),
+        startTotp: (value) => {
+          reset = value;
+          return Promise.resolve({
+            secret: "A",
+            grouped: "A",
+            otpauth_uri: "otpauth://totp/x",
+            qr_svg: "<svg/>",
+          });
+        },
+      }),
+    );
+    expect(root.textContent).toContain("Configurer l'application d'authentification");
+    [...root.querySelectorAll("button")].find((b) => b.textContent.includes("Configurer"))?.click();
+    await settle(el);
+    expect(reset).toBe(false);
+  });
 });
 
 describe("helpers", () => {

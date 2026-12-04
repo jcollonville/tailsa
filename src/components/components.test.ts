@@ -136,22 +136,25 @@ describe("rows and cards", () => {
     expect(compact?.textContent).not.toContain("Énergie");
   });
 
-  it("renders a charge with energy added, power and cost", async () => {
+  it("renders a charge card with energy, duration, place and full-width SoC bar", async () => {
     const { root } = await mount("ts-charge-row", { charge, href: "/v/1/charges/7", timeZone: "UTC" });
     const text = root.querySelector("a")?.textContent ?? "";
     expect(text).toContain("+30,0");
-    expect(text).toContain("11");
-    expect(text).toContain("6,30");
+    expect(text).toContain("Maison");
+    expect(root.querySelector(".soc-foot svg.soc")).not.toBeNull();
+    expect(root.querySelector(".soc-marks")?.textContent).toMatch(/40/);
+    expect(root.querySelector(".soc-marks")?.textContent).toMatch(/80/);
+    expect(root.querySelector('.soc-foot [data-kind="ac"]')).not.toBeNull();
   });
 
-  it("on mobile markup, charge stats show SoC bar and type icon", async () => {
+  it("marks Supercharger charges with the SOC icon on the SoC footer", async () => {
     const { root } = await mount("ts-charge-row", {
       charge: { ...charge, is_dc: true, charger_type: "Superchargeur" },
       href: "/v/1/charges/7",
       timeZone: "UTC",
     });
-    expect(root.querySelector(".stats-compact svg.soc")).not.toBeNull();
-    expect(root.querySelector('.stats-compact [data-kind="supercharger"]')).not.toBeNull();
+    expect(root.querySelector(".soc-foot svg.soc")).not.toBeNull();
+    expect(root.querySelector('.soc-foot [data-kind="supercharger"]')).not.toBeNull();
   });
 
   it("shows the vehicle card with status text and facts", async () => {

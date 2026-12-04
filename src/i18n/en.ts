@@ -517,6 +517,7 @@ export const en: Messages = {
   "sec.codeShown": "Code shown",
   "sec.totpOn": "On.",
   "sec.totpOff": "Off.",
+  "sec.enableTotp": "Set up authenticator app",
   "sec.changeApp": "Change authenticator app",
   "sec.changeAppSudo": "Changing the app needs sudo mode.",
   "sec.totp": "Two-factor authentication",

@@ -21,7 +21,7 @@ export const themes = {
     "chart-2": "#9a5f00",
     "chart-3": "#6a4fd6",
     "chart-4": "#14713b",
-    /** Pill behind the active icon of the mobile bottom bar: an accent tint on surface. */
+    /** Accent tint on surface: current item in menus / sheets. */
     "nav-active": "#e4eafb",
   },
   dark: {
@@ -74,10 +74,10 @@ export const UI_PAIRS: readonly (readonly [TokenName, TokenName])[] = [
   ["control-border", "bg"],
   ["focus", "surface"],
   ["focus", "bg"],
-  ["accent", "surface"], // also the border of the active pill in the mobile bottom bar
-  // Mobile bottom bar (surface background): inactive icons, and the active one on its pill.
+  ["accent", "surface"], // active bottom-bar icon/label, and menu current-item accent
+  // Mobile bottom bar (surface background): inactive and active icons.
   ["muted", "surface"],
-  ["accent", "nav-active"],
+  ["accent", "nav-active"], // current item in menus / sheets
 ];
 
 function block(theme: Record<string, string>): string {

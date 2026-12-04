@@ -1,4 +1,12 @@
-import { AuthRequiredError, compatibility, type Info, type Me, type Session, type Vehicle } from "../api/client.js";
+import {
+  AuthRequiredError,
+  compatibility,
+  totpRequired,
+  type Info,
+  type Me,
+  type Session,
+  type Vehicle,
+} from "../api/client.js";
 import { t } from "../i18n/i18n.js";
 import { API_VERSION } from "../api/version.js";
 
@@ -11,7 +19,7 @@ export interface BootApi {
 
 export type BootState =
   | { kind: "loading" }
-  | { kind: "login" }
+  | { kind: "login"; totp_required: boolean }
   | { kind: "setup"; session: Session }
   | { kind: "incompatible"; message: string }
   | { kind: "error"; message: string }
@@ -26,9 +34,15 @@ export async function boot(api: BootApi): Promise<BootState> {
   try {
     let session = await api.session();
     if (!session.signed_in) {
-      await api.info();
-      session = await api.session();
-      if (!session.signed_in) return { kind: "login" };
+      try {
+        await api.info();
+        session = await api.session();
+      } catch (error) {
+        // No remembered device: keep totp_required from the anonymous session.
+        if (error instanceof AuthRequiredError) return { kind: "login", totp_required: totpRequired(session) };
+        throw error;
+      }
+      if (!session.signed_in) return { kind: "login", totp_required: totpRequired(session) };
     }
     if (session.needs_setup) return { kind: "setup", session };
     const info = await api.info();
@@ -37,7 +51,7 @@ export async function boot(api: BootApi): Promise<BootState> {
     const [me, vehicles] = await Promise.all([api.me(), api.vehicles()]);
     return { kind: "ready", info, me, vehicles };
   } catch (error) {
-    if (error instanceof AuthRequiredError) return { kind: "login" };
+    if (error instanceof AuthRequiredError) return { kind: "login", totp_required: true };
     return { kind: "error", message: t("common.errOffline") };
   }
 }

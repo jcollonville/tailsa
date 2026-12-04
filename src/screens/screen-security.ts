@@ -162,8 +162,11 @@ export class ScreenSecurity extends Screen {
           <button type="button" ?disabled=${this.busy} @click=${() => (this.totp = null)}>${t("common.cancel")}</button>
         </div>
       </form>`;
+    } else if (!sec.totp_enabled) {
+      body = html`<p>${t("sec.totpOff")}</p>
+        <button type="button" ?disabled=${this.busy} @click=${this.onTotpStart}>${t("sec.enableTotp")}</button>`;
     } else {
-      body = html`<p>${sec.totp_enabled ? t("sec.totpOn") : t("sec.totpOff")}</p>
+      body = html`<p>${t("sec.totpOn")}</p>
         ${sec.sudo
           ? html`<button type="button" ?disabled=${this.busy} @click=${this.onTotpStart}>${t("sec.changeApp")}</button>`
           : html`<p class="muted">${t("sec.changeAppSudo")}</p>`}`;
@@ -378,7 +381,9 @@ export class ScreenSecurity extends Screen {
     if (api === null) return;
     this.busy = true;
     try {
-      this.totp = await api.startTotp(true);
+      // First enroll needs no sudo; replacing an existing secret does (`reset: true`).
+      const reset = this.load.state === "ready" && this.load.data.totp_enabled;
+      this.totp = await api.startTotp(reset);
       this.errors = {};
     } catch (error) {
       this.notice = error instanceof Error ? error.message : t("sec.refused");

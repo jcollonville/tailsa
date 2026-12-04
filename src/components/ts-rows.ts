@@ -85,19 +85,6 @@ const rowStyles = css`
     font-size: 0.75rem;
     font-weight: 700;
   }
-  .kind {
-    display: inline-flex;
-    align-items: center;
-  }
-  .kind svg {
-    width: 1rem;
-    height: 1rem;
-  }
-  .soc {
-    flex: 1;
-    min-width: 3rem;
-    max-width: 6rem;
-  }
   @media (max-width: 480px) {
     a {
       grid-template-columns: minmax(0, 1fr) auto;
@@ -118,6 +105,104 @@ const rowStyles = css`
       align-items: center;
       gap: 8px;
     }
+  }
+`;
+
+/** Charge list card: times + place | energy + duration, full-width SoC bar at the bottom. */
+const chargeRowStyles = css`
+  :host {
+    display: block;
+  }
+  a {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "meta figures"
+      "soc soc";
+    gap: 10px 12px;
+    min-height: 44px;
+    padding: 12px 12px 10px;
+    border-radius: var(--ts-radius);
+    color: inherit;
+    text-decoration: none;
+    background: var(--ts-surface);
+    border: 1px solid var(--ts-hairline);
+    box-shadow: var(--ts-shadow-1);
+  }
+  a:hover {
+    border-color: var(--ts-control-border);
+    box-shadow: var(--ts-shadow-2);
+  }
+  .meta {
+    grid-area: meta;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .when {
+    font-variant-numeric: tabular-nums;
+    font-size: var(--ts-text-sm);
+    color: var(--ts-muted);
+  }
+  .place {
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .figures {
+    grid-area: figures;
+    text-align: right;
+    display: flex;
+    flex-direction: column;
+    font-variant-numeric: tabular-nums;
+  }
+  .figure {
+    font-weight: 600;
+  }
+  .soc-foot {
+    grid-area: soc;
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    min-width: 0;
+  }
+  .kind {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    padding-bottom: 1px;
+    color: var(--ts-text);
+  }
+  .kind svg {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+  .soc-track {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    padding-top: 1rem;
+  }
+  .soc-marks {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1rem;
+    pointer-events: none;
+    font-size: 0.6875rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--ts-muted);
+  }
+  .soc-marks span {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+  }
+  .soc {
+    display: block;
+    width: 100%;
+    height: 6px;
   }
 `;
 
@@ -211,7 +296,7 @@ export class TsDriveRow extends LitElement {
 export class TsChargeRow extends LitElement {
   /** Re-render when the language changes. */
   protected readonly i18n = new LocaleController(this);
-  static override styles = [shared, rowStyles];
+  static override styles = [shared, chargeRowStyles];
   static override properties = { charge: { attribute: false }, href: {}, timeZone: { attribute: "time-zone" } };
 
   declare charge: Charge | ChargeRow | null;
@@ -231,28 +316,21 @@ export class TsChargeRow extends LitElement {
     const where = place(charge.address, charge.geofence)?.name ?? t("rows.unknownPlace");
     const added = charge.energy_added_kwh;
     const figure = typeof added === "number" ? `+${fmt.energy(added)}` : charge.end_at ? "—" : t("rows.inProgress");
-    const dc = charge.is_dc === true;
-    const kindLabel = charge.charger_type ?? (charge.is_dc === false ? "AC" : "");
     const kind = chargeKind(charge);
+    const endLabel = charge.end_at ? clock(charge.end_at, this.timeZone) : t("rows.inProgress");
     return html`<a href=${this.href}>
-      ${times(charge.start_at, charge.end_at, this.timeZone)}
-      <span class="route">
-        <span>${where}</span>
-        <span class="muted">${dc ? html`<span class="chip">DC</span> ` : nothing}${dc && kindLabel === "DC" ? "" : kindLabel}</span>
+      <span class="meta">
+        <span class="when"
+          ><time datetime=${charge.start_at}>${clock(charge.start_at, this.timeZone)}</time>
+          → ${charge.end_at ? html`<time datetime=${charge.end_at}>${endLabel}</time>` : endLabel}</span
+        >
+        <span class="place">${where}</span>
       </span>
       <span class="figures">
         <span class="figure">${figure}</span>
         <span class="muted">${duration(charge.duration_s)}</span>
       </span>
-      <span class="stats stats-full">
-        <span><span class="label">${t("rows.battery")}</span>${batterySpan(charge.start_battery_level, charge.end_battery_level)}</span>
-        <span><span class="label">${t("rows.maxPower")}</span>${fmt.power(charge.max_power_kw)}</span>
-        <span><span class="label">${t("rows.cost")}</span>${fmt.money(charge.cost)}</span>
-      </span>
-      <span class="stats stats-compact">
-        <span class="kind" data-kind=${kind} aria-label=${labelFor(kind)}>${icon(iconFor(kind))}</span>
-        ${socBar(charge.start_battery_level, charge.end_battery_level)}
-      </span>
+      ${chargeSocFoot(kind, charge.start_battery_level, charge.end_battery_level)}
     </a>`;
   }
 }
@@ -365,6 +443,26 @@ export function socBar(start: number | null | undefined, end: number | null | un
     <rect x="0" y="0" width="100" height="6" rx="3" fill="var(--ts-surface-2)"></rect>
     <rect x=${low.toFixed(1)} y="0" width=${Math.max(1.5, high - low).toFixed(1)} height="6" rx="3" fill="var(--ts-accent)"></rect>
   </svg>`;
+}
+
+/** Full-width SoC footer: charge-type icon + track with % marks above the filled span. */
+function chargeSocFoot(
+  kind: ChargeKind,
+  start: number | null | undefined,
+  end: number | null | undefined,
+) {
+  const bar = socBar(start, end);
+  const marks =
+    typeof start === "number" && typeof end === "number"
+      ? html`<div class="soc-marks" aria-hidden="true">
+          <span style="left: ${Math.max(0, Math.min(100, start)).toFixed(1)}%">${number(start, 0)}</span>
+          <span style="left: ${Math.max(0, Math.min(100, end)).toFixed(1)}%">${number(end, 0)}</span>
+        </div>`
+      : nothing;
+  return html`<span class="soc-foot">
+    <span class="kind" data-kind=${kind} aria-label=${labelFor(kind)}>${icon(iconFor(kind))}</span>
+    <span class="soc-track">${marks}${bar === nothing ? html`<span class="soc"></span>` : bar}</span>
+  </span>`;
 }
 
 customElements.define("ts-drive-row", TsDriveRow);

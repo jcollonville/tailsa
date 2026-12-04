@@ -1,5 +1,6 @@
 import "virtual:tailsa-tokens.css";
 import "./theme/global.css";
+import "./dev/light-dom.js";
 import { createApi } from "./api/client.js";
 import "./app/tailsa-app.js";
 

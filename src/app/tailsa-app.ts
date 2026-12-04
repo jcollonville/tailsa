@@ -1,5 +1,5 @@
 import { LitElement, css, html, nothing, unsafeCSS, type TemplateResult } from "lit";
-import type { Api } from "../api/client.js";
+import { totpRequired, type Api } from "../api/client.js";
 import { icon, type IconName } from "../components/icons.js";
 import "../components/ts-tabs.js";
 import type { NavItem } from "../components/ts-tabs.js";
@@ -439,20 +439,12 @@ export class TailsaApp extends LitElement {
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          box-sizing: border-box;
           width: 56px;
           height: 30px;
-          border: 1.5px solid transparent;
-          border-radius: 15px;
         }
         .tabbar a[aria-current="page"],
         .tabbar button[aria-expanded="true"] {
           color: var(--ts-accent);
-        }
-        .tabbar a[aria-current="page"] .pill,
-        .tabbar button[aria-expanded="true"] .pill {
-          background: var(--ts-nav-active);
-          border: 1.5px solid var(--ts-accent);
         }
       }
       @media (max-width: 359.98px) {
@@ -699,8 +691,21 @@ export class TailsaApp extends LitElement {
   private readonly onAuthRequired = () => {
     this.feed?.stop();
     this.feed = null;
-    this.state = { kind: "login" };
+    this.state = { kind: "login", totp_required: true };
+    void this.refreshLoginTotpFlag();
   };
+
+  /** Prefer the server flag after logout; default stays required (older servers). */
+  private async refreshLoginTotpFlag() {
+    try {
+      const session = await this.api?.session();
+      if (session !== undefined && this.state.kind === "login") {
+        this.state = { kind: "login", totp_required: totpRequired(session) };
+      }
+    } catch {
+      // Keep the required default.
+    }
+  }
 
   /** Signed in, or first sign-in finished: boot again, staying on the requested page. */
   private readonly onSignedIn = () => {
@@ -930,7 +935,7 @@ export class TailsaApp extends LitElement {
       case "loading":
         return html`<p class="center" role="status">${t("boot.loading")}</p>`;
       case "login":
-        return html`<screen-login .api=${this.api}></screen-login>`;
+        return html`<screen-login .api=${this.api} .totpRequired=${state.totp_required}></screen-login>`;
       case "setup":
         return html`<screen-setup .api=${this.api} .session=${state.session}></screen-setup>`;
       case "incompatible":

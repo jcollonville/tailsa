@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, AuthRequiredError, compatibility, createApi, refusalMessage } from "./client.js";
+import { ApiError, AuthRequiredError, compatibility, createApi, refusalMessage, totpRequired } from "./client.js";
+
+describe("totpRequired", () => {
+  it("defaults to required when the flag is absent", () => {
+    expect(totpRequired({})).toBe(true);
+    expect(totpRequired({ totp_required: true })).toBe(true);
+    expect(totpRequired({ totp_required: false })).toBe(false);
+    expect(totpRequired(null)).toBe(true);
+  });
+});
 
 type Call = { url: string; init: RequestInit | undefined; request: Request };
 

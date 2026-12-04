@@ -138,6 +138,45 @@ describe("<tailsa-app> with an API", () => {
     expect(el.shadowRoot?.querySelector("screen-overview")).not.toBeNull();
   });
 
+  it("ends first sign-in after the password when totp is not required", async () => {
+    let current = {
+      ...session,
+      must_change_password: true,
+      totp_enabled: false,
+      needs_setup: true,
+      totp_required: false,
+    };
+    const api = fakeApi({
+      session: () => Promise.resolve(current),
+      changePassword: () => {
+        current = { ...session, totp_required: false, totp_enabled: false };
+        return Promise.resolve();
+      },
+    });
+    const el = await start("/v/1", api);
+    const root = el.shadowRoot?.querySelector("screen-setup")?.shadowRoot;
+    expect(root?.querySelector("#totp")).toBeNull();
+    (root?.querySelector("#current") as HTMLInputElement).value = "old-password";
+    (root?.querySelector("#password") as HTMLInputElement).value = "correct-horse-1";
+    (root?.querySelector("#confirm") as HTMLInputElement).value = "correct-horse-1";
+    root?.querySelector<HTMLFormElement>("form")?.requestSubmit();
+    await settle(el);
+    await settle(el);
+    await settle(el);
+    expect(el.shadowRoot?.querySelector("screen-overview")).not.toBeNull();
+  });
+
+  it("hides the login TOTP field when the server does not require it", async () => {
+    const signedOut = { ...session, signed_in: false, username: null, totp_required: false };
+    const api = fakeApi({
+      session: () => Promise.resolve(signedOut),
+      info: () => Promise.reject(new AuthRequiredError()),
+    });
+    const el = await start("/", api);
+    const root = el.shadowRoot?.querySelector("screen-login")?.shadowRoot;
+    expect(root?.querySelector("#totp")).toBeNull();
+  });
+
   it("lists the admin screens in the menu", async () => {
     const el = await start("/v/1", fakeApi({ me: () => Promise.resolve({ ...me, admin: true }) }));
     const links = [...(el.shadowRoot?.querySelectorAll("details.menu a") ?? [])].map((a) => [a.textContent.trim(), a.getAttribute("href")]);
@@ -373,9 +412,9 @@ describe("<tailsa-app> on a phone", () => {
     expect(small).toMatch(/main\s*\{[^}]*padding-bottom: calc\(var\(--tabbar-height\) \+ env\(safe-area-inset-bottom\)/);
     expect(small).toContain("min-height: 48px");
     expect(small).toContain("min-width: 48px");
-    // The active pill is outlined, so the active item is not shown by colour alone.
-    expect(small).toMatch(/\[aria-current="page"\] \.pill,[^{]*\{[^}]*border: 1\.5px solid var\(--ts-accent\);/);
-    expect(small).toMatch(/\.pill\s*\{[^}]*border: 1\.5px solid transparent;/);
+    // Active section: accent colour on icon and label (no outlined pill).
+    expect(small).toMatch(/\[aria-current="page"\],[^{]*\{[^}]*color: var\(--ts-accent\);/);
+    expect(small).not.toMatch(/\[aria-current="page"\] \.pill/);
     // No motion on tab change (the shared sheet only cuts motion under prefers-reduced-motion).
     const own = [TailsaApp.styles].flat(3).at(-1);
     expect(own && "cssText" in own ? own.cssText : "").not.toMatch(/transition|animation/);

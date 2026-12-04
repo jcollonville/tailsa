@@ -524,6 +524,7 @@ export const fr = {
   "sec.codeShown": "Code affiché",
   "sec.totpOn": "Active.",
   "sec.totpOff": "Inactive.",
+  "sec.enableTotp": "Configurer l'application d'authentification",
   "sec.changeApp": "Changer d'application d'authentification",
   "sec.changeAppSudo": "Changer d'application demande le mode sudo.",
   "sec.totp": "Double authentification",

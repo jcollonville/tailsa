@@ -14,8 +14,8 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use tesla_fleet_telemetry::proto::vehicle_connectivity::ConnectivityEvent;
 use tesla_fleet_telemetry::proto::vehicle_data::{
-    CableType, ChargePortLatchValue, ChargingState, DetailedChargeStateValue, DistanceUnit, Field,
-    HvacPowerState, ScheduledChargingModeValue, ShiftState, WindowState,
+    CableType, ChargePortLatchValue, ChargingState, DetailedChargeStateValue, DistanceUnit,
+    FastCharger, Field, HvacPowerState, ScheduledChargingModeValue, ShiftState, WindowState,
 };
 use tesla_fleet_telemetry::{
     ClientCa, DatumValue, Decoded, DecodedDatum, FieldKey, IncomingRecord, ServerConfig,
@@ -28,7 +28,7 @@ use crate::debug::DebugBoard;
 use crate::error::AppError;
 use crate::ingest::{Archive, apply_for_vin};
 use crate::persist::{VehicleIdentity, resting_observation};
-use crate::state::{Observation, Presence, refresh_plugged_in};
+use crate::state::{Observation, Presence, refresh_plugged_in, sanitize_charger_type};
 use crate::units::{miles_to_km, speed_to_kmh};
 
 /// Signals the logger asks the car to stream when telemetry is configured.
@@ -478,6 +478,11 @@ fn apply_field(obs: &mut Observation, field: FieldKey, value: &DatumValue, metri
                 obs.conn_charge_cable = Some(label);
             }
         }
+        Field::FastChargerType => {
+            if let Some(label) = fast_charger_label(value) {
+                obs.fast_charger_type = Some(label);
+            }
+        }
         Field::TimeToFullCharge => obs.time_to_full_charge_h = nonneg(number(value)),
         Field::ScheduledChargingStartTime => {
             if let Some(minutes) = scheduled_minutes(value) {
@@ -574,6 +579,24 @@ fn cable_label(value: &DatumValue) -> Option<String> {
         DatumValue::String(text) if !text.trim().is_empty() => Some(text.trim().to_owned()),
         _ => None,
     }
+}
+
+fn fast_charger_label(value: &DatumValue) -> Option<String> {
+    let raw = match value {
+        DatumValue::FastCharger(TypedEnum::Known(kind)) => match kind {
+            FastCharger::Supercharger => Some("Supercharger"),
+            FastCharger::ChAdeMo => Some("CHAdeMO"),
+            FastCharger::Gb => Some("GB"),
+            FastCharger::AcSingleWireCan => Some("ACSingleWireCAN"),
+            FastCharger::Combo => Some("Combo"),
+            FastCharger::McSingleWireCan => Some("MCSingleWireCAN"),
+            FastCharger::Other => Some("Other"),
+            FastCharger::Unknown | FastCharger::Sna => None,
+        },
+        DatumValue::String(text) if !text.trim().is_empty() => Some(text.trim()),
+        _ => None,
+    }?;
+    sanitize_charger_type(Some(raw))
 }
 
 fn scheduled_minutes(value: &DatumValue) -> Option<i32> {
@@ -1054,6 +1077,81 @@ mod tests {
             true,
         );
         assert_eq!(obs.fast_charger, Some(false), "back on AC");
+    }
+
+    #[test]
+    fn fast_charger_type_maps_supercharger_and_drops_sna() {
+        use super::{DecodedDatum, fold_datums};
+        use tesla_fleet_telemetry::proto::vehicle_data::{FastCharger, Field};
+        use tesla_fleet_telemetry::{DatumValue, FieldKey, TypedEnum};
+
+        let mut obs = Observation::at(Utc::now(), Presence::Online);
+        fold_datums(
+            &mut obs,
+            &[DecodedDatum {
+                field: FieldKey::Known(Field::FastChargerType),
+                value: DatumValue::FastCharger(TypedEnum::Known(FastCharger::Supercharger)),
+            }],
+            true,
+        );
+        assert_eq!(obs.fast_charger_type.as_deref(), Some("Supercharger"));
+
+        fold_datums(
+            &mut obs,
+            &[DecodedDatum {
+                field: FieldKey::Known(Field::FastChargerType),
+                value: DatumValue::FastCharger(TypedEnum::Known(FastCharger::Combo)),
+            }],
+            true,
+        );
+        assert_eq!(obs.fast_charger_type.as_deref(), Some("Combo"));
+
+        fold_datums(
+            &mut obs,
+            &[DecodedDatum {
+                field: FieldKey::Known(Field::FastChargerType),
+                value: DatumValue::FastCharger(TypedEnum::Known(FastCharger::Sna)),
+            }],
+            true,
+        );
+        // SNA means "signal not available"; keep the last real type rather than
+        // clearing it with a placeholder.
+        assert_eq!(obs.fast_charger_type.as_deref(), Some("Combo"));
+    }
+
+    #[test]
+    fn fast_charger_label_covers_known_types() {
+        use super::fast_charger_label;
+        use tesla_fleet_telemetry::proto::vehicle_data::FastCharger;
+        use tesla_fleet_telemetry::{DatumValue, TypedEnum};
+
+        let cases = [
+            (FastCharger::Supercharger, Some("Supercharger")),
+            (FastCharger::ChAdeMo, Some("CHAdeMO")),
+            (FastCharger::Gb, Some("GB")),
+            (FastCharger::AcSingleWireCan, Some("ACSingleWireCAN")),
+            (FastCharger::Combo, Some("Combo")),
+            (FastCharger::McSingleWireCan, Some("MCSingleWireCAN")),
+            (FastCharger::Other, Some("Other")),
+            (FastCharger::Unknown, None),
+            (FastCharger::Sna, None),
+        ];
+        for (kind, expected) in cases {
+            let value = DatumValue::FastCharger(TypedEnum::Known(kind));
+            assert_eq!(
+                fast_charger_label(&value).as_deref(),
+                expected,
+                "{kind:?}"
+            );
+        }
+        assert_eq!(
+            fast_charger_label(&DatumValue::String("  Supercharger  ".into())).as_deref(),
+            Some("Supercharger")
+        );
+        assert_eq!(
+            fast_charger_label(&DatumValue::String("<invalid>".into())),
+            None
+        );
     }
 
     #[test]

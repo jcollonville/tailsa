@@ -232,7 +232,7 @@ export class ScreenList extends Screen {
   }
 
   override updated(changed: PropertyValues<this>) {
-    if (!this.phone || !changed.has("filtersOpen")) return;
+    if (!this.phone || (!changed.has("filtersOpen") && !changed.has("phone"))) return;
     const dialog = this.filtersDialog();
     if (dialog === null) return;
     if (this.filtersOpen && !dialog.open) dialog.showModal();

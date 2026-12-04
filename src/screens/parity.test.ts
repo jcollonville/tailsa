@@ -152,6 +152,25 @@ describe("drive list filters", () => {
     const { root } = await mount("screen-list", { api: fakeApi(), route: listRoute("drives", 1, { sort: "distance" }) });
     expect(root.querySelector("#sorted")?.textContent).toContain("Distance");
   });
+
+  it("opens the filters sheet when crossing to phone with filters open", async () => {
+    const { el, root } = await mount("screen-list", { api: fakeApi(), route: listRoute("drives", 1) });
+    el.filtersOpen = true;
+    await settleEl(el);
+    expect(root.querySelector(".filters-panel")).not.toBeNull();
+    expect(root.querySelector("dialog#list-filters")).toBeNull();
+    el.phone = true;
+    await settleEl(el);
+    const dialog = root.querySelector<HTMLDialogElement>("dialog#list-filters");
+    expect(dialog).not.toBeNull();
+    expect(dialog?.open).toBe(true);
+    expect(root.querySelector(".filters-panel")).toBeNull();
+    el.phone = false;
+    await settleEl(el);
+    expect(root.querySelector("dialog#list-filters")).toBeNull();
+    expect(root.querySelector(".filters-panel")).not.toBeNull();
+    expect(el.filtersOpen).toBe(true);
+  });
 });
 
 describe("shared map and curves cursor", () => {

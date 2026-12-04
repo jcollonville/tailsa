@@ -328,6 +328,10 @@ async fn totp_required_false_skips_second_factor_and_setup() {
     };
     let state = crate::app::test_state_env(db.pool.clone(), &[("TOTP_REQUIRED", "false")]).await;
     assert!(!state.inner.config.totp_required);
+    // Migrations leave the users table empty; bootstrap creates the admin account.
+    crate::identity::bootstrap(&db.pool, &state.inner.config)
+        .await
+        .unwrap();
 
     sqlx::query(
         "UPDATE users SET must_change_password = false, totp_enabled = true

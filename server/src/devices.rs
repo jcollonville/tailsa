@@ -545,7 +545,8 @@ mod tests {
         let id = user(&db).await;
         let first = raw(&issue(&db.pool, id, "s0", "ua", "ip").await.unwrap());
         let (_, second) = rotated(refresh(&db.pool, &first, "ip", true).await.unwrap());
-        let Refresh::Grace { session_id } = refresh(&db.pool, &first, "ip", true).await.unwrap() else {
+        let Refresh::Grace { session_id } = refresh(&db.pool, &first, "ip", true).await.unwrap()
+        else {
             panic!("expected grace");
         };
         assert!(
@@ -627,7 +628,8 @@ mod tests {
         .execute(&db.pool)
         .await
         .unwrap();
-        let Refresh::Rotated { token, .. } = refresh(&db.pool, &first, "ip", true).await.unwrap() else {
+        let Refresh::Rotated { token, .. } = refresh(&db.pool, &first, "ip", true).await.unwrap()
+        else {
             panic!("expected rotation");
         };
         assert!(token.max_age <= 86_400, "{}", token.max_age);

@@ -118,11 +118,22 @@ describe("rows and cards", () => {
 
   it("shows the mean outside temperature after the consumption, muted, or says it was not measured", async () => {
     const { root } = await mount("ts-drive-row", { drive, href: "/v/1/drives/41", timeZone: "UTC" });
-    const stats = [...root.querySelectorAll(".stats > span")].map((span) => span.textContent.replace(/\s+/g, " ").trim());
+    const stats = [...root.querySelectorAll(".stats-full > span")].map((span) => span.textContent.replace(/\s+/g, " ").trim());
     expect(stats.indexOf("Temp. ext.4 °C")).toBe(stats.findIndex((text) => text.startsWith("Conso.")) + 1);
-    expect(root.querySelector(".stats .temp")?.classList.contains("muted")).toBe(true);
+    expect(root.querySelector(".stats-full .temp")?.classList.contains("muted")).toBe(true);
     const { root: bare } = await mount("ts-drive-row", { drive: { ...drive, outside_temp_avg_c: null }, href: "/x", timeZone: "UTC" });
-    expect(bare.querySelector(".stats .temp")?.textContent).toBe("non mesurée");
+    expect(bare.querySelector(".stats-full .temp")?.textContent).toBe("non mesurée");
+  });
+
+  it("on mobile markup, drive stats show battery and parenthetical usage only", async () => {
+    const { root } = await mount("ts-drive-row", { drive, href: "/v/1/drives/41", timeZone: "UTC" });
+    const compact = root.querySelector(".stats-compact");
+    expect(compact).not.toBeNull();
+    expect(compact?.textContent.replace(/\s+/g, " ").trim()).toMatch(/80 → 75\s*%/);
+    expect(compact?.textContent).toMatch(/\(\s*\d+[\s\u202f]*Wh\/km\s*\)/);
+    expect(compact?.textContent).not.toContain("Conso.");
+    expect(compact?.textContent).not.toContain("Batterie");
+    expect(compact?.textContent).not.toContain("Énergie");
   });
 
   it("renders a charge with energy added, power and cost", async () => {
@@ -131,6 +142,16 @@ describe("rows and cards", () => {
     expect(text).toContain("+30,0");
     expect(text).toContain("11");
     expect(text).toContain("6,30");
+  });
+
+  it("on mobile markup, charge stats show SoC bar and type icon", async () => {
+    const { root } = await mount("ts-charge-row", {
+      charge: { ...charge, is_dc: true, charger_type: "Superchargeur" },
+      href: "/v/1/charges/7",
+      timeZone: "UTC",
+    });
+    expect(root.querySelector(".stats-compact svg.soc")).not.toBeNull();
+    expect(root.querySelector('.stats-compact [data-kind="supercharger"]')).not.toBeNull();
   });
 
   it("shows the vehicle card with status text and facts", async () => {

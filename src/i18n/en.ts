@@ -134,6 +134,10 @@ export const en: Messages = {
   "rows.inProgress": "In progress",
   "rows.maxPower": "Max. power",
   "rows.cost": "Cost",
+  "rows.kindSupercharger": "Supercharger",
+  "rows.kindDc": "DC charge",
+  "rows.kindAc": "AC charge",
+  "rows.kindUnknown": "Unknown charge type",
 
   // Fleet, overview, split drives, system
   "fleet.title": "Fleet",

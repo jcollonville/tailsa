@@ -1,8 +1,10 @@
 import { LitElement, css, html, nothing, svg } from "lit";
 import { LocaleController, t } from "../i18n/i18n.js";
 import type { Charge, ChargeRow, Drive, DriveRow } from "../api/client.js";
+import { chargeKind, type ChargeKind } from "../lib/charge-kind.js";
 import { clock, dayLabel, duration, efficiency, fmt, number, place, unit } from "../lib/format.js";
 import { shared } from "../theme/shared.js";
+import { icon, type IconName } from "./icons.js";
 
 export type { RecentView as Recent } from "../lib/describe.js";
 import type { RecentView as Recent } from "../lib/describe.js";
@@ -68,6 +70,9 @@ const rowStyles = css`
     gap: 4px 16px;
     font-size: var(--ts-text-sm);
   }
+  .stats-compact {
+    display: none;
+  }
   .label {
     color: var(--ts-muted);
     margin-right: 4px;
@@ -79,6 +84,19 @@ const rowStyles = css`
     border: 1px solid currentColor;
     font-size: 0.75rem;
     font-weight: 700;
+  }
+  .kind {
+    display: inline-flex;
+    align-items: center;
+  }
+  .kind svg {
+    width: 1rem;
+    height: 1rem;
+  }
+  .soc {
+    flex: 1;
+    min-width: 3rem;
+    max-width: 6rem;
   }
   @media (max-width: 480px) {
     a {
@@ -92,8 +110,40 @@ const rowStyles = css`
       flex-direction: row;
       gap: 8px;
     }
+    .stats-full {
+      display: none;
+    }
+    .stats-compact {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
   }
 `;
+
+const KIND_ICON: Record<ChargeKind, IconName> = {
+  supercharger: "ev-charger",
+  dc: "zap",
+  ac: "plug",
+  unknown: "circle",
+};
+
+function labelFor(kind: ChargeKind): string {
+  switch (kind) {
+    case "supercharger":
+      return t("rows.kindSupercharger");
+    case "dc":
+      return t("rows.kindDc");
+    case "ac":
+      return t("rows.kindAc");
+    case "unknown":
+      return t("rows.kindUnknown");
+  }
+}
+
+function iconFor(kind: ChargeKind): IconName {
+  return KIND_ICON[kind];
+}
 
 function batterySpan(start: number | null | undefined, end: number | null | undefined): string {
   if (typeof start === "number" && typeof end === "number") return `${number(start, 0)} → ${fmt.percent(end)}`;
@@ -144,11 +194,14 @@ export class TsDriveRow extends LitElement {
         <span class="figure">${fmt.distance(drive.distance_km)}</span>
         <span class="muted">${duration(drive.duration_s)}</span>
       </span>
-      <span class="stats">
+      <span class="stats stats-full">
         <span><span class="label">${t("rows.energy")}</span>${fmt.energy(drive.energy_used_kwh)}</span>
         <span><span class="label">${t("rows.consumption")}</span>${wh === null ? "—" : unit(wh, 0, "Wh/km")}</span>
         <span><span class="label">${t("rows.outside")}</span><span class="temp muted">${outsideTemp(drive.outside_temp_avg_c)}</span></span>
         <span><span class="label">${t("rows.battery")}</span>${batterySpan(drive.start_battery_level, drive.end_battery_level)}</span>
+      </span>
+      <span class="stats stats-compact">
+        <span>${batterySpan(drive.start_battery_level, drive.end_battery_level)}${wh === null ? nothing : html` (${unit(wh, 0, "Wh/km")})`}</span>
       </span>
     </a>`;
   }
@@ -179,21 +232,26 @@ export class TsChargeRow extends LitElement {
     const added = charge.energy_added_kwh;
     const figure = typeof added === "number" ? `+${fmt.energy(added)}` : charge.end_at ? "—" : t("rows.inProgress");
     const dc = charge.is_dc === true;
-    const kind = charge.charger_type ?? (charge.is_dc === false ? "AC" : "");
+    const kindLabel = charge.charger_type ?? (charge.is_dc === false ? "AC" : "");
+    const kind = chargeKind(charge);
     return html`<a href=${this.href}>
       ${times(charge.start_at, charge.end_at, this.timeZone)}
       <span class="route">
         <span>${where}</span>
-        <span class="muted">${dc ? html`<span class="chip">DC</span> ` : nothing}${dc && kind === "DC" ? "" : kind}</span>
+        <span class="muted">${dc ? html`<span class="chip">DC</span> ` : nothing}${dc && kindLabel === "DC" ? "" : kindLabel}</span>
       </span>
       <span class="figures">
         <span class="figure">${figure}</span>
         <span class="muted">${duration(charge.duration_s)}</span>
       </span>
-      <span class="stats">
+      <span class="stats stats-full">
         <span><span class="label">${t("rows.battery")}</span>${batterySpan(charge.start_battery_level, charge.end_battery_level)}</span>
         <span><span class="label">${t("rows.maxPower")}</span>${fmt.power(charge.max_power_kw)}</span>
         <span><span class="label">${t("rows.cost")}</span>${fmt.money(charge.cost)}</span>
+      </span>
+      <span class="stats stats-compact">
+        <span class="kind" data-kind=${kind} aria-label=${labelFor(kind)}>${icon(iconFor(kind))}</span>
+        ${socBar(charge.start_battery_level, charge.end_battery_level)}
       </span>
     </a>`;
   }
@@ -303,7 +361,7 @@ export function socBar(start: number | null | undefined, end: number | null | un
   if (typeof start !== "number" || typeof end !== "number") return nothing;
   const low = Math.max(0, Math.min(100, Math.min(start, end)));
   const high = Math.max(start, end);
-  return svg`<svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true" width="100%" height="6">
+  return svg`<svg class="soc" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true" width="100%" height="6">
     <rect x="0" y="0" width="100" height="6" rx="3" fill="var(--ts-surface-2)"></rect>
     <rect x=${low.toFixed(1)} y="0" width=${Math.max(1.5, high - low).toFixed(1)} height="6" rx="3" fill="var(--ts-accent)"></rect>
   </svg>`;

@@ -13,6 +13,7 @@ export const ICONS = {
   menu: svg`<path d="M4 5h16" /><path d="M4 12h16" /><path d="M4 19h16" />`,
   "chevron-left": svg`<path d="m15 18-6-6 6-6" />`,
   "chevron-down": svg`<path d="m6 9 6 6 6-6" />`,
+  circle: svg`<circle cx="12" cy="12" r="10" />`,
   "circle-user": svg`<circle cx="12" cy="12" r="10" /><circle cx="12" cy="10" r="3" /><path d="M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662" />`,
   x: svg`<path d="M18 6 6 18" /><path d="m6 6 12 12" />`,
   "list-filter": svg`<path d="M2 5h20" /><path d="M6 12h12" /><path d="M9 19h6" />`,

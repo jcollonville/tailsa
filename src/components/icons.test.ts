@@ -16,6 +16,7 @@ describe("Lucide icons", () => {
       "chart-column",
       "chevron-down",
       "chevron-left",
+      "circle",
       "circle-user",
       "ellipsis",
       "ev-charger",
@@ -47,7 +48,7 @@ describe("Lucide icons", () => {
   });
 
   it("has toolbar and charge-type icons", () => {
-    for (const name of ["list-filter", "ellipsis", "plus", "plug", "zap", "ev-charger"] as const) {
+    for (const name of ["list-filter", "ellipsis", "plus", "plug", "zap", "ev-charger", "circle"] as const) {
       expect(ICONS[name]).toBeTruthy();
     }
   });

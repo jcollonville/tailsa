@@ -141,6 +141,10 @@ export const fr = {
   "rows.inProgress": "En cours",
   "rows.maxPower": "Puissance max.",
   "rows.cost": "Coût",
+  "rows.kindSupercharger": "Superchargeur",
+  "rows.kindDc": "Charge DC",
+  "rows.kindAc": "Charge AC",
+  "rows.kindUnknown": "Type de charge inconnu",
 
   // Fleet, overview, split drives, system
   "fleet.title": "Flotte",

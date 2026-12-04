@@ -32,6 +32,8 @@ sets up tesla-logger, Postgres, automatic HTTPS and daily backups on any Docker 
 
 Run every command from the repository root. Relative paths below are relative to that directory.
 
+For the whole stack with test data (Postgres, the server and the Tailsa web app), run `dev/up.sh`, then `dev/seed.sh` in another terminal. See [`dev/README.md`](dev/README.md) for the settings and the sign-in details.
+
 ### Prerequisites
 
 * Rust. `rust-toolchain.toml` pins the toolchain CI uses (1.99.1, with rustfmt and clippy). The workspace MSRV is 1.88 (`rust-version` in the root `Cargo.toml`). With rustup, the first `cargo` command in this directory installs the pinned toolchain.

@@ -5,6 +5,12 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### Development
+- `dev/up.sh` starts Postgres (Docker or an existing one), the server and the Tailsa
+  web app (Vite or a build) with every port and path set at the top of the script;
+  `dev/seed.sh` fills the database with two cars, months of drives, charges and
+  positions, places and two ready-to-use users. See `dev/README.md`.
+
 ### API
 - **API version 2 (breaking).** JSON responses carry values and stable codes, never
   sentences: the vehicle summary, list totals, split candidates, settings, system facts,

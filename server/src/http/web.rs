@@ -59,7 +59,7 @@ impl WebBundle {
             return Self::default();
         }
         if bundle.files.is_empty() {
-            tracing::info!(dir = %dir.display(), "no Tailsa web build; /app is disabled");
+            tracing::info!(dir = %dir.display(), "no Tailsa web build; the web app is disabled");
             return bundle;
         }
         if !bundle.files.contains_key("index.html") {

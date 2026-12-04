@@ -290,7 +290,11 @@ export class ScreenList extends Screen {
       return { totals: listing.totals, items: listing.items, next: listing.next ?? null };
     });
     if (route !== this.route) return;
-    if (load.state === "ready") this.#listEpoch += 1;
+    if (load.state === "ready") {
+      this.#listEpoch += 1;
+      // Drop ownership so a stale loadMore finally cannot clear a newer fetch's flag.
+      this.loadingMore = false;
+    }
     this.load = this.settle(this.load, load, quiet);
     if (!quiet) this.announceTitle(this.heading);
   }
@@ -323,7 +327,7 @@ export class ScreenList extends Screen {
         },
       };
     } finally {
-      this.loadingMore = false;
+      if (epoch === this.#listEpoch) this.loadingMore = false;
     }
   }
 

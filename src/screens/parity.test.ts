@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.js";
 import { listRoute } from "../app/routes.js";
-import { a11yProblems, chargeDetail, connection, driveDetail, fakeApi, me, settings, settle, system, vehicles, wheels } from "../test/fixtures.js";
+import { a11yProblems, chargeDetail, connection, driveDetail, driveRow, driveTotals, fakeApi, me, settings, settle, system, vehicles, wheels } from "../test/fixtures.js";
 import "./screen-charge-new.js";
 import "./screen-charge.js";
 import "./screen-connection.js";
@@ -131,9 +131,43 @@ describe("drive list filters", () => {
     expect(root.querySelector("ts-summary-strip")).not.toBeNull();
     expect(root.querySelector("#totals")).toBeNull();
     expect(root.querySelector("a[rel=next]")).toBeNull();
+    expect(root.querySelector(".pager")).toBeNull();
     expect(root.querySelector(".list-toolbar")).not.toBeNull();
     expect(root.querySelector('details.tools a[href="/v/1/drives/suspects"]')).not.toBeNull();
     expect(root.querySelector("a[download]")?.getAttribute("href")).toMatch(/^\/v\/1\/drives\.csv/);
+  });
+
+  it("appends the next page when loadMore runs, without changing the route cursor", async () => {
+    const pages = [
+      { items: [{ ...driveRow, id: 41 }], totals: driveTotals, next: { before: "2026-11-30T08:00:00Z", before_id: 41 } },
+      { items: [{ ...driveRow, id: 40, start_at: "2026-11-29T08:00:00Z" }], totals: driveTotals, next: null },
+    ];
+    let calls = 0;
+    const { el, root } = await mount("screen-list", {
+      api: fakeApi({ driveList: () => Promise.resolve(pages[calls++]!) }),
+      route: listRoute("drives", 1),
+    });
+    expect(root.querySelectorAll("ts-drive-row")).toHaveLength(1);
+    await el.loadMore();
+    await el.updateComplete;
+    expect(root.querySelectorAll("ts-drive-row")).toHaveLength(2);
+    expect(el.route?.before).toBeNull();
+    expect(root.querySelector(".pager")).toBeNull();
+    expect(root.textContent).not.toMatch(/trajet[s]? affiché/i);
+  });
+
+  it("strips before cursor from the URL on first paint", async () => {
+    // navigations() only records events after the listener is attached — before mount.
+    const el = document.createElement("screen-list");
+    const seen = navigations(el) as string[];
+    Object.assign(el, {
+      api: fakeApi(),
+      route: listRoute("drives", 1, { before: "2026-11-30T08:00:00Z", beforeId: 41 }),
+    });
+    document.body.append(el);
+    await settleEl(el);
+    expect(seen.some((href) => href === "/v/1/drives" || href.startsWith("/v/1/drives?"))).toBe(true);
+    expect(seen.every((href) => !href.includes("before="))).toBe(true);
   });
 
   it("applies sort and filters through the URL", async () => {

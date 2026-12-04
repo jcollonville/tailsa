@@ -1,5 +1,5 @@
 import { css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
-import type { ChargeList, ChargeRow, DriveList, DriveRow, VehicleListQuery } from "../api/client.js";
+import type { ChargeList, ChargeRow, DriveList, DriveRow, ListCursor, VehicleListQuery } from "../api/client.js";
 import { filterQuery, href, listRoute, parseRoute, type ListFilters, type ListRoute, type Sort, type Source, type Suspect } from "../app/routes.js";
 import { formStyles } from "../components/forms.js";
 import { icon } from "../components/icons.js";
@@ -10,7 +10,11 @@ import { t } from "../i18n/i18n.js";
 import { chargeTotalFacts, driveTotalFacts } from "../lib/describe.js";
 import { Screen, dayEnd, dayStart, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 
-type Listing = DriveList | ChargeList;
+type ListData = {
+  totals: DriveList["totals"] | ChargeList["totals"];
+  items: Array<DriveRow | ChargeRow>;
+  next: ListCursor | null;
+};
 
 const sourceLabels = (): Record<Source, string> => ({
   poll: t("list.poll"),
@@ -182,28 +186,36 @@ function isFiltered(route: ListRoute): boolean {
   );
 }
 
-/** Drives or charges of a vehicle, with the console filters, sort and "older" pages. */
+/** Drives or charges of a vehicle, with the console filters, sort, and scroll pagination. */
 export class ScreenList extends Screen {
   static override styles = [...Screen.styles, formStyles, listStyles];
   static override properties = {
     ...Screen.properties,
     route: { attribute: false },
     load: { state: true },
+    loadingMore: { state: true },
+    loadMoreError: { state: true },
     filtersOpen: { state: true },
     phone: { state: true },
   };
 
   declare route: ListRoute | null;
-  declare load: Load<Listing>;
+  declare load: Load<ListData>;
+  declare loadingMore: boolean;
+  declare loadMoreError: string;
   declare filtersOpen: boolean;
   declare phone: boolean;
 
   #mql: MediaQueryList | null = null;
+  #sentinel: HTMLElement | null = null;
+  #observer: IntersectionObserver | null = null;
 
   constructor() {
     super();
     this.route = null;
     this.load = { state: "loading" };
+    this.loadingMore = false;
+    this.loadMoreError = "";
     this.filtersOpen = false;
     this.phone = false;
   }
@@ -216,6 +228,7 @@ export class ScreenList extends Screen {
   }
 
   override disconnectedCallback() {
+    this.#disconnectObserver();
     this.#mql?.removeEventListener("change", this.#onPhone);
     this.#mql = null;
     super.disconnectedCallback();
@@ -227,16 +240,31 @@ export class ScreenList extends Screen {
   };
 
   override willUpdate(changed: PropertyValues<this>) {
+    if (changed.has("route")) {
+      this.filtersOpen = false;
+      const route = this.route;
+      if (route !== null && route.before !== null) {
+        this.dispatchEvent(
+          new CustomEvent("ts-navigate", {
+            detail: href({ ...route, before: null, beforeId: null }),
+            bubbles: true,
+            composed: true,
+          }),
+        );
+      }
+    }
     if (changed.has("route") || changed.has("api")) void this.refresh();
-    if (changed.has("route")) this.filtersOpen = false;
   }
 
   override updated(changed: PropertyValues<this>) {
-    if (!this.phone || (!changed.has("filtersOpen") && !changed.has("phone"))) return;
-    const dialog = this.filtersDialog();
-    if (dialog === null) return;
-    if (this.filtersOpen && !dialog.open) dialog.showModal();
-    if (!this.filtersOpen && dialog.open) dialog.close();
+    if (this.phone && (changed.has("filtersOpen") || changed.has("phone"))) {
+      const dialog = this.filtersDialog();
+      if (dialog !== null) {
+        if (this.filtersOpen && !dialog.open) dialog.showModal();
+        if (!this.filtersOpen && dialog.open) dialog.close();
+      }
+    }
+    this.#wireObserver();
   }
 
   private get heading(): string {
@@ -247,16 +275,71 @@ export class ScreenList extends Screen {
     const quiet = options.quiet === true;
     const route = this.route;
     if (route === null) return;
-    // A live update only matters on the first page; older pages do not change.
-    if (quiet && route.before !== null) return;
-    if (!quiet) this.load = { state: "loading" };
-    const query = apiQuery(route);
-    const load = await this.fetch<Listing>((api) =>
-      route.name === "drives" ? api.driveList(route.vehicle, query) : api.chargeList(route.vehicle, query),
-    );
+    if (!quiet) {
+      this.load = { state: "loading" };
+      this.loadMoreError = "";
+      this.loadingMore = false;
+    }
+    // Always load the canonical first page; cursor belongs to loadMore, not the URL.
+    const query = apiQuery({ ...route, before: null, beforeId: null });
+    const load = await this.fetch<ListData>(async (api) => {
+      const listing =
+        route.name === "drives" ? await api.driveList(route.vehicle, query) : await api.chargeList(route.vehicle, query);
+      return { totals: listing.totals, items: listing.items, next: listing.next ?? null };
+    });
     if (route !== this.route) return;
     this.load = this.settle(this.load, load, quiet);
-    if (!quiet) this.announceTitle(route.before !== null ? t("list.older", this.heading) : this.heading);
+    if (!quiet) this.announceTitle(this.heading);
+  }
+
+  /** Append the next page; used by the sentinel observer and tests. */
+  async loadMore(): Promise<void> {
+    if (this.loadingMore || this.load.state !== "ready" || this.load.data.next === null) return;
+    const route = this.route;
+    if (route === null) return;
+    const cursor = this.load.data.next;
+    this.loadingMore = true;
+    this.loadMoreError = "";
+    const query = apiQuery({ ...route, before: cursor.before, beforeId: cursor.before_id });
+    const load = await this.fetch<DriveList | ChargeList>((api) =>
+      route.name === "drives" ? api.driveList(route.vehicle, query) : api.chargeList(route.vehicle, query),
+    );
+    this.loadingMore = false;
+    if (route !== this.route || this.load.state !== "ready") return;
+    if (load.state === "error") {
+      this.loadMoreError = t("list.loadMoreFailed");
+      return;
+    }
+    this.load = {
+      state: "ready",
+      data: {
+        totals: this.load.data.totals,
+        items: [...this.load.data.items, ...load.data.items],
+        next: load.data.next ?? null,
+      },
+    };
+  }
+
+  #disconnectObserver() {
+    this.#observer?.disconnect();
+    this.#observer = null;
+    this.#sentinel = null;
+  }
+
+  #wireObserver() {
+    const hasNext = this.load.state === "ready" && this.load.data.next !== null;
+    const sentinel = this.shadowRoot?.querySelector<HTMLElement>(".sentinel") ?? null;
+    if (!hasNext || sentinel === null) {
+      this.#disconnectObserver();
+      return;
+    }
+    if (this.#observer !== null && this.#sentinel === sentinel) return;
+    this.#disconnectObserver();
+    this.#sentinel = sentinel;
+    this.#observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void this.loadMore();
+    });
+    this.#observer.observe(sentinel);
   }
 
   override render() {
@@ -406,7 +489,7 @@ export class ScreenList extends Screen {
     this.dispatchEvent(new CustomEvent("ts-navigate", { detail: target, bubbles: true, composed: true }));
   };
 
-  private listing(route: ListRoute, listing: Listing): TemplateResult {
+  private listing(route: ListRoute, listing: ListData): TemplateResult {
     const timeZone = localTimeZone();
     const drives = route.name === "drives";
     const facts = "distance_km" in listing.totals ? driveTotalFacts(listing.totals) : chargeTotalFacts(listing.totals);
@@ -425,7 +508,7 @@ export class ScreenList extends Screen {
             href=${href({ name: "drive", vehicle: route.vehicle, id: item.id })}></ts-drive-row></li>`
         : html`<li><ts-charge-row .charge=${item} time-zone=${timeZone}
             href=${href({ name: "charge", vehicle: route.vehicle, id: item.id })}></ts-charge-row></li>`;
-    const items: (DriveRow | ChargeRow)[] = listing.items;
+    const items = listing.items;
     const body =
       route.sort === "start"
         ? groupByDay(items, timeZone).map(
@@ -436,8 +519,13 @@ export class ScreenList extends Screen {
           )
         : html`<section class="day" aria-labelledby="sorted"><h2 id="sorted">${sortLabels()[route.sort]}</h2><ul>${items.map(row)}</ul></section>`;
     return html`${totals}
-      <p class="muted" role="status">${t("list.shown", items.length, drives, route.before !== null)}</p>
-      ${body}`;
+      ${body}
+      ${listing.next !== null ? html`<div class="sentinel" tabindex="-1" aria-hidden="true"></div>` : nothing}
+      ${this.loadingMore ? html`<p role="status">${t("common.loading")}</p>` : nothing}
+      ${this.loadMoreError
+        ? html`<p class="notice alert" role="alert">${this.loadMoreError}
+            <button type="button" @click=${() => void this.loadMore()}>${t("list.retry")}</button></p>`
+        : nothing}`;
   }
 }
 

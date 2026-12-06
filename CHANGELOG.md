@@ -5,6 +5,12 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### Fixes
+- The telemetry subscription now includes `Version` (installed firmware, re-sent
+  every 15 minutes). `software_version` was only updated from a `vehicle_data`
+  poll (`vehicle_state.car_version`), and those polls are skipped while telemetry
+  is fresh, so a version installed during sleep never appeared.
+
 ### Security
 - Refreshing the Fleet token and resending the telemetry configuration need an admin.
   Erasing the Fleet tokens (`POST /api/v1/connection/disconnect`) and linking a Tesla

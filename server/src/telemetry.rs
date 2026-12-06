@@ -44,6 +44,7 @@ use crate::units::{miles_to_km, speed_to_kmh};
 /// [`crate::temps::MAX_AGE`], so the drive points between two changes keep them.
 /// `DCChargingEnergyIn` is the battery-side session counter, the telemetry
 /// equivalent of `charge_energy_added`, for AC and DC charging alike.
+/// `Version` is the installed vehicle firmware, re-sent after a reconnect.
 pub(crate) fn subscription(
     hostname: &str,
     port: u16,
@@ -78,6 +79,10 @@ pub(crate) fn subscription(
         .field_with("PackCurrent", pace(10, Some(5.0), None))
         .field_with("InsideTemp", pace(60, Some(0.5), Some(120)))
         .field_with("OutsideTemp", pace(60, Some(0.5), Some(120)))
+        // Installed firmware (`vehicle_state.car_version` on a poll). Re-sent
+        // after a reconnect: an OTA often lands while the car is offline, and
+        // fresh telemetry otherwise suppresses `vehicle_data`.
+        .field_with("Version", pace(300, None, Some(900)))
         .build()
         .map_err(|err| AppError::message(err.to_string()))?;
     let value = config
@@ -782,6 +787,18 @@ mod tests {
         // Drive power is pack voltage times pack current.
         assert!(fields.contains_key("PackVoltage"));
         assert!(fields.contains_key("PackCurrent"));
+        // Version is the installed firmware, not SoftwareUpdateVersion (the
+        // pending update). It is re-sent so a reconnect after an OTA still
+        // fills software_version: vehicle_data is skipped while telemetry is fresh.
+        assert!(
+            fields.contains_key("Version"),
+            "the subscription must ask for the installed software version"
+        );
+        assert!(
+            fields["Version"].resend_interval_seconds.is_some(),
+            "Version must be re-sent after a reconnect"
+        );
+        assert!(!fields.contains_key("SoftwareUpdateVersion"));
         assert!(fields.contains_key("FastChargerType"));
         assert_eq!(fields["FastChargerType"].interval_seconds, 60);
         assert_eq!(fields["FastChargerType"].minimum_delta, None);
@@ -824,6 +841,37 @@ mod tests {
     use crate::state::{Observation, Presence};
     use chrono::Utc;
     use tesla_fleet_telemetry::DecodeOptions;
+
+    #[test]
+    fn telemetry_version_is_the_installed_firmware_not_a_pending_update() {
+        use super::{DecodedDatum, fold_datums};
+        use tesla_fleet_telemetry::proto::vehicle_data::Field;
+        use tesla_fleet_telemetry::{DatumValue, FieldKey};
+
+        let datum = |field: Field, text: &str| DecodedDatum {
+            field: FieldKey::Known(field),
+            value: DatumValue::String(text.to_owned()),
+        };
+        let mut obs = Observation::at(Utc::now(), Presence::Online);
+        fold_datums(
+            &mut obs,
+            &[datum(Field::Version, "2026.38.6 1a2b3c4d")],
+            true,
+        );
+        assert_eq!(obs.software_version.as_deref(), Some("2026.38.6 1a2b3c4d"));
+        fold_datums(
+            &mut obs,
+            &[datum(Field::SoftwareUpdateVersion, "2026.44.3.2")],
+            true,
+        );
+        assert_eq!(
+            obs.software_version.as_deref(),
+            Some("2026.38.6 1a2b3c4d"),
+            "a pending update must not replace the installed version"
+        );
+        fold_datums(&mut obs, &[datum(Field::Version, "2026.44.3.2")], true);
+        assert_eq!(obs.software_version.as_deref(), Some("2026.44.3.2"));
+    }
 
     #[test]
     fn folds_a_reference_vehicle_payload() {

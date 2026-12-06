@@ -219,7 +219,7 @@ pub(crate) fn build(input: &Input) -> Report {
         .filter(|step| step.validated())
         .count();
     Report {
-        show_disconnect: step3.validated(),
+        show_disconnect: input.is_admin && step3.validated(),
         revoke_url: revoke_url(input),
         deletions: input
             .vehicles
@@ -411,7 +411,7 @@ fn account_step(input: &Input, partner: &GuideStep) -> GuideStep {
     if !partner.validated() {
         return blocked(3, "account", 2);
     }
-    let connect = || Some(GuideAction::Connect);
+    let connect = || input.is_admin.then_some(GuideAction::Connect);
     if !input.fleet_readable {
         return GuideStep::new(3, "account", "error", "unreadable").with(connect(), Vec::new());
     }
@@ -432,13 +432,13 @@ fn account_step(input: &Input, partner: &GuideStep) -> GuideStep {
             step.missing_scopes = missing;
         }
         step.refresh_failed = input.refresh_failed;
-        step.show_refresh = expired || input.refresh_failed;
+        step.show_refresh = input.is_admin && (expired || input.refresh_failed);
         return step;
     }
     let mut step = GuideStep::new(3, "account", "done", "usable");
     step.expiring = expiring;
     step.refresh_failed = input.refresh_failed;
-    step.show_refresh = expiring || input.refresh_failed;
+    step.show_refresh = input.is_admin && (expiring || input.refresh_failed);
     step
 }
 
@@ -569,9 +569,8 @@ fn telemetry_step(input: &Input, key: &GuideStep) -> GuideStep {
     } else {
         ("todo", "not_sent")
     };
-    let action = input
-        .telemetry_enabled
-        .then_some(GuideAction::ResendTelemetry);
+    let action =
+        (input.is_admin && input.telemetry_enabled).then_some(GuideAction::ResendTelemetry);
     let copies = if input.telemetry_enabled {
         Vec::new()
     } else {
@@ -872,6 +871,24 @@ mod tests {
             guide(&skipped, 5).cars[0].skip_reason.as_deref(),
             Some("missing_key")
         );
+    }
+
+    #[test]
+    fn a_non_admin_gets_no_fleet_action() {
+        let mut facts = ready();
+        facts.is_admin = false;
+        facts.telemetry_enabled = true;
+        facts.fleet_expires = Some(Utc::now() + ChronoDuration::minutes(10));
+        facts.refresh_failed = true;
+        let report = build(&facts);
+        assert!(!report.show_disconnect);
+        assert!(!guide(&report, 3).show_refresh);
+        assert_eq!(guide(&report, 5).action, None);
+
+        facts.fleet_present = false;
+        let report = build(&facts);
+        assert_eq!(guide(&report, 3).state, "todo");
+        assert_eq!(guide(&report, 3).action, None);
     }
 
     #[test]

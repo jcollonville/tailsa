@@ -6,9 +6,10 @@
 //!
 //! Every route needs a signed-in browser session (API tokens get 403), and
 //! the rules are the console's: reading is open to any signed-in user,
-//! changing settings or resuming Fleet needs an admin, and adding or
-//! disconnecting accounts or deleting a vehicle needs an admin with a fresh
-//! sudo. `require_bearer` has already checked CSRF and origin for non-GET.
+//! changing settings, resuming Fleet, refreshing the Fleet token or resending
+//! the telemetry configuration needs an admin, and adding or disconnecting
+//! accounts, erasing the Fleet tokens, changing a setting that sends data to
+//! another host, or deleting a vehicle needs an admin with a fresh sudo. `require_bearer` has already checked CSRF and origin for non-GET.
 //! The actions call the same functions as the console forms in `ui.rs`.
 
 use axum::extract::{Path, Query, State};
@@ -495,7 +496,7 @@ pub(crate) async fn register_partner(State(app): State<AppState>) -> Result<Stat
 #[utoipa::path(post, path = "/api/v1/connection/telemetry", tag = "admin",
     responses((status = 204), (status = 403, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
 pub(crate) async fn resend_telemetry(State(app): State<AppState>) -> Result<StatusCode, ApiError> {
-    session()?;
+    admin()?;
     ui::telemetry_core(&app).await.map_err(rejected)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -503,7 +504,7 @@ pub(crate) async fn resend_telemetry(State(app): State<AppState>) -> Result<Stat
 #[utoipa::path(post, path = "/api/v1/connection/refresh", tag = "admin",
     responses((status = 204), (status = 403, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
 pub(crate) async fn refresh_fleet(State(app): State<AppState>) -> Result<StatusCode, ApiError> {
-    session()?;
+    admin()?;
     ui::refresh_core(&app).await.map_err(rejected)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -522,7 +523,7 @@ pub(crate) async fn disconnect_fleet(
     State(app): State<AppState>,
     Json(body): Json<ConfirmJson>,
 ) -> Result<StatusCode, ApiError> {
-    session()?;
+    sudo()?;
     ui::disconnect_core(&app, &body.confirm)
         .await
         .map_err(rejected)?;

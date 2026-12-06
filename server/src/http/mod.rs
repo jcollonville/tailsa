@@ -5,6 +5,8 @@ mod account;
 #[cfg(test)]
 mod account_tests;
 mod admin;
+#[cfg(test)]
+mod admin_tests;
 pub(crate) mod api;
 mod assets;
 mod auth;

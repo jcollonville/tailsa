@@ -642,6 +642,44 @@ pub(crate) async fn authenticate_token(
     Ok(row)
 }
 
+/// What authorized a long-lived connection, kept to check it again later.
+#[derive(Clone, Debug)]
+pub(crate) enum Credential {
+    /// Browser session, by the SHA-256 of its cookie value.
+    Session { id_hash: String },
+    /// API token, by id.
+    Token { id: i64 },
+}
+
+/// The credential still opens the API: not revoked, not expired, and for a
+/// session not idle. Read-only: it does not extend the session.
+pub(crate) async fn credential_active(
+    pool: &PgPool,
+    credential: &Credential,
+) -> Result<bool, AppError> {
+    match credential {
+        Credential::Session { id_hash } => {
+            let row = sqlx::query_as::<_, (DateTime<Utc>, DateTime<Utc>, Option<DateTime<Utc>>)>(
+                "SELECT last_seen_at, expires_at, revoked_at FROM sessions WHERE id_hash = $1",
+            )
+            .bind(id_hash)
+            .fetch_optional(pool)
+            .await?;
+            let now = Utc::now();
+            Ok(row.is_some_and(|(last_seen, expires, revoked)| {
+                revoked.is_none() && expires > now && last_seen + IDLE > now
+            }))
+        }
+        Credential::Token { id } => Ok(sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM api_tokens WHERE id = $1 AND revoked_at IS NULL
+                            AND (expires_at IS NULL OR expires_at > now()))",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await?),
+    }
+}
+
 pub(crate) async fn audit(
     pool: &PgPool,
     actor: Option<i64>,

@@ -691,6 +691,114 @@ async fn a_vehicle_scoped_token_filters_the_websocket() {
     server.abort();
 }
 
+/// Serves the router on a loopback port.
+async fn serve(state: crate::app::AppState) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, router(state).into_make_service())
+            .await
+            .unwrap();
+    });
+    (addr, server)
+}
+
+/// The socket ends (close frame, error or end of stream) within `within`.
+async fn socket_ends<S>(socket: &mut S, within: std::time::Duration) -> bool
+where
+    S: futures_util::Stream<
+            Item = Result<
+                tokio_tungstenite::tungstenite::Message,
+                tokio_tungstenite::tungstenite::Error,
+            >,
+        > + Unpin,
+{
+    use futures_util::StreamExt;
+    tokio::time::timeout(within, async {
+        loop {
+            match socket.next().await {
+                Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_)) | Err(_)) | None => {
+                    return;
+                }
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await
+    .is_ok()
+}
+
+#[tokio::test]
+async fn a_revoked_token_closes_the_websocket() {
+    let Some(db) = TestDb::migrated("ws-token-revoked").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let token = "tl_ws-revoked-token";
+    sqlx::query("INSERT INTO api_tokens (name, token_hash) VALUES ('live', $1)")
+        .bind(sha256_hex(token))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let (addr, server) = serve(state).await;
+    let url = format!("ws://{addr}/api/v1/ws?access_token={token}");
+    let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    assert!(
+        !socket_ends(&mut socket, std::time::Duration::from_millis(600)).await,
+        "a valid token keeps its socket"
+    );
+    sqlx::query("UPDATE api_tokens SET revoked_at = now() WHERE token_hash = $1")
+        .bind(sha256_hex(token))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    assert!(socket_ends(&mut socket, std::time::Duration::from_secs(5)).await);
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_signed_out_session_closes_the_websocket() {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let Some(db) = TestDb::migrated("ws-session-revoked").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    crate::identity::bootstrap(&db.pool, &state.inner.config)
+        .await
+        .unwrap();
+    let user_id: i64 = sqlx::query_scalar(
+        "UPDATE users SET must_change_password = false, totp_enabled = true
+         WHERE username = 'admin' RETURNING id",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let session = crate::identity::insert_session(&db.pool, user_id, "127.0.0.1")
+        .await
+        .unwrap()
+        .id;
+    let (addr, server) = serve(state).await;
+    let mut request = format!("ws://{addr}/api/v1/ws")
+        .into_client_request()
+        .unwrap();
+    let headers = request.headers_mut();
+    headers.insert(
+        "cookie",
+        format!("__Host-tl_session={session}").parse().unwrap(),
+    );
+    headers.insert("origin", format!("http://{addr}").parse().unwrap());
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    assert!(!socket_ends(&mut socket, std::time::Duration::from_millis(600)).await);
+    sqlx::query("UPDATE sessions SET revoked_at = now() WHERE id_hash = $1")
+        .bind(sha256_hex(&session))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    assert!(socket_ends(&mut socket, std::time::Duration::from_secs(5)).await);
+    server.abort();
+}
+
 #[tokio::test]
 async fn drive_and_charge_name_joins_use_primary_keys() {
     let Some(db) = TestDb::migrated("addrplan").await else {

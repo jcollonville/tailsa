@@ -309,6 +309,8 @@ paths:
         Each text frame is a `VehicleState` plus `type` (`state`), `vin`, and,
         on live updates, `name`, `model`, and `at`. `at` is the observation time.
         The first frames after connect are the stored state of every vehicle.
+        The token or session is checked again every 30 s; once it is revoked,
+        expired or signed out, the server closes the socket with code 1008.
       security: [{ bearer: [] }]
       responses:
         "101": { description: Switching protocols }

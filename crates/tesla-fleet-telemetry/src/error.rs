@@ -35,6 +35,9 @@ pub enum TelemetryError {
     /// The websocket handshake or a socket read failed.
     #[error("websocket: {0}")]
     Socket(String),
+    /// A handshake took too long, or the connection stayed idle.
+    #[error("timed out: {0}")]
+    Timeout(&'static str),
     /// The TCP listener could not bind.
     #[error("listener: {0}")]
     Listener(String),

@@ -5,6 +5,20 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### Security
+- Refreshing the Fleet token and resending the telemetry configuration need an admin.
+  Erasing the Fleet tokens (`POST /api/v1/connection/disconnect`) and linking a Tesla
+  account (`/auth/login`) need an admin in sudo mode; an admin without sudo is sent to
+  `/security#sudo`. The connection guide no longer offers these actions to other users.
+- Changing `MQTT_HOST`, `MQTT_PORT` or `NOMINATIM_URL` from the API needs sudo, and the
+  new value is written to the audit log. `GET /api/v1/settings` marks these keys `sudo`.
+- `/api/v1/ws` checks its session or API token again every 30 s and closes (1008) once it
+  is revoked, expired, idle or signed out.
+- The telemetry listener has a handshake deadline (`TELEMETRY_HANDSHAKE_TIMEOUT_SECS`,
+  10 s), an idle close with keepalive pings (`TELEMETRY_IDLE_TIMEOUT_SECS`, 300 s) and a
+  connection limit (`TELEMETRY_MAX_CONNECTIONS`, 128). The compose `telemetry-port`
+  relay is capped with `max-children=128`.
+
 ### Development
 - `dev/up.sh` starts Postgres (Docker or an existing one), the server and the Tailsa
   web app (Vite or a build) with every port and path set at the top of the script;

@@ -605,10 +605,21 @@ const OAUTH_PENDING_LIMIT: usize = 32;
 const OAUTH_STATE_MAX: usize = 256;
 const OAUTH_CODE_MAX: usize = 2_048;
 
+/// Linking a Tesla account replaces the Fleet tokens of the whole logger:
+/// admins only, and in sudo mode. An admin without sudo is sent to the form.
 async fn oauth_start(State(app): State<AppState>, headers: HeaderMap) -> Response {
     let Some(principal) = ui_session(&app, &headers).await else {
         return Redirect::to("/").into_response();
     };
+    if !principal.is_admin() {
+        return oauth_text(
+            StatusCode::FORBIDDEN,
+            "only an admin can link a Tesla account",
+        );
+    }
+    if !principal.sudo_active() {
+        return Redirect::to("/security#sudo").into_response();
+    }
     let pending = match app
         .inner
         .session
@@ -676,6 +687,14 @@ async fn oauth_complete(State(app): State<AppState>, request: axum::extract::Req
     let Some(principal) = ui_session(&app, &headers).await else {
         return oauth_text(StatusCode::UNAUTHORIZED, "sign in to the logger first");
     };
+    // Sudo was checked when the sign-in started, and the pending login is bound
+    // to this session. The role is checked again: it may have been withdrawn.
+    if !principal.is_admin() {
+        return oauth_text(
+            StatusCode::FORBIDDEN,
+            "only an admin can link a Tesla account",
+        );
+    }
     let query = request.uri().query().unwrap_or("");
     let params = CallbackParams::from_query(query);
     let Some(state) = params.state.clone() else {
@@ -1159,7 +1178,19 @@ mod tests {
         session
     }
 
+    async fn grant_sudo(app: &AppState, session: &str) {
+        sqlx::query(
+            "UPDATE sessions SET sudo_until = now() + interval '5 minutes' WHERE id_hash = $1",
+        )
+        .bind(super::sha256_hex(session))
+        .execute(&app.inner.db)
+        .await
+        .unwrap();
+    }
+
+    /// Starts a Tesla sign-in as an admin in sudo mode.
     async fn start_oauth(app: &AppState, session: &str) -> String {
+        grant_sudo(app, session).await;
         let response = get(app, "/auth/login", Some(session)).await;
         let status = response.status();
         let location = response
@@ -1284,6 +1315,11 @@ mod tests {
         };
         let owner = ready_session(&app, "admin").await;
         let other = ready_session(&app, "other").await;
+        sqlx::query("UPDATE users SET role = 'admin' WHERE username = 'other'")
+            .execute(&app.inner.db)
+            .await
+            .unwrap();
+        grant_sudo(&app, &other).await;
         let state = start_oauth(&app, &owner).await;
         let code = "auth-code-value";
         let response = get(
@@ -1411,6 +1447,7 @@ mod tests {
         };
         let app = test_state(db.pool.clone()).await;
         let session = ready_session(&app, "admin").await;
+        grant_sudo(&app, &session).await;
         let mut blocked_at = None;
         for n in 1..=40 {
             let response = get(&app, "/auth/login", Some(&session)).await;
@@ -1440,5 +1477,57 @@ mod tests {
         let response = get(&app, "/auth/login", Some(&session)).await;
         assert!(response.status().is_redirection());
         assert!(!app.inner.pending.lock().await.contains_key(&expired));
+    }
+
+    #[tokio::test]
+    async fn a_user_session_cannot_start_a_tesla_sign_in() {
+        let Some(db) = crate::test_util::TestDb::migrated("oauth-user").await else {
+            return;
+        };
+        let app = test_state(db.pool.clone()).await;
+        ready_session(&app, "admin").await;
+        let session = ready_session(&app, "household").await;
+        grant_sudo(&app, &session).await;
+        let response = get(&app, "/auth/login", Some(&session)).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert!(app.inner.pending.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_admin_without_sudo_is_sent_to_the_sudo_form() {
+        let Some(db) = crate::test_util::TestDb::migrated("oauth-nosudo").await else {
+            return;
+        };
+        let app = test_state(db.pool.clone()).await;
+        let session = ready_session(&app, "admin").await;
+        let response = get(&app, "/auth/login", Some(&session)).await;
+        assert!(response.status().is_redirection());
+        assert_eq!(
+            response.headers().get(header::LOCATION).unwrap(),
+            "/security#sudo"
+        );
+        assert!(app.inner.pending.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn completion_by_an_account_no_longer_admin_is_refused() {
+        let Some((_db, app, server)) = oauth_app("oauth-demoted").await else {
+            return;
+        };
+        let session = ready_session(&app, "admin").await;
+        let state = start_oauth(&app, &session).await;
+        sqlx::query("UPDATE users SET role = 'user' WHERE username = 'admin'")
+            .execute(&app.inner.db)
+            .await
+            .unwrap();
+        let response = get(
+            &app,
+            &format!("/auth/callback/complete?code=auth-code-value&state={state}"),
+            Some(&session),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_unlogged(&response);
+        assert!(server.received_requests().await.unwrap().is_empty());
     }
 }

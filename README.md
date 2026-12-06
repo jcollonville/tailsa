@@ -290,6 +290,9 @@ Optional:
 | `TELEMETRY_KEY_PATH` | unset | PEM private key for the receiver. Required for telemetry to start. Not the application virtual key |
 | `TELEMETRY_FRESH_SECS` | `900` | A message newer than this makes `data_source` `telemetry` and holds off the fallback `vehicle_data` poll. 30–86400 |
 | `TELEMETRY_CONFIG_CHECK_SECS` | `3600` | How often a pushed config is read back. If Tesla dropped it, it is sent again. 300–86400. Failures back off from 60 s up to 6 h. Skipped while the Fleet data budget is paused |
+| `TELEMETRY_HANDSHAKE_TIMEOUT_SECS` | `10` | Deadline for the TLS and websocket handshakes of one vehicle connection. 1–120 |
+| `TELEMETRY_IDLE_TIMEOUT_SECS` | `300` | A connection with no frame for this long is closed. The listener pings at half the interval, so a connected car answers. 30–3600 |
+| `TELEMETRY_MAX_CONNECTIONS` | `128` | Open connections on the telemetry port, handshakes included. Extra connections are closed at once. 1–10000 |
 | `TELEMETRY_PROXY_URL` | unset | `tesla-http-proxy` base URL. When set, the unsigned config is posted there and the proxy signs it. `https` requires `TELEMETRY_PROXY_CA`. `http` is allowed only on localhost |
 | `TELEMETRY_PROXY_CA` | unset | PEM CA (or the proxy certificate) used to verify `TELEMETRY_PROXY_URL` |
 | `RUST_LOG` | `info,sqlx=warn,hyper=warn,h2=warn,rumqttc=warn,reqwest=warn` | stderr filter. Leave `sqlx` off `trace`; query logs can include bound values |

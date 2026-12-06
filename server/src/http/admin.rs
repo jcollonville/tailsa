@@ -6,9 +6,10 @@
 //!
 //! Every route needs a signed-in browser session (API tokens get 403), and
 //! the rules are the console's: reading is open to any signed-in user,
-//! changing settings or resuming Fleet needs an admin, and adding or
-//! disconnecting accounts or deleting a vehicle needs an admin with a fresh
-//! sudo. `require_bearer` has already checked CSRF and origin for non-GET.
+//! changing settings, resuming Fleet, refreshing the Fleet token or resending
+//! the telemetry configuration needs an admin, and adding or disconnecting
+//! accounts, erasing the Fleet tokens, changing a setting that sends data to
+//! another host, or deleting a vehicle needs an admin with a fresh sudo. `require_bearer` has already checked CSRF and origin for non-GET.
 //! The actions call the same functions as the console forms in `ui.rs`.
 
 use axum::extract::{Path, Query, State};
@@ -102,7 +103,8 @@ pub(crate) struct SettingJson {
     /// `env`, `default`, `setting`, or `setting_env_hidden` (a stored value
     /// hides an explicit environment value).
     pub source: &'static str,
-    /// Can be changed with `PUT /api/v1/settings/{key}` (admins).
+    /// Can be changed with `PUT /api/v1/settings/{key}` (admins; sudo for
+    /// the keys marked `sudo` in `editable`).
     pub editable: bool,
 }
 
@@ -116,6 +118,8 @@ pub(crate) struct EditableSettingJson {
     pub kind: &'static str,
     pub min: Option<u64>,
     pub max: Option<u64>,
+    /// Changing it needs sudo: it chooses where vehicle data is sent.
+    pub sudo: bool,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -154,6 +158,7 @@ pub(crate) async fn settings(State(app): State<AppState>) -> Result<Json<Setting
                     kind,
                     min,
                     max,
+                    sudo: crate::settings::needs_sudo(spec.key),
                 }
             })
             .collect()
@@ -182,10 +187,12 @@ pub(crate) async fn save_setting(
     Path(key): Path<String>,
     Json(body): Json<SettingValueJson>,
 ) -> Result<StatusCode, ApiError> {
-    let grant = admin()?;
+    admin()?;
     if !REGISTRY.iter().any(|spec| spec.key == key) {
         return Err(ApiError::NotFound);
     }
+    let outbound = crate::settings::needs_sudo(&key);
+    let grant = if outbound { sudo()? } else { admin()? };
     if body.value.chars().count() > 2000 || body.value.chars().any(char::is_control) {
         return Err(ApiError::BadRequest("value too long or invalid"));
     }
@@ -214,7 +221,12 @@ pub(crate) async fn save_setting(
         Some(grant.user_id),
         "settings.change",
         "ok",
-        &serde_json::json!({ "key": key }).to_string(),
+        &if outbound {
+            serde_json::json!({ "key": key, "value": body.value, "vehicle_id": body.vehicle_id })
+        } else {
+            serde_json::json!({ "key": key })
+        }
+        .to_string(),
     )
     .await;
     Ok(StatusCode::NO_CONTENT)
@@ -495,7 +507,7 @@ pub(crate) async fn register_partner(State(app): State<AppState>) -> Result<Stat
 #[utoipa::path(post, path = "/api/v1/connection/telemetry", tag = "admin",
     responses((status = 204), (status = 403, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
 pub(crate) async fn resend_telemetry(State(app): State<AppState>) -> Result<StatusCode, ApiError> {
-    session()?;
+    admin()?;
     ui::telemetry_core(&app).await.map_err(rejected)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -503,7 +515,7 @@ pub(crate) async fn resend_telemetry(State(app): State<AppState>) -> Result<Stat
 #[utoipa::path(post, path = "/api/v1/connection/refresh", tag = "admin",
     responses((status = 204), (status = 403, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
 pub(crate) async fn refresh_fleet(State(app): State<AppState>) -> Result<StatusCode, ApiError> {
-    session()?;
+    admin()?;
     ui::refresh_core(&app).await.map_err(rejected)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -522,7 +534,7 @@ pub(crate) async fn disconnect_fleet(
     State(app): State<AppState>,
     Json(body): Json<ConfirmJson>,
 ) -> Result<StatusCode, ApiError> {
-    session()?;
+    sudo()?;
     ui::disconnect_core(&app, &body.confirm)
         .await
         .map_err(rejected)?;

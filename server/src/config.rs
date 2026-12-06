@@ -62,6 +62,12 @@ pub(crate) struct Config {
     pub telemetry_fresh: Duration,
     /// How often a pushed config is read back, and re-sent if Tesla dropped it.
     pub telemetry_config_check: Duration,
+    /// TLS and websocket handshake deadline of the telemetry listener.
+    pub telemetry_handshake_timeout: Duration,
+    /// A telemetry connection with no frame for this long is closed.
+    pub telemetry_idle_timeout: Duration,
+    /// Open telemetry connections, handshakes included.
+    pub telemetry_max_connections: usize,
     /// `tesla-http-proxy` URL. Unset means the logger signs a JWS itself.
     pub telemetry_proxy_url: Option<String>,
     pub telemetry_proxy_ca_path: Option<PathBuf>,
@@ -137,6 +143,15 @@ impl std::fmt::Debug for Config {
                 "telemetry_config_check_secs",
                 &self.telemetry_config_check.as_secs(),
             )
+            .field(
+                "telemetry_handshake_timeout_secs",
+                &self.telemetry_handshake_timeout.as_secs(),
+            )
+            .field(
+                "telemetry_idle_timeout_secs",
+                &self.telemetry_idle_timeout.as_secs(),
+            )
+            .field("telemetry_max_connections", &self.telemetry_max_connections)
             .field("telemetry_proxy_url", &self.telemetry_proxy_url)
             .field(
                 "telemetry_proxy_ca_path",
@@ -419,6 +434,28 @@ impl Config {
                 300,
                 86_400,
             )?),
+            telemetry_handshake_timeout: Duration::from_secs(bounded_secs(
+                map,
+                "TELEMETRY_HANDSHAKE_TIMEOUT_SECS",
+                10,
+                1,
+                120,
+            )?),
+            telemetry_idle_timeout: Duration::from_secs(bounded_secs(
+                map,
+                "TELEMETRY_IDLE_TIMEOUT_SECS",
+                300,
+                30,
+                3600,
+            )?),
+            telemetry_max_connections: usize::try_from(bounded_count(
+                map,
+                "TELEMETRY_MAX_CONNECTIONS",
+                128,
+                1,
+                10_000,
+            )?)
+            .map_err(|_| AppError::message("TELEMETRY_MAX_CONNECTIONS is too large"))?,
             telemetry_proxy_url,
             telemetry_proxy_ca_path,
             timezone: timezone_name(map)?,
@@ -566,6 +603,18 @@ impl Config {
         push(
             "TELEMETRY_CONFIG_CHECK_SECS",
             self.telemetry_config_check.as_secs().to_string(),
+        );
+        push(
+            "TELEMETRY_HANDSHAKE_TIMEOUT_SECS",
+            self.telemetry_handshake_timeout.as_secs().to_string(),
+        );
+        push(
+            "TELEMETRY_IDLE_TIMEOUT_SECS",
+            self.telemetry_idle_timeout.as_secs().to_string(),
+        );
+        push(
+            "TELEMETRY_MAX_CONNECTIONS",
+            self.telemetry_max_connections.to_string(),
         );
         push(
             "TELEMETRY_PROXY_URL",
@@ -1134,6 +1183,40 @@ mod tests {
         map.insert("TESLA_TOKEN_STORE_PATH".into(), "/data/tokens.json".into());
         map.insert("TESLA_LOGGER_UI_PASSWORD".into(), "password-value".into());
         map
+    }
+
+    #[test]
+    fn telemetry_listener_limits_have_defaults_and_bounds() {
+        let mut map = base_map();
+        let config = Config::from_map(&map).unwrap();
+        assert_eq!(
+            config.telemetry_handshake_timeout,
+            std::time::Duration::from_secs(10)
+        );
+        assert_eq!(
+            config.telemetry_idle_timeout,
+            std::time::Duration::from_secs(300)
+        );
+        assert_eq!(config.telemetry_max_connections, 128);
+        map.insert("TELEMETRY_HANDSHAKE_TIMEOUT_SECS".into(), "0".into());
+        assert!(Config::from_map(&map).is_err());
+        map.insert("TELEMETRY_HANDSHAKE_TIMEOUT_SECS".into(), "5".into());
+        map.insert("TELEMETRY_IDLE_TIMEOUT_SECS".into(), "10".into());
+        assert!(Config::from_map(&map).is_err());
+        map.insert("TELEMETRY_IDLE_TIMEOUT_SECS".into(), "120".into());
+        map.insert("TELEMETRY_MAX_CONNECTIONS".into(), "0".into());
+        assert!(Config::from_map(&map).is_err());
+        map.insert("TELEMETRY_MAX_CONNECTIONS".into(), "16".into());
+        let config = Config::from_map(&map).unwrap();
+        assert_eq!(
+            config.telemetry_handshake_timeout,
+            std::time::Duration::from_secs(5)
+        );
+        assert_eq!(
+            config.telemetry_idle_timeout,
+            std::time::Duration::from_secs(120)
+        );
+        assert_eq!(config.telemetry_max_connections, 16);
     }
 
     #[test]

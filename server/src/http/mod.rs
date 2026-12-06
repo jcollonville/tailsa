@@ -5,6 +5,8 @@ mod account;
 #[cfg(test)]
 mod account_tests;
 mod admin;
+#[cfg(test)]
+mod admin_tests;
 pub(crate) mod api;
 mod assets;
 mod auth;
@@ -369,6 +371,7 @@ async fn require_bearer(
         user_id: record.user_id,
         vehicles,
         session: None,
+        credential: crate::identity::Credential::Token { id: record.id },
     };
     Ok(API_GRANT.scope(grant, next.run(request)).await)
 }
@@ -422,6 +425,9 @@ async fn session_grant(
             admin: principal.is_admin(),
             sudo: principal.sudo_active(),
         }),
+        credential: crate::identity::Credential::Session {
+            id_hash: crate::crypto::sha256_hex(&principal.raw_id),
+        },
     })
 }
 
@@ -475,6 +481,8 @@ struct ApiGrant {
     /// Set when the caller is a signed-in browser session (CSRF already checked
     /// for writes); API tokens stay read-only.
     session: Option<SessionGrant>,
+    /// Checked again while a WebSocket stays open.
+    credential: crate::identity::Credential,
 }
 
 #[derive(Clone, Copy)]
@@ -487,6 +495,11 @@ pub(crate) struct SessionGrant {
 /// The browser session behind this API call, if any.
 pub(crate) fn api_session() -> Option<SessionGrant> {
     API_GRANT.try_with(|grant| grant.session).ok().flatten()
+}
+
+/// The session or token behind this API call.
+pub(crate) fn api_credential() -> Option<crate::identity::Credential> {
+    API_GRANT.try_with(|grant| grant.credential.clone()).ok()
 }
 
 pub(crate) fn api_user_id() -> Option<i64> {

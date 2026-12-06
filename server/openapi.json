@@ -4508,7 +4508,8 @@
         "required": [
           "key",
           "group",
-          "kind"
+          "kind",
+          "sudo"
         ],
         "properties": {
           "group": {
@@ -4537,6 +4538,10 @@
             ],
             "format": "int64",
             "minimum": 0
+          },
+          "sudo": {
+            "type": "boolean",
+            "description": "Changing it needs sudo: it chooses where vehicle data is sent."
           }
         }
       },
@@ -6401,7 +6406,7 @@
         "properties": {
           "editable": {
             "type": "boolean",
-            "description": "Can be changed with `PUT /api/v1/settings/{key}` (admins)."
+            "description": "Can be changed with `PUT /api/v1/settings/{key}` (admins; sudo for\nthe keys marked `sudo` in `editable`)."
           },
           "key": {
             "type": "string",

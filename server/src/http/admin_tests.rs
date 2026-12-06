@@ -152,3 +152,48 @@ async fn an_admin_resends_telemetry_without_sudo() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
 }
+
+#[tokio::test]
+async fn redirecting_outbound_data_needs_sudo() {
+    let Some(db) = TestDb::migrated("admin_settings_sudo").await else {
+        return;
+    };
+    let app = test_state(db.pool.clone()).await;
+    let admin = session_for(&app, "admin", "admin").await;
+    let changes = [
+        ("MQTT_HOST", "mqtt.example.net"),
+        ("MQTT_PORT", "8883"),
+        ("NOMINATIM_URL", "https://nominatim.example.net"),
+    ];
+    for (key, value) in changes {
+        let uri = format!("/api/v1/settings/{key}");
+        let body = json!({ "value": value });
+        assert_eq!(
+            send(&app, "PUT", &uri, &admin, Some(body)).await,
+            StatusCode::FORBIDDEN,
+            "{key}"
+        );
+    }
+    let ordinary = json!({ "value": "600" });
+    assert_eq!(
+        send(
+            &app,
+            "PUT",
+            "/api/v1/settings/POLL_PARKED_SECS",
+            &admin,
+            Some(ordinary)
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+    grant_sudo(&app, &admin).await;
+    for (key, value) in changes {
+        let uri = format!("/api/v1/settings/{key}");
+        let body = json!({ "value": value });
+        assert_eq!(
+            send(&app, "PUT", &uri, &admin, Some(body)).await,
+            StatusCode::NO_CONTENT,
+            "{key}"
+        );
+    }
+}

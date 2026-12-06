@@ -63,6 +63,13 @@ pub(crate) struct SettingSpec {
     pub mode: ReloadMode,
 }
 
+/// Keys that choose where vehicle data is sent: changing one needs sudo.
+const OUTBOUND_KEYS: &[&str] = &["NOMINATIM_URL", "MQTT_HOST", "MQTT_PORT"];
+
+pub(crate) fn needs_sudo(key: &str) -> bool {
+    OUTBOUND_KEYS.contains(&key)
+}
+
 /// Editable keys that can be stored in the settings tables.
 pub(crate) const REGISTRY: &[SettingSpec] = &[
     SettingSpec {
@@ -881,6 +888,17 @@ fn parse_bool(value: &str) -> Option<bool> {
 mod tests {
     use super::{RuntimeSnapshot, parse_bool};
     use crate::config::Config;
+
+    #[test]
+    fn every_outbound_destination_needs_sudo() {
+        for spec in super::REGISTRY {
+            let destination = ["_URL", "_HOST", "_PORT"]
+                .iter()
+                .any(|suffix| spec.key.ends_with(suffix));
+            assert_eq!(super::needs_sudo(spec.key), destination, "{}", spec.key);
+        }
+        assert!(!super::needs_sudo("UNKNOWN_KEY"));
+    }
 
     #[test]
     fn bool_parser_accepts_common_forms() {

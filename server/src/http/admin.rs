@@ -103,7 +103,8 @@ pub(crate) struct SettingJson {
     /// `env`, `default`, `setting`, or `setting_env_hidden` (a stored value
     /// hides an explicit environment value).
     pub source: &'static str,
-    /// Can be changed with `PUT /api/v1/settings/{key}` (admins).
+    /// Can be changed with `PUT /api/v1/settings/{key}` (admins; sudo for
+    /// the keys marked `sudo` in `editable`).
     pub editable: bool,
 }
 
@@ -117,6 +118,8 @@ pub(crate) struct EditableSettingJson {
     pub kind: &'static str,
     pub min: Option<u64>,
     pub max: Option<u64>,
+    /// Changing it needs sudo: it chooses where vehicle data is sent.
+    pub sudo: bool,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -155,6 +158,7 @@ pub(crate) async fn settings(State(app): State<AppState>) -> Result<Json<Setting
                     kind,
                     min,
                     max,
+                    sudo: crate::settings::needs_sudo(spec.key),
                 }
             })
             .collect()
@@ -183,10 +187,12 @@ pub(crate) async fn save_setting(
     Path(key): Path<String>,
     Json(body): Json<SettingValueJson>,
 ) -> Result<StatusCode, ApiError> {
-    let grant = admin()?;
+    admin()?;
     if !REGISTRY.iter().any(|spec| spec.key == key) {
         return Err(ApiError::NotFound);
     }
+    let outbound = crate::settings::needs_sudo(&key);
+    let grant = if outbound { sudo()? } else { admin()? };
     if body.value.chars().count() > 2000 || body.value.chars().any(char::is_control) {
         return Err(ApiError::BadRequest("value too long or invalid"));
     }
@@ -215,7 +221,12 @@ pub(crate) async fn save_setting(
         Some(grant.user_id),
         "settings.change",
         "ok",
-        &serde_json::json!({ "key": key }).to_string(),
+        &if outbound {
+            serde_json::json!({ "key": key, "value": body.value, "vehicle_id": body.vehicle_id })
+        } else {
+            serde_json::json!({ "key": key })
+        }
+        .to_string(),
     )
     .await;
     Ok(StatusCode::NO_CONTENT)

@@ -149,9 +149,7 @@ pub(crate) async fn run(
             return;
         }
     };
-    let mut server_config =
-        ServerConfig::new(config.telemetry_bind, certificate_pem, private_key_pem);
-    server_config.client_ca = ClientCa::TeslaProd;
+    let server_config = listener_config(config, certificate_pem, private_key_pem);
     let mut server = match TelemetryServer::bind(server_config).await {
         Ok(server) => server,
         Err(err) => {
@@ -706,9 +704,52 @@ fn charging_mode_label(value: &DatumValue) -> Option<String> {
     Some(mode.to_owned())
 }
 
+/// Listener settings: Tesla's production client CAs and the configured limits.
+fn listener_config(
+    config: &Config,
+    certificate_pem: String,
+    private_key_pem: String,
+) -> ServerConfig {
+    let mut listener = ServerConfig::new(config.telemetry_bind, certificate_pem, private_key_pem);
+    listener.client_ca = ClientCa::TeslaProd;
+    listener.handshake_timeout = config.telemetry_handshake_timeout;
+    listener.idle_timeout = config.telemetry_idle_timeout;
+    listener.max_connections = config.telemetry_max_connections;
+    listener
+}
+
 #[cfg(test)]
 mod tests {
     use super::{fold_vehicle_data, subscription};
+
+    #[test]
+    fn the_listener_takes_its_limits_from_the_config() {
+        let mut map = std::collections::BTreeMap::new();
+        for (key, value) in [
+            ("TESLA_CLIENT_ID", "id"),
+            ("TESLA_CLIENT_SECRET", "secret"),
+            (
+                "TESLA_FLEET_AUDIENCE",
+                "https://fleet-api.prd.eu.vn.cloud.tesla.com",
+            ),
+            ("TESLA_DOMAIN", "logger.example"),
+            ("DATABASE_URL", "postgres://localhost/tesla"),
+            ("TESLA_PRIVATE_KEY_PATH", "/keys/key.pem"),
+            ("TESLA_TOKEN_STORE_PATH", "/data/tokens.json"),
+            ("TESLA_LOGGER_UI_PASSWORD", "password-value"),
+            ("TELEMETRY_HANDSHAKE_TIMEOUT_SECS", "7"),
+            ("TELEMETRY_IDLE_TIMEOUT_SECS", "90"),
+            ("TELEMETRY_MAX_CONNECTIONS", "12"),
+        ] {
+            map.insert(key.to_owned(), value.to_owned());
+        }
+        let config = crate::config::Config::from_map(&map).unwrap();
+        let listener = super::listener_config(&config, String::new(), String::new());
+        assert_eq!(listener.bind, config.telemetry_bind);
+        assert_eq!(listener.handshake_timeout.as_secs(), 7);
+        assert_eq!(listener.idle_timeout.as_secs(), 90);
+        assert_eq!(listener.max_connections, 12);
+    }
 
     #[test]
     fn telemetry_subscription_includes_charge_gear_and_location_deltas() {

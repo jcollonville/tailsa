@@ -80,8 +80,12 @@ describe("live feed", () => {
 
   it("polls when the socket drops, then reconnects", () => {
     feed.start();
+    expect(feed.status).toBe("reconnecting");
+    present(sockets[0]).open();
+    expect(feed.status).toBe("online");
     present(sockets[0]).drop();
     expect(feed.mode).toBe("polling");
+    expect(feed.status).toBe("reconnecting");
     vi.advanceTimersByTime(5_000);
     expect(sockets).toHaveLength(2);
     present(sockets[1]).drop();
@@ -89,8 +93,35 @@ describe("live feed", () => {
     expect(changes).toEqual([null]);
     present(sockets.at(-1)).open();
     expect(feed.mode).toBe("socket");
+    expect(feed.status).toBe("online");
     vi.advanceTimersByTime(120_000);
     expect(changes).toEqual([null]);
+  });
+
+  it("reports status changes and reconnects on demand", () => {
+    const statuses: string[] = [];
+    feed.stop();
+    feed = new LiveFeed({
+      url: "ws://test/api/v1/ws",
+      openSocket: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+      onChange: (vehicle) => changes.push(vehicle),
+      onStatus: (status) => statuses.push(status),
+      pollMs: 60_000,
+      throttleMs: 10_000,
+      hidden: () => false,
+    });
+    feed.start();
+    expect(statuses).toEqual(["reconnecting"]);
+    present(sockets[0]).open();
+    expect(statuses).toEqual(["reconnecting", "online"]);
+    feed.reconnect();
+    expect(statuses.at(-1)).toBe("reconnecting");
+    present(sockets.at(-1)).open();
+    expect(statuses.at(-1)).toBe("online");
   });
 
   it("does not poll a hidden page", () => {

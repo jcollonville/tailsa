@@ -299,79 +299,53 @@ describe("<tailsa-app> on a phone", () => {
   const css = () => [TailsaApp.styles].flat(3).map((sheet) => ("cssText" in sheet ? sheet.cssText : "")).join("\n");
   const mobile = () => css().split("@media (max-width: 639.98px)")[1] ?? "";
 
-  it("puts the four sections of the car and a Menu button in a bottom bar", async () => {
+  it("puts five destinations including Profile in the bottom bar", async () => {
     const el = await start("/v/2/drives");
     const root = el.shadowRoot;
     const nav = root?.querySelector("nav.tabbar");
     expect(nav?.getAttribute("aria-label")).toBe("Sections");
-    const tabs = root?.querySelector("ts-tabs")?.items ?? [];
     const links = [...(nav?.querySelectorAll("a") ?? [])];
-    expect(links.map((a) => [a.getAttribute("aria-label"), a.getAttribute("href")])).toEqual(tabs.map((item) => [item.label, item.href]));
-    expect(links.map((a) => a.getAttribute("aria-label"))).toEqual(["Vue d'ensemble", "Trajets", "Charges", "Statistiques"]);
-    expect(links.map((a) => a.getAttribute("aria-current"))).toEqual([null, "page", null, null]);
+    expect(links.map((a) => a.getAttribute("aria-label"))).toEqual([
+      "Vue d'ensemble",
+      "Trajets",
+      "Charges",
+      "Statistiques",
+      "Profil",
+    ]);
+    expect(links.map((a) => a.getAttribute("aria-current"))).toEqual([null, "page", null, null, null]);
+    expect(links.at(-1)?.getAttribute("href")).toBe("/profile");
     for (const svg of nav?.querySelectorAll("svg") ?? []) expect(svg.getAttribute("aria-hidden")).toBe("true");
     expect(nav?.querySelectorAll("svg")).toHaveLength(5);
-    const menu = nav?.querySelector<HTMLButtonElement>("button.menu-button");
-    expect(menu?.getAttribute("aria-label")).toBe("Menu");
-    expect(menu?.getAttribute("aria-expanded")).toBe("false");
-    expect(menu?.getAttribute("aria-controls")).toBe("mobile-menu");
+    expect(nav?.querySelector("button.menu-button")).toBeNull();
     expect(a11yProblems(root as ShadowRoot)).toEqual([]);
   });
 
-  it("keeps only Menu on the fleet page", async () => {
+  it("marks Profile current on the fleet page and keeps car section links", async () => {
     const el = await start("/");
     const nav = el.shadowRoot?.querySelector("nav.tabbar");
-    expect(nav?.querySelectorAll("a")).toHaveLength(0);
-    expect(nav?.querySelector("button.menu-button")).not.toBeNull();
+    const links = [...(nav?.querySelectorAll("a") ?? [])];
+    expect(links).toHaveLength(5);
+    expect(links.at(-1)?.getAttribute("aria-current")).toBe("page");
+    expect(links[0]?.getAttribute("href")).toMatch(/^\/v\/\d+$/);
   });
 
-  it("opens a modal panel with everything the header held, then gives focus back to Menu", async () => {
-    const el = await start("/v/2/drives", fakeApi({ me: () => Promise.resolve({ ...me, admin: true }) }));
+  it("opens the profile hub from the bottom bar", async () => {
+    const el = await start("/v/1", fakeApi({ me: () => Promise.resolve({ ...me, admin: true }) }));
     const root = el.shadowRoot;
-    const menu = root?.querySelector<HTMLButtonElement>("button.menu-button");
-    menu?.click();
+    [...(root?.querySelectorAll<HTMLAnchorElement>("nav.tabbar a") ?? [])].find((a) => a.getAttribute("aria-label") === "Profil")?.click();
     await settle(el);
-    const dialog = root?.querySelector<HTMLDialogElement>("dialog#mobile-menu");
-    expect(dialog?.open).toBe(true);
-    expect(menu?.getAttribute("aria-expanded")).toBe("true");
-    const links = [...(dialog?.querySelectorAll("a") ?? [])].map((a) => [a.textContent.trim(), a.getAttribute("href")]);
+    expect(location.pathname).toBe("/profile");
+    expect(root?.querySelector("screen-profile")).not.toBeNull();
+    const profile = root?.querySelector("screen-profile")?.shadowRoot;
+    const links = [...(profile?.querySelectorAll("a") ?? [])].map((a) => [a.textContent.replace(/\s*›\s*$/, "").trim(), a.getAttribute("href")]);
     expect(links).toEqual([
       ["Flotte", "/"],
-      ["Connexion Tesla", "/v/2/connection"],
       ["Réglages", "/settings"],
+      ["Connexion Tesla", "/connection"],
       ["Système", "/system"],
       ["Sécurité", "/security"],
     ]);
-    expect(dialog?.querySelector<HTMLSelectElement>("select")?.value).toBe("2");
-    expect([...(dialog?.querySelectorAll("button") ?? [])].some((b) => b.textContent.trim() === "Se déconnecter")).toBe(true);
-    expect(dialog?.getAttribute("aria-label")).toBe("Menu");
     expect(a11yProblems(root as ShadowRoot)).toEqual([]);
-    dialog?.close();
-    await settle(el);
-    expect(menu?.getAttribute("aria-expanded")).toBe("false");
-    expect(root?.activeElement).toBe(menu);
-  });
-
-  it("closes the panel with a tap outside it", async () => {
-    const el = await start("/v/1");
-    const root = el.shadowRoot;
-    root?.querySelector<HTMLButtonElement>("button.menu-button")?.click();
-    await settle(el);
-    const dialog = root?.querySelector<HTMLDialogElement>("dialog#mobile-menu");
-    dialog?.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
-    await settle(el);
-    expect(dialog?.open).toBe(false);
-  });
-
-  it("closes the panel when one of its links is followed", async () => {
-    const el = await start("/v/1");
-    const root = el.shadowRoot;
-    root?.querySelector<HTMLButtonElement>("button.menu-button")?.click();
-    await settle(el);
-    [...(root?.querySelectorAll<HTMLAnchorElement>("dialog#mobile-menu a") ?? [])].find((a) => a.textContent.trim() === "Réglages")?.click();
-    await settle(el);
-    expect(location.pathname).toBe("/settings");
-    expect(root?.querySelector<HTMLDialogElement>("dialog#mobile-menu")?.open).toBe(false);
   });
 
   it("hides the bar while the keyboard is up for a text field", async () => {
@@ -413,7 +387,7 @@ describe("<tailsa-app> on a phone", () => {
     expect(small).toContain("min-height: 48px");
     expect(small).toContain("min-width: 48px");
     // Active section: accent colour on icon and label (no outlined pill).
-    expect(small).toMatch(/\[aria-current="page"\],[^{]*\{[^}]*color: var\(--ts-accent\);/);
+    expect(small).toMatch(/\[aria-current="page"\]\s*\{[^}]*color: var\(--ts-accent\);/);
     expect(small).not.toMatch(/\[aria-current="page"\] \.pill/);
     // No motion on tab change (the shared sheet only cuts motion under prefers-reduced-motion).
     const own = [TailsaApp.styles].flat(3).at(-1);

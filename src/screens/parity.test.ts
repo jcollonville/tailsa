@@ -56,14 +56,14 @@ describe("live refresh in place", () => {
     const { el, root } = await mount("screen-overview", { api, vehicle: 1 });
     const titles: string[] = [];
     el.addEventListener("ts-title", (event) => titles.push(String((event as CustomEvent).detail)));
-    const card = root.querySelector("ts-vehicle-card");
+    const hero = root.querySelector(".hero");
     const pending = el.refresh({ quiet: true });
     expect(root.textContent).not.toContain("Chargement");
     await pending;
     await settleEl(el);
     expect(calls).toBe(2);
     expect(titles).toEqual([]);
-    expect(root.querySelector("ts-vehicle-card")).toBe(card);
+    expect(root.querySelector(".hero")).toBe(hero);
   });
 
   it("keeps the data and announces an error only when its text changes", async () => {
@@ -77,7 +77,7 @@ describe("live refresh in place", () => {
     await settleEl(el);
     const alert = root.querySelector("[role=alert]");
     expect(alert?.textContent).toContain("La mise à jour automatique a échoué");
-    expect(root.querySelector("ts-vehicle-card")).not.toBeNull();
+    expect(root.querySelector(".hero")).not.toBeNull();
     const text = alert?.textContent;
     await el.refresh({ quiet: true });
     await settleEl(el);

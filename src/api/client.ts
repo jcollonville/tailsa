@@ -48,6 +48,8 @@ export type TotpSecret = Schemas["TotpSecretJson"];
 export type NewToken = Schemas["NewTokenJson"];
 export type NewUser = Schemas["NewUserJson"];
 export type AccessChange = Schemas["AccessChangeJson"];
+export type Needs = Schemas["Needs"];
+export type SetupForm = Schemas["SetupForm"];
 export type VehicleListQuery = NonNullable<paths["/api/v1/vehicles/{id}/drives"]["get"]["parameters"]["query"]>;
 
 type ListQuery = NonNullable<paths["/api/v1/drives"]["get"]["parameters"]["query"]>;
@@ -129,6 +131,16 @@ const REFUSALS: [RegExp, (match: RegExpExecArray) => string][] = [
   [/^\S+ must be a number$/, () => t("refusal.number")],
   [/^NOMINATIM_URL must be https$/, () => t("refusal.https")],
   [/^NOMINATIM_URL is invalid$/, () => t("refusal.url")],
+  [/^wrong setup code; it is shown in the server logs on the setup required line$/, () => t("refusal.setupCode")],
+  [/^too many attempts; restart the container for a new code$/, () => t("refusal.setupTooMany")],
+  [/^invalid domain name: enter the name only, for example tesla\.example\.com$/, () => t("refusal.setupDomain")],
+  [/^choose the region of the Tesla account$/, () => t("refusal.setupRegion")],
+  [/^the Tesla application ID and secret are required$/, () => t("refusal.setupTeslaApp")],
+  [/^user name: 2 to 64 letters, digits, dots, hyphens or underscores$/, () => t("refusal.setupUsername")],
+  [/^password must have at least 12 characters$/, () => t("refusal.short")],
+  [/^passwords do not match$/, () => t("refusal.mismatch")],
+  [/^could not save: see the server logs$/, () => t("refusal.setupSave")],
+  [/^could not create the account: see the server logs$/, () => t("refusal.setupAccount")],
 ];
 
 /** Text for a refused write. Sentences the server already wrote in French pass through unchanged. */
@@ -266,6 +278,39 @@ export function createApi(options: ApiOptions = {}) {
       },
     },
     info: () => unwrap(client.GET("/api/v1/info")),
+
+    /**
+     * First-run wizard status. `null` when the logger is past setup (route missing).
+     * Only present while the process waits for Tesla settings and/or the first admin.
+     */
+    setup: async (): Promise<Needs | null> => {
+      const { data, response } = await client.GET("/api/v1/setup");
+      if (response.status === 404) return null;
+      if (data !== undefined) return data;
+      throw new ApiError(response.status, response.statusText || "setup unavailable");
+    },
+    /** Saves wizard answers; the logger then restarts with the normal API. */
+    completeSetup: (body: SetupForm) => done(client.POST("/api/v1/setup", { body })).catch(refused),
+    /**
+     * Polls `/healthz` until the install process has handed over to the normal logger.
+     * During setup the body is `setup`; afterwards it is `ok`.
+     */
+    waitUntilReady: async (options?: { signal?: AbortSignal; timeoutMs?: number }) => {
+      const timeoutMs = options?.timeoutMs ?? 60_000;
+      const started = Date.now();
+      while (Date.now() - started < timeoutMs) {
+        if (options?.signal?.aborted) throw new ApiError(0, t("common.errOffline"));
+        try {
+          const response = await fetchImpl(new Request(`${baseUrl}/healthz`, { credentials: "same-origin" }));
+          const text = (await response.text()).trim();
+          if (response.ok && text !== "setup") return;
+        } catch {
+          // Restart gap: keep polling.
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      throw new ApiError(0, t("install.restartTimeout"));
+    },
 
     /** Who is signed in (never 401) and the CSRF token, which it keeps for later writes. */
     session: async () => {

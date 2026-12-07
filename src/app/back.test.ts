@@ -19,9 +19,11 @@ describe("parentOf", () => {
     expect(parentOf({ name: "home" }, 2, none)).toBeNull();
   });
 
-  it("leads from account pages to the fleet or the home page", () => {
-    expect(parentOf({ name: "settings" }, 2, none)?.label).toBe("nav.fleet");
-    expect(parentOf({ name: "security" }, 1, none)?.href).toBe("/");
-    expect(parentOf({ name: "connection", vehicle: 1 }, 1, none)).toEqual({ href: "/v/1", label: "nav.overview" });
+  it("leads from account pages to the profile hub", () => {
+    expect(parentOf({ name: "settings" }, 2, none)).toEqual({ href: "/profile", label: "nav.profile" });
+    expect(parentOf({ name: "security" }, 1, none)?.href).toBe("/profile");
+    expect(parentOf({ name: "connection", vehicle: 1 }, 1, none)).toEqual({ href: "/profile", label: "nav.profile" });
+    expect(parentOf({ name: "profile" }, 2, none)).toEqual({ href: "/", label: "nav.fleet" });
+    expect(parentOf({ name: "profile" }, 1, none)).toBeNull();
   });
 });

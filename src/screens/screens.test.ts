@@ -28,11 +28,11 @@ afterEach(() => {
 describe("overview", () => {
   it("shows the car, its last drive and the month totals", async () => {
     const { root } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
-    expect(root.querySelector("ts-vehicle-card")).not.toBeNull();
-    const cards = root.querySelectorAll("ts-recent-card");
-    expect(cards).toHaveLength(2);
-    expect(cards[0]?.getAttribute("href")).toBe("/v/1/drives/41");
-    expect(root.querySelector("ts-summary-strip")).not.toBeNull();
+    expect(root.querySelector(".hero")).not.toBeNull();
+    expect(root.querySelector(".soc")).not.toBeNull();
+    const rows = [...root.querySelectorAll("a.row")];
+    expect(rows.some((row) => row.getAttribute("href") === "/v/1/drives/41")).toBe(true);
+    expect(root.querySelector("details.more")).not.toBeNull();
     expect(a11yProblems(root)).toEqual([]);
   });
 

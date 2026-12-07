@@ -24,7 +24,7 @@ import type {
   Wheels,
 } from "../api/client.js";
 
-export const info: Info = { api_version: 2, server_version: "0.1.0", server_revision: "test", web: null };
+export const info: Info = { api_version: 2, server_version: "0.1.0", server_revision: "test" };
 export const me: Me = { username: "demo", admin: false, sudo: false, last_vehicle: 1, csrf: "csrf-test" };
 export const session: Session = {
   signed_in: true,
@@ -302,6 +302,9 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
   const api = {
     raw: { client: undefined as never, fetch: () => Promise.reject(new Error("raw not used")) },
     info: () => Promise.resolve(info),
+    setup: () => Promise.resolve(null),
+    completeSetup: () => Promise.resolve(),
+    waitUntilReady: () => Promise.resolve(),
     session: () => Promise.resolve(session),
     signIn: () => Promise.resolve(session),
     signOut: () => Promise.resolve(),
@@ -321,7 +324,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     me: () => Promise.resolve(me),
     vehicles: () => Promise.resolve(vehicles),
     summary: (id: number) => Promise.resolve(summary(id)),
-    state: () => Promise.reject(new Error("unused")),
+    state: (id: number) => Promise.resolve({ activity: "parked", vehicle_id: id }),
     drives: () => Promise.resolve(page([drive])),
     drive: () => Promise.resolve(driveDetail),
     charges: () => Promise.resolve(page([charge])),

@@ -4,7 +4,7 @@ import { href, listRoute } from "./routes.js";
 /** Where "back" leads when the history has no earlier Tailsa page, and its label key. */
 export interface Parent {
   href: string;
-  label: "nav.fleet" | "nav.overview" | "nav.drives" | "nav.charges";
+  label: "nav.fleet" | "nav.overview" | "nav.drives" | "nav.charges" | "nav.profile";
 }
 
 /**
@@ -13,6 +13,7 @@ export interface Parent {
  */
 export function parentOf(route: Route, vehicleCount: number, lastList: ReadonlyMap<string, string>): Parent | null {
   const fleet: Parent | null = vehicleCount > 1 ? { href: href({ name: "home" }), label: "nav.fleet" } : null;
+  const profile: Parent = { href: href({ name: "profile" }), label: "nav.profile" };
   const list = (kind: "drives" | "charges", vehicle: number): Parent => ({
     href: lastList.get(`${kind}:${String(vehicle)}`) ?? href(listRoute(kind, vehicle)),
     label: kind === "drives" ? "nav.drives" : "nav.charges",
@@ -29,15 +30,16 @@ export function parentOf(route: Route, vehicleCount: number, lastList: ReadonlyM
     case "stats":
       return { href: href({ name: "overview", vehicle: route.vehicle }), label: "nav.overview" };
     case "connection":
-      return route.vehicle === null
-        ? fleet
-        : { href: href({ name: "overview", vehicle: route.vehicle }), label: "nav.overview" };
-    case "overview":
     case "settings":
     case "system":
     case "security":
+      return profile;
+    case "profile":
+      return fleet;
+    case "overview":
+      return fleet;
     case "missing":
-      return route.name === "overview" ? fleet : (fleet ?? { href: "/", label: "nav.overview" });
+      return fleet ?? { href: "/", label: "nav.overview" };
     case "home":
       return null;
   }

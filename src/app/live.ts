@@ -12,9 +12,14 @@ export interface SocketLike {
   close(): void;
 }
 
+/** Reachability of the live channel (socket vs reconnect/poll). */
+export type ConnectionStatus = "online" | "reconnecting" | "offline";
+
 export interface LiveOptions {
   /** Called with the car that changed, or `null` for a poll tick (any car). */
   onChange: (vehicle: number | null) => void;
+  /** Called when the live channel goes online or starts reconnecting. */
+  onStatus?: (status: ConnectionStatus) => void;
   url?: string;
   openSocket?: (url: string) => SocketLike;
   /** Poll period when the socket is unavailable. */
@@ -44,6 +49,7 @@ function socketUrl(): string {
 
 export class LiveFeed {
   mode: LiveMode = "idle";
+  status: ConnectionStatus = "offline";
   private socket: SocketLike | null = null;
   private poll: ReturnType<typeof setInterval> | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
@@ -52,7 +58,15 @@ export class LiveFeed {
   private lastSignal = Number.NEGATIVE_INFINITY;
   private failures = 0;
   private readonly seen = new Map<number, string>();
-  private readonly options: Required<LiveOptions>;
+  private readonly options: {
+    url: string;
+    openSocket: (url: string) => SocketLike;
+    pollMs: number;
+    throttleMs: number;
+    hidden: () => boolean;
+    onChange: (vehicle: number | null) => void;
+    onStatus?: (status: ConnectionStatus) => void;
+  };
 
   constructor(options: LiveOptions) {
     this.options = {
@@ -62,6 +76,7 @@ export class LiveFeed {
       throttleMs: options.throttleMs ?? 10_000,
       hidden: options.hidden ?? (() => typeof document !== "undefined" && document.hidden),
       onChange: options.onChange,
+      ...(options.onStatus !== undefined ? { onStatus: options.onStatus } : {}),
     };
   }
 
@@ -81,9 +96,34 @@ export class LiveFeed {
     for (const timer of [this.retry, this.pending]) if (timer !== null) clearTimeout(timer);
     if (this.poll !== null) clearInterval(this.poll);
     this.retry = this.pending = this.poll = null;
+    this.setStatus("offline");
+  }
+
+  /** Force a reconnect attempt (manual retry from the connection banner). */
+  reconnect(): void {
+    if (this.mode === "idle") {
+      this.start();
+      return;
+    }
+    if (this.socket !== null) {
+      const socket = this.socket;
+      this.socket = null;
+      socket.onclose = null;
+      socket.close();
+    }
+    if (this.retry !== null) clearTimeout(this.retry);
+    this.retry = null;
+    this.connect();
+  }
+
+  private setStatus(status: ConnectionStatus): void {
+    if (this.status === status) return;
+    this.status = status;
+    this.options.onStatus?.(status);
   }
 
   private connect(): void {
+    this.setStatus("reconnecting");
     let socket: SocketLike;
     try {
       socket = this.options.openSocket(this.options.url);
@@ -95,6 +135,7 @@ export class LiveFeed {
     socket.onopen = () => {
       this.failures = 0;
       this.mode = "socket";
+      this.setStatus("online");
       if (this.poll !== null) clearInterval(this.poll);
       this.poll = null;
     };
@@ -125,6 +166,7 @@ export class LiveFeed {
   /** Poll while the socket is down, and try it again with a growing delay (max 5 min). */
   private fallBack(): void {
     this.mode = "polling";
+    this.setStatus("reconnecting");
     this.failures += 1;
     this.poll ??= setInterval(() => {
       if (!this.options.hidden()) this.signal(null);

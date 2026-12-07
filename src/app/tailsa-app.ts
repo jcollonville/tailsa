@@ -9,10 +9,12 @@ import "../screens/screen-connection.js";
 import "../screens/screen-drive.js";
 import "../screens/screen-fleet.js";
 import "../screens/screen-list.js";
+import "../screens/screen-install.js";
 import "../screens/screen-login.js";
 import "../screens/screen-security.js";
 import "../screens/screen-setup.js";
 import "../screens/screen-overview.js";
+import "../screens/screen-profile.js";
 import "../screens/screen-settings.js";
 import "../screens/screen-stats.js";
 import "../screens/screen-suspects.js";
@@ -24,8 +26,11 @@ import { parentOf, type Parent } from "./back.js";
 import { applyThemePreference } from "./theme-preference.js";
 import { boot, type BootState } from "./boot.js";
 import { clickTarget } from "./navigation.js";
-import { LiveFeed } from "./live.js";
+import { LiveFeed, type ConnectionStatus } from "./live.js";
 import { href, listRoute, parseRoute, type Route } from "./routes.js";
+
+/** Shell connection banner: quiet until the live channel drops. */
+type LinkState = "ok" | "down" | "restored";
 
 
 /** Below this width the header gives way to the bottom bar (UX/UI spec). */
@@ -50,6 +55,7 @@ interface Section extends NavItem {
 export interface Feed {
   start(): void;
   stop(): void;
+  reconnect?(): void;
 }
 
 /** `ts-navigate` detail: a path, or a path with a message to show on the next screen. */
@@ -201,9 +207,7 @@ export class TailsaApp extends LitElement {
         border-top: 1px solid var(--ts-hairline);
       }
       details.menu li a,
-      details.menu li button,
-      .sheet li a,
-      .sheet li button {
+      details.menu li button {
         display: flex;
         align-items: center;
         width: 100%;
@@ -219,13 +223,10 @@ export class TailsaApp extends LitElement {
         text-decoration: none;
       }
       details.menu li a:hover,
-      details.menu li button:hover,
-      .sheet li a:hover,
-      .sheet li button:hover {
+      details.menu li button:hover {
         background: var(--ts-surface-2);
       }
-      details.menu li a[aria-current="page"],
-      .sheet li a[aria-current="page"] {
+      details.menu li a[aria-current="page"] {
         background: var(--ts-nav-active);
         color: var(--ts-accent);
         box-shadow: inset 3px 0 0 var(--ts-accent);
@@ -274,67 +275,41 @@ export class TailsaApp extends LitElement {
       .tabbar {
         display: none;
       }
-      dialog.sheet {
-        position: fixed;
-        inset: auto 0 0;
-        width: 100%;
-        max-width: 560px;
-        max-height: 85vh;
-        max-height: 85dvh;
-        margin: auto auto 0;
-        padding: 0;
-        border: 0;
-        border-radius: var(--ts-radius-lg) var(--ts-radius-lg) 0 0;
-        overflow-y: auto;
-        background: var(--ts-surface);
-        color: var(--ts-text);
-        box-shadow: var(--ts-shadow-2);
-      }
-      dialog.sheet::backdrop {
-        background: rgb(0 0 0 / 45%);
-      }
-      .sheet-body {
-        padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
-      }
-      .sheet-body::before {
-        content: "";
-        display: block;
-        width: 36px;
-        height: 4px;
-        margin: 0 auto 8px;
-        border-radius: 2px;
-        background: var(--ts-control-border);
-      }
-      .sheet-head {
+      .link-banner {
         display: flex;
         align-items: center;
         justify-content: space-between;
-      }
-      .sheet-head h2 {
-        margin: 0;
-        font-size: var(--ts-text-lg);
-      }
-      .sheet .who {
-        margin: 0 0 8px;
-        color: var(--ts-muted);
+        gap: 12px;
+        padding: 10px var(--ts-gutter);
+        background: var(--ts-warning);
+        color: var(--ts-text);
         font-size: var(--ts-text-sm);
+        font-weight: 500;
       }
-      .sheet .car {
-        margin: 8px 0 12px;
+      .link-banner.ok {
+        background: var(--ts-success);
+        color: #fff;
       }
-      .sheet .car select {
-        flex: 1;
-        max-width: none;
+      .link-banner .copy {
+        display: grid;
+        gap: 2px;
+        min-width: 0;
       }
-      .sheet ul {
-        margin: 0;
-        padding: 0;
-        list-style: none;
+      .link-banner .sub {
+        font-weight: 400;
+        opacity: 0.9;
       }
-      .sheet li a,
-      .sheet li button {
-        min-height: 48px;
-        font-size: var(--ts-text-base);
+      .link-banner button {
+        flex: none;
+        min-height: 36px;
+        padding: 0 12px;
+        border: 1px solid rgb(0 0 0 / 20%);
+        border-radius: var(--ts-radius-pill);
+        background: rgb(255 255 255 / 55%);
+        color: inherit;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
       }
       @media (max-width: 899.98px) {
         .bar ts-tabs {
@@ -442,8 +417,7 @@ export class TailsaApp extends LitElement {
           width: 56px;
           height: 30px;
         }
-        .tabbar a[aria-current="page"],
-        .tabbar button[aria-expanded="true"] {
+        .tabbar a[aria-current="page"] {
           color: var(--ts-accent);
         }
       }
@@ -466,7 +440,7 @@ export class TailsaApp extends LitElement {
     announce: { state: true },
     flash: { state: true },
     liveFeed: { attribute: false },
-    menuOpen: { state: true },
+    link: { state: true },
     typing: { type: Boolean, reflect: true },
   };
 
@@ -477,14 +451,17 @@ export class TailsaApp extends LitElement {
   /** Result of the action that led here (e.g. "The charge has been deleted."). */
   declare flash: string;
   /** Live updates (WebSocket, polling fallback). Tests replace it. */
-  declare liveFeed: ((onChange: (vehicle: number | null) => void) => Feed) | null;
+  declare liveFeed:
+    | ((onChange: (vehicle: number | null) => void, onStatus?: (status: ConnectionStatus) => void) => Feed)
+    | null;
 
-  /** The mobile menu panel is open. */
-  declare menuOpen: boolean;
+  /** Connection banner: ok (hidden), down (retrying), restored (brief). */
+  declare link: LinkState;
   /** A text field has focus: on a phone the keyboard is up, so the bottom bar hides. */
   declare typing: boolean;
 
   private feed: Feed | null = null;
+  private restoredTimer: ReturnType<typeof setTimeout> | null = null;
   /** Last list address per car and kind (`drives:1` → `/v/1/drives?from=…`), so back keeps filters. */
   private readonly lastList = new Map<string, string>();
   /** Shown title, from the screen's `ts-title` (mobile top bar). */
@@ -499,8 +476,9 @@ export class TailsaApp extends LitElement {
     this.route = parseRoute(location.pathname, location.search);
     this.announce = "";
     this.flash = "";
-    this.liveFeed = (onChange) => new LiveFeed({ onChange });
-    this.menuOpen = false;
+    this.liveFeed = (onChange, onStatus) =>
+      new LiveFeed(onStatus !== undefined ? { onChange, onStatus } : { onChange });
+    this.link = "ok";
     this.typing = false;
   }
 
@@ -515,6 +493,7 @@ export class TailsaApp extends LitElement {
     this.addEventListener("ts-title", this.onTitle);
     this.addEventListener("ts-auth-required", this.onAuthRequired);
     this.addEventListener("ts-signed-in", this.onSignedIn);
+    this.addEventListener("ts-sign-out", this.onSignOut);
     this.addEventListener("focusin", this.onFocusIn);
     this.addEventListener("focusout", this.onFocusOut);
   }
@@ -528,11 +507,13 @@ export class TailsaApp extends LitElement {
     this.removeEventListener("ts-title", this.onTitle);
     this.removeEventListener("ts-auth-required", this.onAuthRequired);
     this.removeEventListener("ts-signed-in", this.onSignedIn);
+    this.removeEventListener("ts-sign-out", this.onSignOut);
     this.removeEventListener("focusin", this.onFocusIn);
     this.removeEventListener("focusout", this.onFocusOut);
     document.removeEventListener("visibilitychange", this.onVisible);
     this.feed?.stop();
     this.feed = null;
+    if (this.restoredTimer !== null) clearTimeout(this.restoredTimer);
   }
 
   override willUpdate(changed: Map<string, unknown>) {
@@ -558,12 +539,42 @@ export class TailsaApp extends LitElement {
 
   private startLive() {
     if (this.feed !== null || this.liveFeed === null) return;
-    this.feed = this.liveFeed((vehicle) => {
-      void this.liveRefresh(vehicle);
-    });
+    this.feed = this.liveFeed(
+      (vehicle) => {
+        void this.liveRefresh(vehicle);
+      },
+      (status) => this.onLiveStatus(status),
+    );
     this.feed.start();
     document.addEventListener("visibilitychange", this.onVisible);
   }
+
+  private onLiveStatus(status: ConnectionStatus) {
+    if (status === "online") {
+      if (this.link === "down") {
+        this.link = "restored";
+        if (this.restoredTimer !== null) clearTimeout(this.restoredTimer);
+        this.restoredTimer = setTimeout(() => {
+          this.restoredTimer = null;
+          this.link = "ok";
+        }, 2000);
+      } else {
+        this.link = "ok";
+      }
+      return;
+    }
+    if (this.restoredTimer !== null) {
+      clearTimeout(this.restoredTimer);
+      this.restoredTimer = null;
+    }
+    this.link = "down";
+  }
+
+  private readonly onRetryLink = () => {
+    this.link = "down";
+    this.feed?.reconnect?.();
+    void this.liveRefresh(null);
+  };
 
   /** Back to a visible tab: one quiet refresh, since polling paused while hidden. */
   private readonly onVisible = () => {
@@ -588,7 +599,6 @@ export class TailsaApp extends LitElement {
   }
 
   go(target: string, replace = false, flash = "") {
-    this.closeMenu();
     this.flash = flash;
     const depth = depthOf(history.state) ?? 0;
     if (replace) history.replaceState({ tsDepth: depth }, "", target);
@@ -604,7 +614,6 @@ export class TailsaApp extends LitElement {
 
   private readonly onPopState = () => {
     this.flash = "";
-    this.closeMenu();
     this.route = parseRoute(location.pathname, location.search);
     void this.updateComplete.then(() => {
       this.shadowRoot?.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
@@ -718,7 +727,6 @@ export class TailsaApp extends LitElement {
     } catch {
       // Signed out or not, the login screen is the right place now.
     }
-    this.closeMenu();
     this.onAuthRequired();
   };
 
@@ -736,6 +744,7 @@ export class TailsaApp extends LitElement {
       <a class="skip-link" href="#contenu" @click=${this.skipToMain}>${t("nav.skip")}</a>
       <header>${this.header()}</header>
       ${this.mobileBar()}
+      ${this.linkBanner()}
       <main id="contenu" tabindex="-1">
         ${this.crumb()}${this.flash === "" ? nothing : html`<p class="flash notice" role="status">${this.flash}</p>`}${this.body()}
       </main>
@@ -744,15 +753,54 @@ export class TailsaApp extends LitElement {
     `;
   }
 
+  private linkBanner(): TemplateResult | typeof nothing {
+    if (this.state.kind !== "ready" || this.link === "ok") return nothing;
+    if (this.link === "restored") {
+      return html`<div class="link-banner ok" role="status">${t("connection.restored")}</div>`;
+    }
+    return html`<div class="link-banner" role="alert">
+      <div class="copy">
+        <span>${t("connection.offline")}</span>
+        <span class="sub">${t("connection.retrying")}</span>
+      </div>
+      <button type="button" @click=${this.onRetryLink}>${t("connection.retry")}</button>
+    </div>`;
+  }
+
   private vehicleOf(route: Route): number | null {
     return "vehicle" in route ? route.vehicle : null;
   }
 
-  /** The sections of the shown car: tabs in the header, icons in the bottom bar. */
-  private sections(vehicle: number | null): Section[] {
-    if (vehicle === null) return [];
+  /** Car used for section tabs when the route has none (profile / settings / fleet). */
+  private navVehicle(state: Extract<BootState, { kind: "ready" }>): number | null {
+    const fromRoute = this.vehicleOf(this.route);
+    if (fromRoute !== null) return fromRoute;
+    const last = state.me.last_vehicle;
+    if (typeof last === "number" && state.vehicles.some((car) => car.id === last)) return last;
+    return state.vehicles[0]?.id ?? null;
+  }
+
+  private profileCurrent(): boolean {
     const name = this.route.name;
-    return [
+    return (
+      name === "profile" ||
+      name === "settings" ||
+      name === "system" ||
+      name === "security" ||
+      name === "connection" ||
+      name === "home"
+    );
+  }
+
+  /** The sections of the shown car: tabs in the header, icons in the bottom bar. */
+  private sections(vehicle: number | null, withProfile = false): Section[] {
+    if (vehicle === null) {
+      return withProfile
+        ? [{ label: t("nav.profile"), icon: "circle-user", href: href({ name: "profile" }), current: this.profileCurrent() }]
+        : [];
+    }
+    const name = this.route.name;
+    const items: Section[] = [
       { label: t("nav.overview"), short: t("nav.overviewShort"), icon: "gauge", href: href({ name: "overview", vehicle }), current: name === "overview" },
       {
         label: t("nav.drives"),
@@ -773,6 +821,15 @@ export class TailsaApp extends LitElement {
         current: name === "stats",
       },
     ];
+    if (withProfile) {
+      items.push({
+        label: t("nav.profile"),
+        icon: "circle-user",
+        href: href({ name: "profile" }),
+        current: this.profileCurrent(),
+      });
+    }
+    return items;
   }
 
   /** Account and admin links: the menu at the user's name, or the mobile menu panel. */
@@ -824,81 +881,26 @@ export class TailsaApp extends LitElement {
     </div>`;
   }
 
-  /* eslint-disable lit-a11y/click-events-have-key-events -- the dialog click is a tap on its
-     backdrop; the keyboard closes it with Escape (native to <dialog>) or the Fermer button. */
-  /** Phones: the sections as icons and a Menu button with the header's other content. */
+  /** Phones: five destinations including Profile (desktop keeps the account menu). */
   private tabbar(): TemplateResult | typeof nothing {
     const state = this.state;
     if (state.kind !== "ready") return nothing;
-    const vehicle = this.vehicleOf(this.route);
+    const vehicle = this.navVehicle(state);
+    const items = this.sections(vehicle, true);
+    if (items.length === 0) return nothing;
     return html`<nav class="tabbar" aria-label=${t("nav.sections")}>
-        <ul>
-          ${this.sections(vehicle).map(
-            (item) => html`<li>
-              <a href=${item.href} aria-label=${item.label} aria-current=${item.current ? "page" : nothing}
-                ><span class="pill">${icon(item.icon, item.current)}</span
-                ><span class="label" aria-hidden="true">${item.short ?? item.label}</span></a
-              >
-            </li>`,
-          )}
-          <li>
-            <button
-              type="button"
-              class="menu-button"
-              aria-label=${t("nav.menu")}
-              aria-expanded=${this.menuOpen ? "true" : "false"}
-              aria-controls="mobile-menu"
-              @click=${this.openMenu}
+      <ul>
+        ${items.map(
+          (item) => html`<li>
+            <a href=${item.href} aria-label=${item.label} aria-current=${item.current ? "page" : nothing}
+              ><span class="pill">${icon(item.icon, item.current)}</span
+              ><span class="label" aria-hidden="true">${item.short ?? item.label}</span></a
             >
-              <span class="pill">${icon("menu", this.menuOpen)}</span
-              ><span class="label" aria-hidden="true">${t("nav.menu")}</span>
-            </button>
-          </li>
-        </ul>
-      </nav>
-      <dialog id="mobile-menu" class="sheet" aria-label=${t("nav.menu")} @click=${this.onSheetClick} @close=${this.onSheetClose}>
-        <div class="sheet-body">
-          <div class="sheet-head">
-            <h2>${t("nav.menu")}</h2>
-            <button type="button" class="ghost" @click=${this.closeMenu}>${t("nav.close")}</button>
-          </div>
-          <p class="who">${state.me.username}</p>
-          ${state.vehicles.length > 1 ? this.carPicker(state, vehicle, "car-menu") : nothing}
-          <ul class="menu-list">
-            ${this.menuItems(state, vehicle)}
-          </ul>
-        </div>
-      </dialog>`;
+          </li>`,
+        )}
+      </ul>
+    </nav>`;
   }
-
-  /* eslint-enable lit-a11y/click-events-have-key-events */
-
-  private dialog(): HTMLDialogElement | null {
-    return this.shadowRoot?.querySelector<HTMLDialogElement>("dialog#mobile-menu") ?? null;
-  }
-
-  private readonly openMenu = () => {
-    const dialog = this.dialog();
-    if (dialog === null || dialog.open) return;
-    dialog.showModal();
-    this.menuOpen = true;
-  };
-
-  private readonly closeMenu = () => {
-    const dialog = this.dialog();
-    if (dialog?.open === true) dialog.close();
-  };
-
-  /** A tap on the backdrop lands on the dialog itself, not on its content. */
-  private readonly onSheetClick = (event: MouseEvent) => {
-    if (event.target === event.currentTarget) this.closeMenu();
-  };
-
-  /** Closed by Escape, a tap outside, Fermer or a link: focus goes back to Menu. */
-  private readonly onSheetClose = () => {
-    this.menuOpen = false;
-    this.shadowRoot?.querySelector<HTMLButtonElement>("button.menu-button")?.focus();
-  };
 
   private carPicker(state: Extract<BootState, { kind: "ready" }>, vehicle: number | null, id: string) {
     return html`<div class="car">
@@ -934,6 +936,8 @@ export class TailsaApp extends LitElement {
     switch (state.kind) {
       case "loading":
         return html`<p class="center" role="status">${t("boot.loading")}</p>`;
+      case "install":
+        return html`<screen-install .api=${this.api} .needs=${state.needs}></screen-install>`;
       case "login":
         return html`<screen-login .api=${this.api} .totpRequired=${state.totp_required}></screen-login>`;
       case "setup":
@@ -972,6 +976,8 @@ export class TailsaApp extends LitElement {
         return html`<screen-suspects .api=${api} .vehicle=${route.vehicle}></screen-suspects>`;
       case "charge-new":
         return html`<screen-charge-new .api=${api} .vehicle=${route.vehicle}></screen-charge-new>`;
+      case "profile":
+        return html`<screen-profile .api=${api} .me=${state.me} .vehicles=${state.vehicles}></screen-profile>`;
       case "settings":
         return html`<screen-settings .api=${api} .vehicles=${state.vehicles}></screen-settings>`;
       case "system":

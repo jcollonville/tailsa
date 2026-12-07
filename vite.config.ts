@@ -80,12 +80,15 @@ export default defineConfig({
       // POSTs as cross-origin (Origin still points at the Vite page).
       "/api": { target: devServer, changeOrigin: false },
       "/tiles": { target: devServer, changeOrigin: false },
+      // Install wizard polls this until the logger leaves setup mode.
+      "/healthz": { target: devServer, changeOrigin: false },
     },
   },
   preview: {
     proxy: {
       "/api": { target: devServer, changeOrigin: false },
       "/tiles": { target: devServer, changeOrigin: false },
+      "/healthz": { target: devServer, changeOrigin: false },
     },
   },
 });

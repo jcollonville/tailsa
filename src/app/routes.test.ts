@@ -14,6 +14,7 @@ describe("parseRoute", () => {
     expect(parseRoute("/v/3/charges/new", "")).toEqual({ name: "charge-new", vehicle: 3 });
     expect(parseRoute("/v/3/drives/suspects", "")).toEqual({ name: "suspects", vehicle: 3 });
     expect(parseRoute("/v/3/stats", "?period=year&count=5")).toEqual({ name: "stats", vehicle: 3, period: "year", count: 5 });
+    expect(parseRoute("/profile", "")).toEqual({ name: "profile" });
     expect(parseRoute("/settings", "")).toEqual({ name: "settings" });
     expect(parseRoute("/system", "")).toEqual({ name: "system" });
     expect(parseRoute("/connection", "")).toEqual({ name: "connection", vehicle: null });
@@ -70,6 +71,7 @@ describe("href", () => {
       { name: "suspects", vehicle: 3 } as const,
       { name: "charge-new", vehicle: 3 } as const,
       { name: "settings" } as const,
+      { name: "profile" } as const,
     ];
     for (const route of routes) {
       const url = new URL(href(route), "https://example.invalid");

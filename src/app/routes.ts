@@ -22,6 +22,7 @@ export type ListRoute = { name: "drives" | "charges"; vehicle: number } & ListFi
 export type Route =
   | { name: "home" }
   | { name: "missing" }
+  | { name: "profile" }
   | { name: "settings" }
   | { name: "system" }
   | { name: "security" }
@@ -103,7 +104,10 @@ export function parseRoute(pathname: string, search: string): Route {
   const parts = pathname.slice(BASE.length).split("/").filter(Boolean);
   const query = new URLSearchParams(search);
   if (parts.length === 0) return { name: "home" };
-  if (parts.length === 1 && (parts[0] === "settings" || parts[0] === "system" || parts[0] === "security")) {
+  if (
+    parts.length === 1 &&
+    (parts[0] === "profile" || parts[0] === "settings" || parts[0] === "system" || parts[0] === "security")
+  ) {
     return { name: parts[0] };
   }
   if (parts.length === 1 && parts[0] === "connection") return { name: "connection", vehicle: null };
@@ -155,6 +159,7 @@ export function href(route: Route): string {
     case "home":
     case "missing":
       return BASE;
+    case "profile":
     case "settings":
     case "system":
     case "security":

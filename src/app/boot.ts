@@ -4,6 +4,7 @@ import {
   totpRequired,
   type Info,
   type Me,
+  type Needs,
   type Session,
   type Vehicle,
 } from "../api/client.js";
@@ -11,6 +12,7 @@ import { t } from "../i18n/i18n.js";
 import { API_VERSION } from "../api/version.js";
 
 export interface BootApi {
+  setup(): Promise<Needs | null>;
   session(): Promise<Session>;
   info(): Promise<Info>;
   me(): Promise<Me>;
@@ -19,6 +21,7 @@ export interface BootApi {
 
 export type BootState =
   | { kind: "loading" }
+  | { kind: "install"; needs: Needs }
   | { kind: "login"; totp_required: boolean }
   | { kind: "setup"; session: Session }
   | { kind: "incompatible"; message: string }
@@ -26,12 +29,21 @@ export type BootState =
   | { kind: "ready"; info: Info; me: Me; vehicles: Vehicle[] };
 
 /**
- * Startup: who is signed in (`/api/v1/session` answers without a session), then the version
- * check through `/api/v1/info`, then the user and the vehicles. Without a session, `info()` is
+ * Startup: first-run install when the setup API says so, then who is signed in
+ * (`/api/v1/session` answers without a session), then the version check through
+ * `/api/v1/info`, then the user and the vehicles. Without a session, `info()` is
  * still tried once: a remembered device renews the session there (see `createApi`).
  */
 export async function boot(api: BootApi): Promise<BootState> {
   try {
+    try {
+      const needs = await api.setup();
+      if (needs !== null && (needs.tesla || needs.admin)) {
+        return { kind: "install", needs };
+      }
+    } catch {
+      // Setup route missing or unreachable: fall through to the normal session flow.
+    }
     let session = await api.session();
     if (!session.signed_in) {
       try {

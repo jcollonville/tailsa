@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { AuthRequiredError, type Info, type Me, type Session, type Vehicle } from "../api/client.js";
+import {
+  AuthRequiredError,
+  type Info,
+  type Me,
+  type Needs,
+  type Session,
+  type Vehicle,
+} from "../api/client.js";
 import { boot, type BootApi } from "./boot.js";
 
-const info: Info = { api_version: 2, server_version: "0.1.0", server_revision: "abc", web: null };
+const info: Info = { api_version: 2, server_version: "0.1.0", server_revision: "abc" };
 const me: Me = { username: "jean", admin: true, sudo: false, last_vehicle: 2, csrf: "t" };
 const vehicles = [{ id: 2, vin: "V", car_render: false }] as Vehicle[];
 const signedIn: Session = {
@@ -17,9 +24,11 @@ const signedIn: Session = {
   needs_setup: false,
 };
 const signedOut: Session = { ...signedIn, signed_in: false, username: null, admin: false, totp_enabled: false };
+const installNeeds: Needs = { tesla: true, admin: true, domain: "tesla.example.com" };
 
 function api(overrides: Partial<BootApi> = {}): BootApi {
   return {
+    setup: () => Promise.resolve(null),
     session: () => Promise.resolve(signedIn),
     info: () => Promise.resolve(info),
     me: () => Promise.resolve(me),
@@ -68,5 +77,17 @@ describe("boot", () => {
   it("reports other failures without details", async () => {
     const state = await boot(api({ vehicles: () => Promise.reject(new Error("boom")) }));
     expect(state).toEqual({ kind: "error", message: "Le serveur ne répond pas. Réessayez dans un instant." });
+  });
+
+  it("opens the install wizard when the setup API still needs answers", async () => {
+    const state = await boot(api({ setup: () => Promise.resolve(installNeeds) }));
+    expect(state).toEqual({ kind: "install", needs: installNeeds });
+  });
+
+  it("skips install when setup reports nothing left to ask", async () => {
+    const state = await boot(
+      api({ setup: () => Promise.resolve({ tesla: false, admin: false }) }),
+    );
+    expect(state.kind).toBe("ready");
   });
 });

@@ -142,13 +142,13 @@ describe("refusalMessage", () => {
 
 describe("compatibility", () => {
   it("accepts the same API major version", () => {
-    expect(compatibility({ api_version: 1, server_version: "0.1.0", server_revision: "abc", web: null }, 1)).toEqual({
+    expect(compatibility({ api_version: 1, server_version: "0.1.0", server_revision: "abc" }, 1)).toEqual({
       ok: true,
     });
   });
 
   it("explains a mismatch in French", () => {
-    const result = compatibility({ api_version: 2, server_version: "0.3.0", server_revision: "abc", web: null }, 1);
+    const result = compatibility({ api_version: 2, server_version: "0.3.0", server_revision: "abc" }, 1);
     expect(result.ok).toBe(false);
     expect(result.ok ? "" : result.message).toContain("version 2");
   });

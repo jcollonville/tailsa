@@ -374,6 +374,8 @@ pub(crate) mod doc {
             super::super::account::create_token,
             super::super::account::revoke_token,
             super::super::account::create_user,
+            super::super::account::update_user,
+            super::super::account::delete_user,
             super::super::account::set_access,
             super::super::auth::refresh,
             summary,

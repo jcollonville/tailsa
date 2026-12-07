@@ -1233,6 +1233,108 @@
         ]
       }
     },
+    "/api/v1/security/users/{id}": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "update_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserChangeJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "description": "Admin with sudo only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/users/{id}/delete": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "delete_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "description": "Admin with sudo only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/session": {
       "get": {
         "tags": [
@@ -7396,20 +7498,59 @@
           }
         }
       },
+      "UserChangeJson": {
+        "type": "object",
+        "description": "Fields left out are not changed.",
+        "properties": {
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "New temporary password (12 characters or more); the user changes it at the next sign-in\nand is signed out everywhere."
+          },
+          "reset_totp": {
+            "type": "boolean",
+            "description": "Turn off two-factor authentication: the user sets it up again at the next sign-in."
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`admin` or `user`. Refused for your own account and for the last admin."
+          }
+        }
+      },
       "UserJson": {
         "type": "object",
         "required": [
           "id",
           "username",
-          "role"
+          "role",
+          "totp_enabled",
+          "must_change_password",
+          "current"
         ],
         "properties": {
+          "current": {
+            "type": "boolean",
+            "description": "The signed-in admin's own account."
+          },
           "id": {
             "type": "integer",
             "format": "int64"
           },
+          "must_change_password": {
+            "type": "boolean",
+            "description": "The user must pick a new password at the next sign-in."
+          },
           "role": {
             "type": "string"
+          },
+          "totp_enabled": {
+            "type": "boolean",
+            "description": "Two-factor authentication is set up."
           },
           "username": {
             "type": "string"

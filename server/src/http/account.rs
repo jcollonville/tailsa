@@ -45,6 +45,8 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/v1/security/tokens", post(create_token))
         .route("/api/v1/security/tokens/{id}/revoke", post(revoke_token))
         .route("/api/v1/security/users", post(create_user))
+        .route("/api/v1/security/users/{id}", post(update_user))
+        .route("/api/v1/security/users/{id}/delete", post(delete_user))
         .route("/api/v1/security/access", post(set_access))
 }
 
@@ -293,6 +295,12 @@ pub(crate) struct UserJson {
     pub id: i64,
     pub username: String,
     pub role: String,
+    /// Two-factor authentication is set up.
+    pub totp_enabled: bool,
+    /// The user must pick a new password at the next sign-in.
+    pub must_change_password: bool,
+    /// The signed-in admin's own account.
+    pub current: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -353,11 +361,8 @@ async fn security_body(app: &AppState, p: &Principal) -> Result<SecurityJson, sq
         .into_iter()
         .map(|d| DeviceJson {
             family_id: d.family_id,
-            label: if d.label.is_empty() {
-                "Appareil inconnu".to_owned()
-            } else {
-                d.label
-            },
+            // Empty when the browser sent no user agent; the app words it.
+            label: d.label,
             last_used: d.last_used,
             expires: d.expires,
         })
@@ -410,13 +415,20 @@ async fn security_body(app: &AppState, p: &Principal) -> Result<SecurityJson, sq
         expires_at,
     })
     .collect();
-    body.users = sqlx::query_as::<_, (i64, String, String)>(
-        "SELECT id, username, role FROM users ORDER BY username",
+    body.users = sqlx::query_as::<_, (i64, String, String, bool, bool)>(
+        "SELECT id, username, role, totp_enabled, must_change_password FROM users ORDER BY username",
     )
     .fetch_all(pool)
     .await?
     .into_iter()
-    .map(|(id, username, role)| UserJson { id, username, role })
+    .map(|(id, username, role, totp_enabled, must_change_password)| UserJson {
+        current: id == p.user_id,
+        id,
+        username,
+        role,
+        totp_enabled,
+        must_change_password,
+    })
     .collect();
     body.access = sqlx::query_as::<_, (i64, String, i64, String, String)>(
         "SELECT u.id, u.username, v.id, COALESCE(v.name, v.id::text), a.role
@@ -809,6 +821,59 @@ pub(crate) async fn create_user(
     .await
     .map(|()| StatusCode::NO_CONTENT)
     .map_err(|err| rejected(&err.to_string()))
+}
+
+/// Fields left out are not changed.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct UserChangeJson {
+    /// `admin` or `user`. Refused for your own account and for the last admin.
+    #[serde(default)]
+    pub role: Option<String>,
+    /// New temporary password (12 characters or more); the user changes it at the next sign-in
+    /// and is signed out everywhere.
+    #[serde(default)]
+    pub password: Option<String>,
+    /// Turn off two-factor authentication: the user sets it up again at the next sign-in.
+    #[serde(default)]
+    pub reset_totp: bool,
+}
+
+#[utoipa::path(post, path = "/api/v1/security/users/{id}", tag = "account", request_body = UserChangeJson,
+    params(("id" = i64, Path)), security(("session" = [])),
+    responses((status = 204), (status = 403, body = super::ErrorBody, description = "Admin with sudo only"),
+        (status = 422, body = super::ErrorBody)))]
+pub(crate) async fn update_user(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(form): Json<UserChangeJson>,
+) -> Result<StatusCode, ApiError> {
+    let p = sudo_admin(&app, &headers).await?;
+    let change = identity::UserChange {
+        role: form.role.as_deref(),
+        password: form.password.as_deref(),
+        reset_totp: form.reset_totp,
+    };
+    identity::update_user(&app.inner.db, p.user_id, id, &change)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(|err| rejected(&err.to_string()))
+}
+
+#[utoipa::path(post, path = "/api/v1/security/users/{id}/delete", tag = "account",
+    params(("id" = i64, Path)), security(("session" = [])),
+    responses((status = 204), (status = 403, body = super::ErrorBody, description = "Admin with sudo only"),
+        (status = 422, body = super::ErrorBody)))]
+pub(crate) async fn delete_user(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    let p = sudo_admin(&app, &headers).await?;
+    identity::delete_user(&app.inner.db, p.user_id, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(|err| rejected(&err.to_string()))
 }
 
 #[derive(Deserialize, ToSchema)]

@@ -5,6 +5,15 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### Accounts
+- Admins (with sudo) manage other accounts: `POST /api/v1/security/users/{id}` changes the role,
+  sets a temporary password or resets two-factor authentication (the user is signed out
+  everywhere), `POST /api/v1/security/users/{id}/delete` deletes the account. Your own role and
+  the last administrator cannot be changed or deleted.
+- `GET /api/v1/security` lists, per user, whether two-factor is on, whether the password is
+  temporary and which account is yours. Device labels are the raw user agent (empty if none);
+  the app words them.
+
 ### Fixes
 - The telemetry subscription now includes `Version` (installed firmware, re-sent
   every 15 minutes). `software_version` was only updated from a `vehicle_data`

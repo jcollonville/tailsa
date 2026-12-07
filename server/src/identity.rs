@@ -601,6 +601,144 @@ pub(crate) async fn set_vehicle_access(
     Ok(())
 }
 
+/// Change asked by an admin for another account (or their own role, which is refused).
+#[derive(Debug, Default)]
+pub(crate) struct UserChange<'a> {
+    /// `admin` or `user`.
+    pub role: Option<&'a str>,
+    /// New temporary password; the user must change it at the next sign-in.
+    pub password: Option<&'a str>,
+    /// Turn off two-factor authentication and drop the recovery codes: the user enrolls again.
+    pub reset_totp: bool,
+}
+
+/// Admins left if `user_id` stopped being one.
+async fn other_admins(pool: &PgPool, user_id: i64) -> Result<i64, AppError> {
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM users WHERE role = 'admin' AND id <> $1")
+            .bind(user_id)
+            .fetch_one(pool)
+            .await?,
+    )
+}
+
+/// Signs the account out everywhere: browser sessions and remembered devices.
+async fn sign_out_everywhere(pool: &PgPool, user_id: i64, reason: &str) -> Result<(), AppError> {
+    sqlx::query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    crate::devices::revoke_user(pool, user_id, reason, None).await
+}
+
+pub(crate) async fn update_user(
+    pool: &PgPool,
+    actor: i64,
+    user_id: i64,
+    change: &UserChange<'_>,
+) -> Result<(), AppError> {
+    let role: Option<(String,)> = sqlx::query_as("SELECT role FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?;
+    let Some((current,)) = role else {
+        return Err(AppError::message("unknown user"));
+    };
+    if let Some(role) = change.role {
+        if !matches!(role, "admin" | "user") {
+            return Err(AppError::message("role must be admin or user"));
+        }
+        if role != current {
+            if user_id == actor {
+                return Err(AppError::message("you cannot change your own role"));
+            }
+            if current == "admin" && other_admins(pool, user_id).await? == 0 {
+                return Err(AppError::message("the last administrator must stay one"));
+            }
+        }
+    }
+    if (change.password.is_some() || change.reset_totp) && user_id == actor {
+        return Err(AppError::message(
+            "change your own password and two-factor authentication from your profile",
+        ));
+    }
+    let hash = match change.password {
+        Some(password) if password.chars().count() < 12 => {
+            return Err(AppError::message(
+                "password must have at least 12 characters",
+            ));
+        }
+        Some(password) => Some(hash_password(password)?),
+        None => None,
+    };
+    let mut tx = pool.begin().await?;
+    if let Some(role) = change.role {
+        sqlx::query("UPDATE users SET role = $2 WHERE id = $1")
+            .bind(user_id)
+            .bind(role)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(hash) = &hash {
+        sqlx::query(
+            "UPDATE users SET password_hash = $2, must_change_password = true WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(hash)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if change.reset_totp {
+        sqlx::query("UPDATE users SET totp_enabled = false, totp_secret = NULL WHERE id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM recovery_codes WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    if hash.is_some() || change.reset_totp {
+        sign_out_everywhere(pool, user_id, "admin.reset").await?;
+    }
+    let detail = serde_json::json!({
+        "user_id": user_id,
+        "role": change.role,
+        "password_reset": hash.is_some(),
+        "totp_reset": change.reset_totp,
+    });
+    audit(pool, Some(actor), "user.update", "ok", &detail.to_string()).await;
+    Ok(())
+}
+
+pub(crate) async fn delete_user(pool: &PgPool, actor: i64, user_id: i64) -> Result<(), AppError> {
+    if user_id == actor {
+        return Err(AppError::message("you cannot delete your own account"));
+    }
+    let role: Option<(String, String)> =
+        sqlx::query_as("SELECT role, username FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await?;
+    let Some((role, username)) = role else {
+        return Err(AppError::message("unknown user"));
+    };
+    if role == "admin" && other_admins(pool, user_id).await? == 0 {
+        return Err(AppError::message(
+            "the last administrator cannot be deleted",
+        ));
+    }
+    // Sessions, devices, passkeys, tokens and vehicle access go with the row (ON DELETE CASCADE).
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    let detail = serde_json::json!({ "user_id": user_id, "username": username });
+    audit(pool, Some(actor), "user.delete", "ok", &detail.to_string()).await;
+    Ok(())
+}
+
 pub(crate) async fn accessible_vehicles(pool: &PgPool, user_id: i64) -> Result<Vec<i64>, AppError> {
     let rows: Vec<(i64,)> = sqlx::query_as(
         "SELECT vehicle_id FROM vehicle_access WHERE user_id = $1 ORDER BY vehicle_id",

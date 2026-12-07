@@ -281,8 +281,14 @@ export abstract class Screen extends LitElement {
     }
   }
 
-  protected announceTitle(title: string): void {
+  protected announceTitle(title: string, subtitle = ""): void {
     this.dispatchEvent(new CustomEvent("ts-title", { detail: title, bubbles: true, composed: true }));
+    this.announceSubtitle(subtitle);
+  }
+
+  /** Second line under the mobile title (cleared when `announceTitle` is called without one). */
+  protected announceSubtitle(subtitle: string): void {
+    this.dispatchEvent(new CustomEvent("ts-subtitle", { detail: subtitle, bubbles: true, composed: true }));
   }
 
   protected show<T>(load: Load<T>, title: string, view: (data: T) => TemplateResult): TemplateResult {

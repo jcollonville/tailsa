@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiError, AuthRequiredError } from "../api/client.js";
-import { a11yProblems, fakeApi, info, me, session, settle, vehicles } from "../test/fixtures.js";
+import { a11yProblems, fakeApi, info, me, session, settle, summary, vehicles } from "../test/fixtures.js";
 import { setLocalePreference, useLocaleForTests } from "../i18n/i18n.js";
 import "./tailsa-app.js";
 import { TailsaApp, isTextEntry } from "./tailsa-app.js";
@@ -392,6 +392,27 @@ describe("<tailsa-app> on a phone", () => {
     // No motion on tab change (the shared sheet only cuts motion under prefers-reduced-motion).
     const own = [TailsaApp.styles].flat(3).at(-1);
     expect(own && "cssText" in own ? own.cssText : "").not.toMatch(/transition|animation/);
+  });
+
+  it("writes the update time in a smaller line under the car name", async () => {
+    const el = await start("/v/1", fakeApi({
+      summary: (id) => Promise.resolve({ ...summary(id), updated_at: new Date().toISOString() }),
+    }));
+    const root = el.shadowRoot;
+    const title = root?.querySelector(".mobilebar .title");
+    const updated = root?.querySelector(".mobilebar .updated");
+    expect(title?.textContent).toBe("Voiture A");
+    expect(updated?.textContent).toMatch(/^Mis à jour /);
+    expect(updated?.getAttribute("aria-hidden")).toBe("true");
+    const small = mobile();
+    expect(small).toMatch(/\.mobilebar \.updated\s*\{[^}]*font-size:\s*var\(--ts-text-xs\)/);
+    expect(a11yProblems(root as ShadowRoot)).toEqual([]);
+  });
+
+  it("hides the update line on pages other than the overview", async () => {
+    const el = await start("/v/1/drives");
+    expect(el.shadowRoot?.querySelector(".mobilebar .title")?.textContent).toBe("Trajets");
+    expect(el.shadowRoot?.querySelector(".mobilebar .updated")).toBeNull();
   });
 });
 

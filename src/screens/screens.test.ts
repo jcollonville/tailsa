@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { AuthRequiredError } from "../api/client.js";
 import { NNBSP } from "../lib/format.js";
-import { a11yProblems, driveDetail, fakeApi, settle } from "../test/fixtures.js";
+import { a11yProblems, driveDetail, fakeApi, settle, summary } from "../test/fixtures.js";
 import "./screen-charge.js";
 import "./screen-drive.js";
 import "./screen-fleet.js";
 import "./screen-list.js";
 import "./screen-overview.js";
+import { ScreenOverview } from "./screen-overview.js";
 import "./screen-stats.js";
 import { bucketLabel, statsCharts } from "./stats-model.js";
 import { listRoute } from "../app/routes.js";
@@ -41,6 +42,49 @@ describe("overview", () => {
     document.addEventListener("ts-auth-required", () => events.push("auth"));
     await mount("screen-overview", { api: fakeApi({ summary: () => Promise.reject(new AuthRequiredError()) }), vehicle: 1 });
     expect(events).toEqual(["auth"]);
+  });
+
+  it("overlays the car render above the charge bar, without intercepting the map", async () => {
+    const { el, root } = await mount("screen-overview", {
+      api: fakeApi({
+        summary: (id) => Promise.resolve({ ...summary(id), image_url: "/renders/test-car.svg" }),
+      }),
+      vehicle: 1,
+    });
+    const image = root.querySelector("ts-car-image.hero-car");
+    expect(image).not.toBeNull();
+    expect((image as HTMLElement & { src: string }).src).toBe("/renders/test-car.svg");
+    expect(image?.getAttribute("aria-hidden")).toBe("true");
+    const charge = root.querySelector(".hero-charge");
+    expect(charge?.querySelector("ts-car-image.hero-car")).toBe(image);
+    expect(charge?.querySelector("ts-battery")).not.toBeNull();
+    const css = [ScreenOverview.styles]
+      .flat(3)
+      .map((sheet) => ("cssText" in sheet ? sheet.cssText : ""))
+      .join("\n");
+    const phone = css.split("@media (max-width: 639.98px)")[1] ?? "";
+    expect(phone).toMatch(/\.hero-car\s*\{[^}]*pointer-events:\s*none/);
+    expect(phone).toMatch(/\.hero-car\s*\{[^}]*right:/);
+    expect(phone).toContain("env(safe-area-inset-right)");
+    expect(css).toMatch(/\.hero-car\s*\{\s*display:\s*none/);
+    expect(el.shadowRoot && a11yProblems(el.shadowRoot)).toEqual([]);
+  });
+
+  it("omits the overlay when the server has no car render", async () => {
+    const { root } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
+    expect(root.querySelector("ts-car-image")).toBeNull();
+  });
+
+  it("announces the update time so the shell can place it under the car name", async () => {
+    const subtitles: string[] = [];
+    const { root, el } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
+    el.addEventListener("ts-subtitle", (event) => subtitles.push(String((event as CustomEvent).detail)));
+    // The first load already happened during mount; listen then refresh again.
+    subtitles.length = 0;
+    await el.refresh();
+    expect(subtitles).toHaveLength(1);
+    expect(subtitles[0]).toMatch(/^Mis à jour /);
+    expect(root.querySelector(".hero-updated")?.textContent).toMatch(/^Mis à jour /);
   });
 });
 

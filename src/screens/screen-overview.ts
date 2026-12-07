@@ -2,6 +2,7 @@ import { css, html, nothing, type PropertyValues } from "lit";
 import type { Summary } from "../api/client.js";
 import { href, listRoute } from "../app/routes.js";
 import "../components/ts-battery.js";
+import "../components/ts-car-image.js";
 import "../components/ts-mini-map.js";
 import "../components/ts-summary-strip.js";
 import { t } from "../i18n/i18n.js";
@@ -84,6 +85,37 @@ export class ScreenOverview extends Screen {
       .status.offline .dot,
       .status.updating .dot {
         background: var(--ts-warning);
+      }
+      .hero-charge {
+        position: relative;
+      }
+      .hero-car {
+        display: none;
+      }
+      .hero-updated {
+        margin: 0;
+      }
+      @media (max-width: 639.98px) {
+        .hero-updated {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          padding: 0;
+          margin: -1px;
+          overflow: hidden;
+          clip: rect(0, 0, 0, 0);
+          white-space: nowrap;
+          border: 0;
+        }
+        .hero-car {
+          display: block;
+          position: absolute;
+          right: max(0px, calc(env(safe-area-inset-right) - var(--ts-space-4)));
+          bottom: 100%;
+          width: min(46%, 11.5rem);
+          pointer-events: none;
+          z-index: 2;
+        }
       }
       .soc {
         margin: 0;
@@ -248,7 +280,11 @@ export class ScreenOverview extends Screen {
     const load = await this.fetch((api) => api.summary(vehicle));
     if (vehicle !== this.vehicle) return;
     this.load = this.settle(this.load, load, quiet);
-    if (!quiet && load.state === "ready") this.announceTitle(carName(load.data));
+    if (load.state === "ready") {
+      const updated = updatedText(load.data.updated_at);
+      if (quiet) this.announceSubtitle(updated);
+      else this.announceTitle(carName(load.data), updated);
+    }
   }
 
   /** Pull-to-refresh: ask for live state, then reload the summary. */
@@ -350,10 +386,15 @@ export class ScreenOverview extends Screen {
           <div class="hero-front">
             <div class="hero-top">
               <p class=${`status ${car.status}`}><span class="dot" aria-hidden="true"></span>${statusLabel(car.status)}</p>
-              <p class="muted">${updatedText(car.updated_at)}</p>
+              <p class="hero-updated muted">${updatedText(car.updated_at)}</p>
             </div>
             <p class="soc">${typeof car.battery_pct === "number" ? `${String(Math.round(car.battery_pct))} %` : "—"}</p>
-            <ts-battery .level=${car.battery_pct ?? null} .limit=${car.limit_pct ?? null} .charging=${car.status === "charging"}></ts-battery>
+            <div class="hero-charge">
+              ${car.image_url
+                ? html`<ts-car-image class="hero-car" src=${car.image_url} alt="" aria-hidden="true"></ts-car-image>`
+                : nothing}
+              <ts-battery .level=${car.battery_pct ?? null} .limit=${car.limit_pct ?? null} .charging=${car.status === "charging"}></ts-battery>
+            </div>
             <p class="metrics">
               ${km ? html`<span>${t("card.range")} <strong>${km}</strong></span>` : nothing}
               ${odo && typeof car.range_km === "number" ? html`<span>${t("live.odometer")} <strong>${odo}</strong></span>` : nothing}

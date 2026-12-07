@@ -336,16 +336,27 @@ export class TailsaApp extends LitElement {
         .mobilebar .bar {
           min-height: 52px;
         }
-        .mobilebar .title {
+        .mobilebar .titles {
           flex: 1;
           min-width: 0;
+          text-align: right;
+        }
+        .mobilebar .title {
           margin: 0;
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
           font-size: var(--ts-text-base);
           font-weight: 600;
-          text-align: right;
+          color: var(--ts-muted);
+        }
+        .mobilebar .updated {
+          margin: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          font-size: var(--ts-text-xs);
+          font-weight: 400;
           color: var(--ts-muted);
         }
         main {
@@ -466,6 +477,8 @@ export class TailsaApp extends LitElement {
   private readonly lastList = new Map<string, string>();
   /** Shown title, from the screen's `ts-title` (mobile top bar). */
   private pageTitle = "";
+  /** Smaller line under the title, from `ts-subtitle` (overview update time). */
+  private pageSubtitle = "";
 
   constructor() {
     super();
@@ -491,6 +504,7 @@ export class TailsaApp extends LitElement {
     addEventListener("click", this.onClick);
     this.addEventListener("ts-navigate", this.onNavigate);
     this.addEventListener("ts-title", this.onTitle);
+    this.addEventListener("ts-subtitle", this.onSubtitle);
     this.addEventListener("ts-auth-required", this.onAuthRequired);
     this.addEventListener("ts-signed-in", this.onSignedIn);
     this.addEventListener("ts-sign-out", this.onSignOut);
@@ -505,6 +519,7 @@ export class TailsaApp extends LitElement {
     removeEventListener("click", this.onClick);
     this.removeEventListener("ts-navigate", this.onNavigate);
     this.removeEventListener("ts-title", this.onTitle);
+    this.removeEventListener("ts-subtitle", this.onSubtitle);
     this.removeEventListener("ts-auth-required", this.onAuthRequired);
     this.removeEventListener("ts-signed-in", this.onSignedIn);
     this.removeEventListener("ts-sign-out", this.onSignOut);
@@ -688,7 +703,14 @@ export class TailsaApp extends LitElement {
     if (!(event instanceof CustomEvent) || typeof event.detail !== "string") return;
     document.title = `${event.detail} · Tailsa`;
     this.pageTitle = event.detail;
+    this.pageSubtitle = "";
     this.announce = event.detail;
+  };
+
+  private readonly onSubtitle = (event: Event) => {
+    if (!(event instanceof CustomEvent) || typeof event.detail !== "string") return;
+    this.pageSubtitle = event.detail;
+    this.requestUpdate();
   };
 
   private readonly onFocusIn = (event: FocusEvent) => {
@@ -879,10 +901,15 @@ export class TailsaApp extends LitElement {
 
   /** Phones: a slim top bar with the wordmark and the page title (the header is hidden). */
   private mobileBar(): TemplateResult {
+    const title = this.state.kind === "ready" ? this.pageTitle : "";
+    const subtitle = this.state.kind === "ready" ? this.pageSubtitle : "";
     return html`<div class="mobilebar">
       <div class="bar">
         <a class="brand" href="/" aria-label=${t("nav.home")}>Tailsa</a>
-        <p class="title" aria-hidden="true">${this.state.kind === "ready" ? this.pageTitle : ""}</p>
+        <div class="titles">
+          <p class="title" aria-hidden="true">${title}</p>
+          ${subtitle !== "" ? html`<p class="updated" aria-hidden="true">${subtitle}</p>` : nothing}
+        </div>
       </div>
     </div>`;
   }

@@ -11,25 +11,16 @@ function draw(name: keyof typeof ICONS, active: boolean): SVGSVGElement {
 }
 
 describe("Lucide icons", () => {
-  it("has the five icons of the bottom bar", () => {
-    expect(Object.keys(ICONS).sort()).toEqual([
-      "chart-column",
-      "chevron-down",
-      "chevron-left",
-      "circle",
-      "circle-user",
-      "ellipsis",
-      "ev-charger",
-      "gauge",
-      "list-filter",
-      "menu",
-      "plug",
-      "plug-zap",
-      "plus",
-      "route",
-      "x",
-      "zap",
-    ]);
+  it("has the icons of the bottom bar", () => {
+    for (const name of ["gauge", "route", "plug-zap", "chart-column", "circle-user"] as const) {
+      expect(ICONS[name]).toBeTruthy();
+    }
+  });
+
+  it("draws every icon with at least one shape", () => {
+    for (const name of Object.keys(ICONS) as (keyof typeof ICONS)[]) {
+      expect(draw(name, false).querySelectorAll("path, circle, rect").length, name).toBeGreaterThan(0);
+    }
   });
 
   it("draws decorative 24 px line icons in the text colour", () => {

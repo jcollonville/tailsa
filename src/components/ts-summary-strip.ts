@@ -24,8 +24,8 @@ export class TsSummaryStrip extends LitElement {
       }
       dl {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-        gap: 12px;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
+        gap: var(--ts-space-4) var(--ts-space-3);
         margin: 0;
       }
       .scroller {
@@ -37,50 +37,35 @@ export class TsSummaryStrip extends LitElement {
       :host([compact]) .scroller {
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
-        mask-image: linear-gradient(90deg, #000 85%, transparent);
+        scrollbar-width: none;
       }
       :host([compact]) dl {
         display: flex;
         flex-wrap: nowrap;
-        gap: 16px;
+        gap: 20px;
         width: max-content;
       }
       :host([compact]) dl > div {
         flex: 0 0 auto;
         min-width: 5.5rem;
       }
-      @media (max-width: 480px) {
-        .scroller {
-          overflow-x: auto;
-          -webkit-overflow-scrolling: touch;
-          mask-image: linear-gradient(90deg, #000 85%, transparent);
-        }
-        dl {
-          display: flex;
-          flex-wrap: nowrap;
-          gap: 16px;
-          width: max-content;
-        }
-        dl > div {
-          flex: 0 0 auto;
-          min-width: 5.5rem;
-        }
-      }
       dt {
-        font-size: 0.8125rem;
+        font-size: var(--ts-text-sm);
         color: var(--ts-muted);
       }
       dd {
         margin: 2px 0 0;
-        font-size: 1.125rem;
+        font-size: var(--ts-text-lg);
         font-weight: 600;
+        letter-spacing: -0.01em;
         font-variant-numeric: tabular-nums;
         overflow-wrap: anywhere;
       }
       .detail {
         display: block;
-        font-size: 0.8125rem;
+        font-size: var(--ts-text-xs);
         font-weight: 400;
+        letter-spacing: 0;
         color: var(--ts-muted);
       }
     `,

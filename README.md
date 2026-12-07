@@ -12,7 +12,8 @@ Tailsa is not affiliated with Tesla, Inc.
 MIT OR Apache-2.0.
 
 The navigation icons come from [Lucide](https://lucide.dev), under the ISC License: see
-[LICENSE-LUCIDE](LICENSE-LUCIDE).
+[LICENSE-LUCIDE](LICENSE-LUCIDE). The Geist typeface (`@fontsource-variable/geist`, bundled with the
+build) is under the SIL Open Font License 1.1, shipped in its package.
 
 ## Development
 
@@ -24,6 +25,11 @@ npm run dev        # Vite dev server; proxies /api and /tiles to TAILSA_DEV_SERV
 npm run check      # lint, typecheck, unit tests, production build
 ```
 
+`../tesla-rs/dev/up.sh` starts the whole stack (Postgres, the server and this dev server) and
+`dev/seed.sh` fills it with test data. `VITE_TAILSA_LIGHT_DOM=1 npm run dev` renders components in the
+light DOM so element pickers can reach inner nodes; styles then leak between components, so the page
+no longer looks like production.
+
 ## Constraints
 
 - The server sends `script-src 'self' 'nonce-…'; style-src 'self'`. The build must not contain inline
@@ -33,7 +39,16 @@ npm run check      # lint, typecheck, unit tests, production build
   require 4.5:1 for text pairs and 3:1 for controls. Type sizes, spacing and radii are in
   `src/theme/global.css` (rem, fluid with `clamp()`), so the system text size scales the whole UI.
 - Controls (`src/theme/shared.ts`): `button` is a secondary action, `.primary` the one main action
-  of a view, `.danger` destructive, `.ghost` quiet; links styled as buttons use `.button`.
+  of a view, `.danger` destructive, `.ghost` quiet; links styled as buttons use `.button`. Building
+  blocks: `.card`, `.group` with `.item` rows (inset grouped list), `.tile.drive|.charge|.dc`
+  (activity icon tiles), `.chip`, `dl.stats`, `.segmented`. Activity colours (`drive`, `charge`, `dc`
+  and their `-soft` tints) are used as accents, never alone to carry meaning.
+- Inline styles: never a `style` attribute (blocked by `style-src 'self'`, Lit's `styleMap` included);
+  use `cssom()` from `src/lib/cssom.ts`, which sets properties through the CSSOM.
+- Layout is mobile first: on phones a top bar (back, compact title once scrolled, car switcher,
+  account) and a bottom bar with the four sections of the car; from 640 px the header with tabs.
+  Details read top-down: map or hero, key figures, then figures, curves (one at a time) and the
+  folded edit and tool sections.
 - Languages: French (reference, `src/i18n/fr.ts`) and English (`src/i18n/en.ts`, same keys, checked by
   the type checker and a test). The system language is used first; Settings can override it on the
   device. All UI text goes through `t("key")`; dates and numbers through `src/lib/format.ts`.

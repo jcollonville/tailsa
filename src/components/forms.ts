@@ -1,5 +1,6 @@
 import { css, html, nothing, type TemplateResult } from "lit";
 import { ifDefined } from "lit/directives/if-defined.js";
+import { t } from "../i18n/i18n.js";
 
 /**
  * Form fields rendered inside the calling screen's own shadow root, so every label and its
@@ -66,7 +67,7 @@ export function field(spec: FieldSpec): TemplateResult {
       aria-describedby=${ifDefined(described || undefined)} aria-invalid=${ifDefined(invalid)} />`;
   }
   return html`<div class="field">
-    <label for=${spec.id}>${labelText(spec)}${spec.required ? html` <span class="muted">(obligatoire)</span>` : nothing}</label>
+    <label for=${spec.id}>${labelText(spec)}${spec.required ? html` <span class="muted">${t("common.required")}</span>` : nothing}</label>
     ${control}
     ${spec.hint ? html`<p class="hint muted" id=${hintId}>${spec.hint}</p>` : nothing}
     ${spec.error ? html`<p class="field-error" id=${errorId}>Erreur : ${spec.error}</p>` : nothing}
@@ -119,6 +120,12 @@ export const formStyles = css`
     display: flex;
     flex-direction: column;
     gap: 6px;
+    min-width: 0;
+  }
+  .field > input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .field > select,
+  .field > textarea {
+    width: 100%;
   }
   .field > label {
     font-size: var(--ts-text-sm);

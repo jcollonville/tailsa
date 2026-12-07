@@ -3,9 +3,10 @@ import { LocaleController, t } from "../i18n/i18n.js";
 import { shared } from "../theme/shared.js";
 import { areaPath, cellText, isTimed, jointGaps, linePath, niceTicks, summarize, tickLabel, type ChartData } from "./chart-model.js";
 
-const WIDTH = 640;
-const HEIGHT = 240;
-const PAD = { top: 12, right: 12, bottom: 28, left: 52 };
+/** Drawing size before the first measure; then the width follows the element (1 unit = 1 px). */
+const DEFAULT_WIDTH = 640;
+const HEIGHT = 200;
+const PAD = { top: 12, right: 8, bottom: 26, left: 40 };
 const DASHES = ["", "7 5", "2 4", "10 4 2 4"];
 
 let nextId = 0;
@@ -30,12 +31,20 @@ export class TsChart extends LitElement {
         margin: 0;
       }
       h3 {
-        margin: 0 0 4px;
-        font-size: 1rem;
-      }
-      .summary {
         margin: 0 0 8px;
-        font-size: 0.875rem;
+        font-size: var(--ts-text-sm);
+        font-weight: 600;
+        color: var(--ts-muted);
+      }
+      /* The text summary is for screen readers (the drawing's description); the table shows the data. */
+      .summary {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
       }
       svg {
         display: block;
@@ -45,11 +54,13 @@ export class TsChart extends LitElement {
       }
       .grid {
         stroke: var(--ts-control-border);
-        stroke-opacity: 0.35;
+        stroke-opacity: 0.25;
+        stroke-dasharray: 3 4;
       }
       .axis {
         fill: var(--ts-muted);
-        font-size: 12px;
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
       }
       .cursor line {
         stroke: var(--ts-text);
@@ -75,7 +86,7 @@ export class TsChart extends LitElement {
       }
       .area {
         fill: var(--c);
-        fill-opacity: 0.28;
+        fill-opacity: 0.2;
         stroke: none;
       }
       .line {
@@ -133,6 +144,8 @@ export class TsChart extends LitElement {
         align-items: center;
         cursor: pointer;
         color: var(--ts-link);
+        font-size: var(--ts-text-sm);
+        font-weight: 550;
       }
       .table-wrap {
         overflow-x: auto;
@@ -154,16 +167,37 @@ export class TsChart extends LitElement {
     `,
   ];
 
-  static override properties = { data: { attribute: false }, cursor: { type: Number } };
+  static override properties = { data: { attribute: false }, cursor: { type: Number }, width: { state: true } };
 
   declare data: ChartData | null;
   /** Index of the shared cursor in `data.x`, drawn as a dashed vertical line; -1 for none. */
   declare cursor: number;
+  /** Drawing width in px, kept equal to the element's width so text stays at its real size. */
+  declare width: number;
+
+  private resize: ResizeObserver | null = null;
 
   constructor() {
     super();
     this.data = null;
     this.cursor = -1;
+    this.width = DEFAULT_WIDTH;
+  }
+
+  override connectedCallback() {
+    super.connectedCallback();
+    if (typeof ResizeObserver === "undefined") return;
+    this.resize = new ResizeObserver((entries) => {
+      const width = Math.round(entries[0]?.contentRect.width ?? 0);
+      if (width > 0 && Math.abs(width - this.width) > 1) this.width = width;
+    });
+    this.resize.observe(this);
+  }
+
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    this.resize?.disconnect();
+    this.resize = null;
   }
 
   private readonly uid = `ts-chart-${String(++nextId)}`;
@@ -179,7 +213,7 @@ export class TsChart extends LitElement {
           <h3 id=${titleId}>${data.title}</h3>
           <p class="summary muted" id=${summaryId}>${summarize(data)}</p>
         </figcaption>
-        <svg viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-labelledby=${titleId} aria-describedby=${summaryId}>
+        <svg viewBox="0 0 ${this.width} ${HEIGHT}" width=${this.width} height=${HEIGHT} role="img" aria-labelledby=${titleId} aria-describedby=${summaryId}>
           ${this.drawing(data)}
         </svg>
         ${data.series.length > 1 || hatched(data) ? this.legend(data) : nothing}
@@ -239,7 +273,7 @@ export class TsChart extends LitElement {
   private drawing(data: ChartData) {
     const values = data.series.flatMap((series) => series.values).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
     if (values.length === 0) {
-      return svg`<text class="axis" x=${WIDTH / 2} y=${HEIGHT / 2} text-anchor="middle">${t("chart.noData")}</text>`;
+      return svg`<text class="axis" x=${this.width / 2} y=${HEIGHT / 2} text-anchor="middle">${t("chart.noData")}</text>`;
     }
     const min = Math.min(...values);
     const max = Math.max(...values);
@@ -251,7 +285,7 @@ export class TsChart extends LitElement {
     const y0 = ticks[0] ?? low;
     const y1 = ticks.at(-1) ?? high;
     const step = ticks.length > 1 ? (ticks[1] ?? 0) - y0 : 1;
-    const plotW = WIDTH - PAD.left - PAD.right;
+    const plotW = this.width - PAD.left - PAD.right;
     const plotH = HEIGHT - PAD.top - PAD.bottom;
     const sy = (value: number) => PAD.top + plotH - ((value - y0) / (y1 - y0 || 1)) * plotH;
     const xs = data.x;
@@ -262,7 +296,8 @@ export class TsChart extends LitElement {
       !isTimed(data)
         ? (_x: number, index = 0) => PAD.left + (index + 0.5) * (plotW / slots)
         : (x: number) => PAD.left + ((x - xMin) / (xMax - xMin || 1)) * plotW;
-    const labelEvery = Math.max(1, Math.ceil(xs.length / 8));
+    // About one label per 64 px, so short times never overlap on a phone.
+    const labelEvery = Math.max(1, Math.ceil(xs.length / Math.max(2, Math.floor(plotW / 64))));
     return svg`
       <defs>
         ${data.series.map(
@@ -275,7 +310,7 @@ export class TsChart extends LitElement {
       </defs>
       ${isTimed(data) ? this.gaps(data, sx) : nothing}
       ${ticks.map(
-        (tick) => svg`<line class="grid" x1=${PAD.left} x2=${WIDTH - PAD.right} y1=${sy(tick)} y2=${sy(tick)}></line>
+        (tick) => svg`<line class="grid" x1=${PAD.left} x2=${this.width - PAD.right} y1=${sy(tick)} y2=${sy(tick)}></line>
           <text class="axis" x=${PAD.left - 6} y=${sy(tick) + 4} text-anchor="end">${tickLabel(tick, step)}</text>`,
       )}
       ${xs.map((x, index) =>

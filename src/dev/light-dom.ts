@@ -1,6 +1,10 @@
 /**
- * Dev-only: render Lit into the light DOM so tools (Cursor picker, etc.) can
+ * Dev-only, opt-in: render Lit into the light DOM so tools (Cursor picker, etc.) can
  * select inner nodes. Production and Vitest keep Shadow DOM.
+ *
+ * Off by default: without shadow roots, every component's element rules (`a`, `button`,
+ * `.card`…) apply to the whole page, so the dev view no longer matches production.
+ * Turn it on with `VITE_TAILSA_LIGHT_DOM=1 npm run dev`.
  *
  * Must be imported before any LitElement subclass modules.
  */
@@ -47,6 +51,6 @@ function install(): void {
   console.info("[tailsa] light DOM enabled (dev only)");
 }
 
-if (import.meta.env.DEV) {
+if (import.meta.env.DEV && import.meta.env["VITE_TAILSA_LIGHT_DOM"] === "1") {
   install();
 }

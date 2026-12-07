@@ -172,6 +172,14 @@ export const en: Messages = {
   "overview.noCharge": "No charge recorded.",
   "overview.allCharges": "All charges",
   "overview.month": "This month",
+  "overview.recent": "Recent activity",
+  "overview.vehicle": "Vehicle",
+  "overview.seeAll": "See all",
+  "overview.power": "Power",
+  "overview.added": "Added",
+  "overview.toLimit": (limit) => `To ${limit}`,
+  "overview.speed": "Speed",
+  "overview.range": "range",
   "suspects.title": "Possibly split drives",
   "suspects.describe": (a, b, c, d, day) => `the drive from ${a} to ${b} and the one from ${c} to ${d} on ${day}`,
   "suspects.intro": "Two drives close together, at the same place, are often a single drive split by a signal loss.",
@@ -266,6 +274,9 @@ export const en: Messages = {
   "stats.costPerKm": "Cost per km",
   "stats.quality": "Data quality",
   "stats.drivesNoEnergy": (count) => `Drives without energy: ${String(count)}`,
+  "stats.gapDays": (count) => `Days without a GPS position (last 30 days): ${String(count)}`,
+  "stats.latest": "Last full period",
+  "stats.change": (percent, up) => `${up ? "up" : "down"} ${percent}`,
   "stats.chargesNoEnergy": (count) => `Charges without energy: ${String(count)}`,
   "stats.points": "GPS positions by source (last 30 days)",
   "stats.source": "Source",
@@ -684,7 +695,7 @@ export const en: Messages = {
   "refusal.generic": "The server refused this change.",
   "refusal.wheel": "These wheels are not offered for this car.",
 
-  "nav.overviewShort": "Overview",
+  "nav.overviewShort": "Car",
 
   // API v2 values
   "status.driving": "Driving",

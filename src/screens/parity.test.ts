@@ -128,7 +128,7 @@ describe("drive list filters", () => {
       }),
       route: listRoute("drives", 1),
     });
-    expect(root.querySelector("ts-summary-strip")).not.toBeNull();
+    expect(root.querySelector("section[aria-label] dl.totals dt")).not.toBeNull();
     expect(root.querySelector("#totals")).toBeNull();
     expect(root.querySelector("a[rel=next]")).toBeNull();
     expect(root.querySelector(".pager")).toBeNull();

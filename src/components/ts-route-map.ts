@@ -73,8 +73,8 @@ export class TsRouteMap extends LitElement {
       }
       .frame {
         position: relative;
-        height: 320px;
-        border-radius: 14px;
+        height: var(--map-height, clamp(240px, 42vh, 380px));
+        border-radius: var(--map-radius, var(--ts-radius));
         overflow: hidden;
         background: var(--ts-surface-2);
       }

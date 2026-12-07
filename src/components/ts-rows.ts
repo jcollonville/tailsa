@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing, svg } from "lit";
+import { cssom } from "../lib/cssom.js";
 import { LocaleController, t } from "../i18n/i18n.js";
 import type { Charge, ChargeRow, Drive, DriveRow } from "../api/client.js";
 import { chargeKind, type ChargeKind } from "../lib/charge-kind.js";
@@ -9,175 +10,110 @@ import { icon, type IconName } from "./icons.js";
 export type { RecentView as Recent } from "../lib/describe.js";
 import type { RecentView as Recent } from "../lib/describe.js";
 
-const rowStyles = css`
+/** Shared by drive and charge rows: a list item inside a grouped list (`.group` of the screen). */
+const baseRowStyles = css`
   :host {
     display: block;
   }
   a {
     display: grid;
-    grid-template-columns: 4.5rem minmax(0, 1fr) auto;
-    grid-template-areas:
-      "times route figures"
-      "times stats stats";
-    gap: 4px 12px;
-    min-height: 44px;
-    padding: 12px;
-    border-radius: var(--ts-radius);
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 12px;
+    row-gap: 2px;
+    align-items: start;
+    min-height: 64px;
+    padding: 12px var(--ts-space-4);
     color: inherit;
     text-decoration: none;
-    background: var(--ts-surface);
-    border: 1px solid var(--ts-hairline);
-    box-shadow: var(--ts-shadow-1);
+    transition: background-color 0.15s var(--ts-ease);
   }
   a:hover {
-    border-color: var(--ts-control-border);
-    box-shadow: var(--ts-shadow-2);
+    background: color-mix(in srgb, var(--ts-surface-2) 55%, transparent);
   }
-  .times {
-    grid-area: times;
-    display: flex;
-    flex-direction: column;
-    font-variant-numeric: tabular-nums;
+  a:active {
+    background: var(--ts-surface-2);
   }
-  .route {
-    grid-area: route;
-    display: flex;
-    flex-direction: column;
+  a:focus-visible {
+    outline-offset: -3px;
+    border-radius: var(--ts-radius);
+  }
+  .tile {
+    grid-row: 1 / span 3;
+    margin-top: 2px;
+  }
+  .title {
     min-width: 0;
-  }
-  .route span {
+    font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .route .lead {
-    color: var(--ts-muted);
-  }
-  .figures {
-    grid-area: figures;
+  .figure {
+    font-size: var(--ts-text-base);
+    font-weight: 650;
+    letter-spacing: -0.01em;
     text-align: right;
-    display: flex;
-    flex-direction: column;
+    white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
-  .figure {
+  .when,
+  .side {
+    font-size: var(--ts-text-sm);
+    color: var(--ts-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .side {
+    text-align: right;
+    white-space: nowrap;
+  }
+  .live {
+    color: var(--ts-charge);
     font-weight: 600;
   }
+`;
+
+const rowStyles = css`
+  .title .lead {
+    color: var(--ts-muted);
+    font-weight: 450;
+  }
   .stats {
-    grid-area: stats;
+    grid-column: 2 / span 2;
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 16px;
+    gap: 2px 12px;
     font-size: var(--ts-text-sm);
+    font-variant-numeric: tabular-nums;
   }
-  .stats-compact {
+  .stats-full {
     display: none;
   }
   .label {
     color: var(--ts-muted);
     margin-right: 4px;
   }
-  .chip {
-    display: inline-block;
-    padding: 0 6px;
-    border-radius: 6px;
-    border: 1px solid currentColor;
-    font-size: 0.75rem;
-    font-weight: 700;
+  .temp {
+    color: var(--ts-muted);
   }
-  @media (max-width: 480px) {
-    a {
-      grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-areas:
-        "times figures"
-        "route route"
-        "stats stats";
-    }
-    .times {
-      flex-direction: row;
-      gap: 8px;
-    }
+  @media (min-width: 720px) {
     .stats-full {
-      display: none;
+      display: flex;
     }
     .stats-compact {
-      display: flex;
-      align-items: center;
-      gap: 8px;
+      display: none;
     }
   }
 `;
 
-/** Charge list card: times + place | energy + duration, full-width SoC bar at the bottom. */
+/** Charge row: place and energy, times and duration, then the state-of-charge span. */
 const chargeRowStyles = css`
-  :host {
-    display: block;
-  }
-  a {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "meta figures"
-      "soc soc";
-    gap: 10px 12px;
-    min-height: 44px;
-    padding: 12px 12px 10px;
-    border-radius: var(--ts-radius);
-    color: inherit;
-    text-decoration: none;
-    background: var(--ts-surface);
-    border: 1px solid var(--ts-hairline);
-    box-shadow: var(--ts-shadow-1);
-  }
-  a:hover {
-    border-color: var(--ts-control-border);
-    box-shadow: var(--ts-shadow-2);
-  }
-  .meta {
-    grid-area: meta;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-  .when {
-    font-variant-numeric: tabular-nums;
-    font-size: var(--ts-text-sm);
-    color: var(--ts-muted);
-  }
-  .place {
-    font-weight: 500;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .figures {
-    grid-area: figures;
-    text-align: right;
-    display: flex;
-    flex-direction: column;
-    font-variant-numeric: tabular-nums;
-  }
-  .figure {
-    font-weight: 600;
-  }
   .soc-foot {
-    grid-area: soc;
+    grid-column: 2 / span 2;
     display: flex;
     align-items: flex-end;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
-  }
-  .kind {
-    display: inline-flex;
-    align-items: center;
-    flex: 0 0 auto;
-    padding-bottom: 1px;
-    color: var(--ts-text);
-  }
-  .kind svg {
-    width: 1.125rem;
-    height: 1.125rem;
+    margin-top: 2px;
   }
   .soc-track {
     position: relative;
@@ -191,6 +127,7 @@ const chargeRowStyles = css`
     height: 1rem;
     pointer-events: none;
     font-size: 0.6875rem;
+    font-weight: 550;
     font-variant-numeric: tabular-nums;
     color: var(--ts-muted);
   }
@@ -199,10 +136,27 @@ const chargeRowStyles = css`
     top: 0;
     transform: translateX(-50%);
   }
+  .soc-marks span:first-child {
+    transform: translateX(-100%);
+    padding-right: 3px;
+  }
+  .soc-marks span:last-child {
+    transform: none;
+    padding-left: 3px;
+  }
   .soc {
     display: block;
     width: 100%;
     height: 6px;
+  }
+  .soc .track {
+    fill: var(--ts-surface-2);
+  }
+  .soc .span {
+    fill: var(--ts-charge);
+  }
+  [data-tone="dc"] .soc .span {
+    fill: var(--ts-dc);
   }
 `;
 
@@ -241,18 +195,11 @@ function outsideTemp(celsius: number | null | undefined): string {
   return typeof celsius === "number" && Number.isFinite(celsius) ? unit(celsius, 0, "°C") : t("rows.notMeasured");
 }
 
-function times(startAt: string, endAt: string | null | undefined, timeZone: string) {
-  return html`<span class="times">
-    <time datetime=${startAt}>${clock(startAt, timeZone)}</time>
-    <span class="muted">${endAt ? clock(endAt, timeZone) : "en cours"}</span>
-  </span>`;
-}
-
 /** One drive in a day list. The whole row is a single link. */
 export class TsDriveRow extends LitElement {
   /** Re-render when the language changes. */
   protected readonly i18n = new LocaleController(this);
-  static override styles = [shared, rowStyles];
+  static override styles = [shared, baseRowStyles, rowStyles];
   static override properties = { drive: { attribute: false }, href: {}, timeZone: { attribute: "time-zone" } };
 
   declare drive: Drive | DriveRow | null;
@@ -272,21 +219,24 @@ export class TsDriveRow extends LitElement {
     const from = place(drive.start_address, drive.start_geofence)?.name ?? t("rows.unknownPlace");
     const to = drive.end_at ? (place(drive.end_address, drive.end_geofence)?.name ?? t("rows.unknownPlace")) : t("rows.onTheWay");
     const wh = efficiency(drive.energy_used_kwh, drive.distance_km);
+    const end = drive.end_at ? clock(drive.end_at, this.timeZone) : t("rows.onTheWay");
     return html`<a href=${this.href}>
-      ${times(drive.start_at, drive.end_at, this.timeZone)}
-      <span class="route"><span class="start"><span class="lead">${t("drive.from")} </span>${from}</span><span class="end"><span class="lead">${t("drive.to")} </span>${to}</span></span>
-      <span class="figures">
-        <span class="figure">${fmt.distance(drive.distance_km)}</span>
-        <span class="muted">${duration(drive.duration_s)}</span>
-      </span>
+      <span class="tile drive" aria-hidden="true">${icon("route")}</span>
+      <span class="title route"
+        ><span class="start">${from}</span><span class="lead"> → </span><span class="end">${to}</span></span
+      >
+      <span class="figure">${fmt.distance(drive.distance_km)}</span>
+      <span class="when"><time datetime=${drive.start_at}>${clock(drive.start_at, this.timeZone)}</time> – ${end}</span>
+      <span class="side">${duration(drive.duration_s)}</span>
       <span class="stats stats-full">
         <span><span class="label">${t("rows.energy")}</span>${fmt.energy(drive.energy_used_kwh)}</span>
         <span><span class="label">${t("rows.consumption")}</span>${wh === null ? "—" : unit(wh, 0, "Wh/km")}</span>
         <span><span class="label">${t("rows.outside")}</span><span class="temp muted">${outsideTemp(drive.outside_temp_avg_c)}</span></span>
         <span><span class="label">${t("rows.battery")}</span>${batterySpan(drive.start_battery_level, drive.end_battery_level)}</span>
       </span>
-      <span class="stats stats-compact">
+      <span class="stats stats-compact muted">
         <span>${batterySpan(drive.start_battery_level, drive.end_battery_level)}${wh === null ? nothing : html` (${unit(wh, 0, "Wh/km")})`}</span>
+        ${typeof drive.outside_temp_avg_c === "number" ? html`<span class="temp">${outsideTemp(drive.outside_temp_avg_c)}</span>` : nothing}
       </span>
     </a>`;
   }
@@ -296,7 +246,7 @@ export class TsDriveRow extends LitElement {
 export class TsChargeRow extends LitElement {
   /** Re-render when the language changes. */
   protected readonly i18n = new LocaleController(this);
-  static override styles = [shared, chargeRowStyles];
+  static override styles = [shared, baseRowStyles, chargeRowStyles];
   static override properties = { charge: { attribute: false }, href: {}, timeZone: { attribute: "time-zone" } };
 
   declare charge: Charge | ChargeRow | null;
@@ -318,18 +268,17 @@ export class TsChargeRow extends LitElement {
     const figure = typeof added === "number" ? `+${fmt.energy(added)}` : charge.end_at ? "—" : t("rows.inProgress");
     const kind = chargeKind(charge);
     const endLabel = charge.end_at ? clock(charge.end_at, this.timeZone) : t("rows.inProgress");
+    const tone = kind === "dc" || kind === "supercharger" ? "dc" : "charge";
     return html`<a href=${this.href}>
-      <span class="meta">
-        <span class="when"
-          ><time datetime=${charge.start_at}>${clock(charge.start_at, this.timeZone)}</time>
-          → ${charge.end_at ? html`<time datetime=${charge.end_at}>${endLabel}</time>` : endLabel}</span
-        >
-        <span class="place">${where}</span>
-      </span>
-      <span class="figures">
-        <span class="figure">${figure}</span>
-        <span class="muted">${duration(charge.duration_s)}</span>
-      </span>
+      <span class=${`tile ${tone}`} aria-hidden="true">${icon(iconFor(kind))}</span>
+      <span class="title place">${where}</span>
+      <span class=${charge.end_at ? "figure" : "figure live"}>${figure}</span>
+      <span class="when"
+        ><time datetime=${charge.start_at}>${clock(charge.start_at, this.timeZone)}</time> – ${charge.end_at
+          ? html`<time datetime=${charge.end_at}>${endLabel}</time>`
+          : html`<span class="live">${endLabel}</span>`}</span
+      >
+      <span class="side">${duration(charge.duration_s)}</span>
       ${chargeSocFoot(kind, charge.start_battery_level, charge.end_battery_level)}
     </a>`;
   }
@@ -440,8 +389,8 @@ export function socBar(start: number | null | undefined, end: number | null | un
   const low = Math.max(0, Math.min(100, Math.min(start, end)));
   const high = Math.max(start, end);
   return svg`<svg class="soc" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true" width="100%" height="6">
-    <rect x="0" y="0" width="100" height="6" rx="3" fill="var(--ts-surface-2)"></rect>
-    <rect x=${low.toFixed(1)} y="0" width=${Math.max(1.5, high - low).toFixed(1)} height="6" rx="3" fill="var(--ts-accent)"></rect>
+    <rect class="track" x="0" y="0" width="100" height="6" rx="3" fill="var(--ts-surface-2)"></rect>
+    <rect class="span" x=${low.toFixed(1)} y="0" width=${Math.max(1.5, high - low).toFixed(1)} height="6" rx="3" fill="var(--ts-accent)"></rect>
   </svg>`;
 }
 
@@ -455,12 +404,12 @@ function chargeSocFoot(
   const marks =
     typeof start === "number" && typeof end === "number"
       ? html`<div class="soc-marks" aria-hidden="true">
-          <span style="left: ${Math.max(0, Math.min(100, start)).toFixed(1)}%">${number(start, 0)}</span>
-          <span style="left: ${Math.max(0, Math.min(100, end)).toFixed(1)}%">${number(end, 0)}</span>
+          <span ${cssom({ left: `${Math.max(0, Math.min(100, Math.min(start, end))).toFixed(1)}%` })}>${number(Math.min(start, end), 0)}</span>
+          <span ${cssom({ left: `${Math.max(0, Math.min(100, Math.max(start, end))).toFixed(1)}%` })}>${fmt.percent(Math.max(start, end))}</span>
         </div>`
       : nothing;
-  return html`<span class="soc-foot">
-    <span class="kind" data-kind=${kind} aria-label=${labelFor(kind)}>${icon(iconFor(kind))}</span>
+  return html`<span class="soc-foot" data-tone=${kind === "dc" || kind === "supercharger" ? "dc" : "charge"}>
+    <span class="kind visually-hidden" data-kind=${kind}>${labelFor(kind)}</span>
     <span class="soc-track">${marks}${bar === nothing ? html`<span class="soc"></span>` : bar}</span>
   </span>`;
 }

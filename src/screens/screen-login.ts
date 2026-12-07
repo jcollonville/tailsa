@@ -15,8 +15,33 @@ export class ScreenLogin extends Screen {
     formStyles,
     css`
       .login {
-        max-width: 480px;
-        margin: 24px auto;
+        max-width: 440px;
+        margin: clamp(8px, 6vh, 64px) auto 24px;
+        padding: var(--ts-space-6) var(--ts-space-5);
+        border-radius: var(--ts-radius-lg);
+      }
+      .login .mark {
+        display: block;
+        width: 52px;
+        height: 52px;
+        margin-bottom: var(--ts-space-4);
+        border-radius: 16px;
+        background:
+          linear-gradient(white, white) 50% 64% / 7px 20px no-repeat,
+          linear-gradient(white, white) 50% 30% / 22px 7px no-repeat,
+          linear-gradient(140deg, var(--ts-accent) 20%, var(--ts-charge) 120%);
+        box-shadow: 0 10px 24px color-mix(in srgb, var(--ts-accent) 35%, transparent);
+      }
+      .login h1 {
+        margin: 0 0 var(--ts-space-5);
+      }
+      .login form.edit {
+        max-width: none;
+      }
+      .login button.primary {
+        width: 100%;
+        min-height: 50px;
+        font-size: var(--ts-text-base);
       }
     `,
   ];
@@ -47,6 +72,7 @@ export class ScreenLogin extends Screen {
 
   override render() {
     return html`<div class="card login">
+      <span class="mark" aria-hidden="true"></span>
       <h1>${t("login.title")}</h1>
       <form class="edit" id="login-form" novalidate @submit=${this.onSubmit}>
         ${this.error === "" ? nothing : html`<p class="form-alert" role="alert" tabindex="-1">${this.error}</p>`}

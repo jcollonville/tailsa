@@ -2,6 +2,7 @@ import { css, html, nothing } from "lit";
 import type { Me, Vehicle } from "../api/client.js";
 import { href } from "../app/routes.js";
 import { t } from "../i18n/i18n.js";
+import { icon, type IconName } from "../components/icons.js";
 import { Screen } from "./common.js";
 
 /** Account hub: links to fleet, settings, Tesla connection, and admin screens. */
@@ -9,69 +10,54 @@ export class ScreenProfile extends Screen {
   static override styles = [
     ...Screen.styles,
     css`
-      .group {
-        margin: 0;
-        padding: 0;
-        list-style: none;
-        border-top: 1px solid var(--ts-hairline);
+      .who {
+        display: flex;
+        align-items: center;
+        gap: var(--ts-space-4);
       }
-      .group + .label,
-      .label + .group {
-        margin-top: var(--ts-space-5);
+      .who .avatar {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        background: linear-gradient(140deg, var(--ts-accent) 10%, var(--ts-charge) 130%);
+        color: var(--ts-on-accent);
+        font-size: var(--ts-text-xl);
+        font-weight: 650;
+        text-transform: uppercase;
+      }
+      .who h1 {
+        margin: 0;
+      }
+      .who p {
+        margin: 2px 0 0;
+        color: var(--ts-muted);
       }
       .label {
-        margin: 0 0 var(--ts-space-2);
-        font-size: var(--ts-text-sm);
+        margin: var(--ts-space-3) 0 calc(-1 * var(--ts-space-2)) var(--ts-space-4);
+        font-size: var(--ts-text-xs);
         font-weight: 600;
         color: var(--ts-muted);
         text-transform: uppercase;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.06em;
       }
-      .group li {
-        border-bottom: 1px solid var(--ts-hairline);
-      }
-      .group a,
-      .group button {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        width: 100%;
-        min-height: 48px;
-        padding: 10px 0;
-        border: 0;
-        background: none;
-        color: var(--ts-text);
-        font: inherit;
+      .group .item {
         font-weight: 500;
-        text-align: left;
-        text-decoration: none;
-        cursor: pointer;
       }
-      .group a:hover,
-      .group button:hover {
-        color: var(--ts-accent);
+      .group .tile {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
       }
-      .group .chevron {
-        color: var(--ts-muted);
-        font-weight: 400;
-      }
-      .who {
-        margin: 0 0 var(--ts-space-4);
-        color: var(--ts-muted);
-      }
-      .account-line {
-        display: block;
-        padding: 10px 0;
-        min-height: 48px;
-        line-height: 28px;
+      .group .tile svg {
+        width: 18px;
+        height: 18px;
       }
       .sign-out {
-        margin-top: var(--ts-space-6);
-        color: var(--ts-danger);
-      }
-      .sign-out:hover {
-        color: var(--ts-danger);
+        width: 100%;
+        margin-top: var(--ts-space-3);
       }
     `,
   ];
@@ -105,41 +91,42 @@ export class ScreenProfile extends Screen {
     const me = this.me;
     if (me === null) return nothing;
     const multi = this.vehicles.length > 1;
-    const row = (target: string, label: string) =>
+    const row = (target: string, label: string, name: IconName) =>
       html`<li>
-        <a href=${target}><span>${label}</span><span class="chevron" aria-hidden="true">›</span></a>
+        <a class="item" href=${target}><span class="tile" aria-hidden="true">${icon(name)}</span><span class="label-text">${label}</span></a>
       </li>`;
     return html`<div class="stack">
-      <h1>${t("profile.heading")}</h1>
-      <p class="who">${t("profile.signedInAs", me.username)}</p>
+      <div class="who">
+        <span class="avatar" aria-hidden="true">${Array.from(me.username)[0] ?? "?"}</span>
+        <div>
+          <h1>${t("profile.heading")}</h1>
+          <p>${t("profile.signedInAs", me.username)}</p>
+        </div>
+      </div>
 
       <p class="label">${t("profile.sectionAccount")}</p>
       <ul class="group">
-        ${multi ? row(href({ name: "home" }), t("nav.fleet")) : nothing}
+        ${multi ? row(href({ name: "home" }), t("nav.fleet"), "layout-grid") : nothing}
         <li>
-          <span class="account-line muted">${t("nav.accounts")}: ${me.username}</span>
+          <div class="item"><span class="tile" aria-hidden="true">${icon("circle-user")}</span><span class="label-text muted">${t("nav.accounts")}: ${me.username}</span></div>
         </li>
       </ul>
 
       <p class="label">${t("profile.sectionSettings")}</p>
       <ul class="group">
-        ${row(href({ name: "settings" }), t("nav.settings"))}
-        ${row(href({ name: "connection", vehicle: null }), t("nav.connection"))}
+        ${row(href({ name: "settings" }), t("nav.settings"), "sliders")}
+        ${row(href({ name: "connection", vehicle: null }), t("nav.connection"), "link")}
       </ul>
 
       ${me.admin
         ? html`<p class="label">${t("profile.sectionAdmin")}</p>
             <ul class="group">
-              ${row(href({ name: "system" }), t("nav.system"))}
-              ${row(href({ name: "security" }), t("nav.security"))}
+              ${row(href({ name: "system" }), t("nav.system"), "server")}
+              ${row(href({ name: "security" }), t("nav.security"), "shield-check")}
             </ul>`
         : nothing}
 
-      <ul class="group">
-        <li>
-          <button type="button" class="sign-out" @click=${this.onSignOut}>${t("nav.signOut")}</button>
-        </li>
-      </ul>
+      <button type="button" class="danger sign-out" @click=${this.onSignOut}>${icon("log-out")}${t("nav.signOut")}</button>
     </div>`;
   }
 

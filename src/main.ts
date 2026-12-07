@@ -1,3 +1,4 @@
+import "@fontsource-variable/geist/wght.css";
 import "virtual:tailsa-tokens.css";
 import "./theme/global.css";
 import "./dev/light-dom.js";

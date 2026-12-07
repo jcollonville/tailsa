@@ -86,7 +86,7 @@ describe("<ts-chart>", () => {
 describe("<ts-battery>", () => {
   it("announces level, limit and charging in text", async () => {
     const { root } = await mount("ts-battery", { level: 72, limit: 80, charging: true });
-    expect(root.querySelector("svg")?.getAttribute("aria-label")).toBe("Batterie 72 %, limite de charge 80 %, en charge");
+    expect(root.querySelector("[role=img]")?.getAttribute("aria-label")).toBe("Batterie 72 %, limite de charge 80 %, en charge");
   });
 });
 
@@ -162,6 +162,7 @@ describe("rows and cards", () => {
     expect(root.querySelector("h2")?.textContent).toContain("Voiture A");
     expect(root.querySelector(".chip")?.textContent).toContain("Garée");
     expect(root.querySelector("dl")?.textContent).toContain("Verrouillées");
+    expect(root.querySelector("dl")?.textContent).toContain("Distance");
     expect(a11yProblems(root)).toEqual([]);
   });
 

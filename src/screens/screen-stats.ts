@@ -1,4 +1,4 @@
-import { html, nothing, type PropertyValues } from "lit";
+import { css, html, nothing, type PropertyValues } from "lit";
 import type { Bucket, Quality, TempBin } from "../api/client.js";
 import { href, type Route } from "../app/routes.js";
 import { confirmDialog, openDialog, type Confirmation } from "../components/confirm.js";
@@ -9,12 +9,47 @@ import { duration, fmt, number, unit } from "../lib/format.js";
 import { t } from "../i18n/i18n.js";
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 import { bucketLabel, bucketTitle, statsCharts } from "./stats-model.js";
+import { detailStyles } from "./detail-styles.js";
+import { icon } from "../components/icons.js";
 
 type StatsRoute = Extract<Route, { name: "stats" }>;
 
-/** Statistics by week, month or year: seven charts and the detailed table. */
+/** Statistics by week, month or year: the latest period at a glance, seven charts, then the detailed table. */
 export class ScreenStats extends Screen {
-  static override styles = [...Screen.styles, formStyles];
+  static override styles = [
+    ...Screen.styles,
+    formStyles,
+    detailStyles,
+    css`
+      ts-tabs {
+        display: block;
+      }
+      .current h2 {
+        display: grid;
+        gap: 2px;
+        margin: 0 0 var(--ts-space-4);
+      }
+      .current dd {
+        font-size: var(--ts-text-xl);
+      }
+      .delta {
+        display: block;
+        margin-top: 2px;
+        font-size: var(--ts-text-xs);
+        font-weight: 550;
+        color: var(--ts-muted);
+      }
+      .delta.good {
+        color: var(--ts-success);
+      }
+      .delta.bad {
+        color: var(--ts-danger);
+      }
+      details.fold ul {
+        padding-left: 1.2em;
+      }
+    `,
+  ];
   static override properties = {
     ...Screen.properties,
     route: { attribute: false },
@@ -78,11 +113,12 @@ export class ScreenStats extends Screen {
         if (buckets.length === 0) return html`<p class="notice">${t("stats.empty")}</p>${tools}`;
         const charts = statsCharts(buckets, bins, route.period, timeZone);
         const rows = [...buckets].reverse();
-        return html`<div class="grid-2">
+        return html`${this.current(buckets, route.period, timeZone)}
+          <div class="grid-2">
             ${charts.map((chart) => html`<div class="card"><ts-chart .data=${chart}></ts-chart></div>`)}
           </div>
-          <section class="card" aria-labelledby="detail">
-            <h2 id="detail">${t("stats.detail")}</h2>
+          <details class="card fold">
+            <summary><span class="tile" aria-hidden="true">${icon("calendar")}</span><h2 id="detail">${t("stats.detail")}</h2></summary>
             <div class="table-wrap" tabindex="0" role="region" aria-labelledby="detail">
               <table>
                 <thead>
@@ -117,21 +153,50 @@ export class ScreenStats extends Screen {
                 </tbody>
               </table>
             </div>
-          </section>
+          </details>
           ${tools}`;
       })}
       ${confirmDialog(this, this.busy)}
     </div>`;
   }
 
+  /** The latest period at a glance, each figure against the period before. */
+  private current(buckets: Bucket[], period: StatsRoute["period"], timeZone: string) {
+    // The newest bucket is the period still running: show the last complete one, against the one before.
+    const last = buckets.length > 1 ? buckets.at(-2) : buckets.at(-1);
+    if (last === undefined) return nothing;
+    const before = buckets.length > 2 ? (buckets.at(-3) ?? null) : null;
+    const delta = (now: number | null | undefined, then: number | null | undefined, lowerIsBetter = false) => {
+      if (typeof now !== "number" || typeof then !== "number" || then === 0) return nothing;
+      const change = ((now - then) / Math.abs(then)) * 100;
+      if (!Number.isFinite(change) || Math.abs(change) < 0.5) return nothing;
+      const tone = lowerIsBetter ? (change < 0 ? "good" : "bad") : "";
+      return html`<small class=${`delta ${tone}`}
+        ><span aria-hidden="true">${change > 0 ? "↑" : "↓"}</span> ${t("stats.change", fmt.percent(Math.abs(change)), change > 0)}</small
+      >`;
+    };
+    const items = [
+      { label: t("stats.distance"), value: fmt.distance(last.distance_km), delta: delta(last.distance_km, before?.distance_km) },
+      { label: t("stats.consumption"), value: fmt.whPerKm(last.wh_per_km), delta: delta(last.wh_per_km, before?.wh_per_km, true) },
+      { label: t("stats.energyCharged"), value: fmt.energy(last.energy_charged_kwh), delta: delta(last.energy_charged_kwh, before?.energy_charged_kwh) },
+      { label: t("stats.cost"), value: fmt.money(last.charge_cost), delta: delta(last.charge_cost, before?.charge_cost, true) },
+    ];
+    return html`<section class="card current" aria-labelledby="current">
+      <h2 id="current"><span class="eyebrow">${t("stats.latest")}</span>${bucketLabel(last.start, period, timeZone)}</h2>
+      <dl class="stats">
+        ${items.map((item) => html`<div><dt>${item.label}</dt><dd>${item.value}${item.delta}</dd></div>`)}
+      </dl>
+    </section>`;
+  }
+
   private tools(route: StatsRoute, quality: Quality) {
     const csv = new URLSearchParams({ period: route.period, count: String(route.count) });
-    return html`<section class="card" aria-labelledby="quality">
-        <h2 id="quality">${t("stats.quality")}</h2>
+    return html`<details class="card fold">
+        <summary><span class="tile" aria-hidden="true">${icon("activity")}</span><h2 id="quality">${t("stats.quality")}</h2></summary>
         <ul>
           <li>${t("stats.drivesNoEnergy", quality.drives_without_energy)}</li>
           <li>${t("stats.chargesNoEnergy", quality.charges_without_energy)}</li>
-          <li>Jours sans position GPS (30 derniers jours) : ${String(quality.gap_days)}</li>
+          <li>${t("stats.gapDays", quality.gap_days)}</li>
         </ul>
         ${quality.points.length > 0
           ? html`<div class="table-wrap" tabindex="0" role="region" aria-labelledby="points-caption">
@@ -142,9 +207,9 @@ export class ScreenStats extends Screen {
               </table>
             </div>`
           : nothing}
-      </section>
-      <section class="card" aria-labelledby="stats-tools">
-        <h2 id="stats-tools">${t("stats.tools")}</h2>
+      </details>
+      <details class="card fold">
+        <summary><span class="tile" aria-hidden="true">${icon("sliders")}</span><h2 id="stats-tools">${t("stats.tools")}</h2></summary>
         <div class="actions">
           <a class="button" href=${`/v/${String(route.vehicle)}/stats.csv?${csv.toString()}`} download>${t("stats.export")}</a>
           <button type="button" ?disabled=${this.busy}
@@ -158,7 +223,7 @@ export class ScreenStats extends Screen {
               };
             }}>${t("stats.recomputeAll")}</button>
         </div>
-      </section>`;
+      </details>`;
   }
 
   private async recompute() {

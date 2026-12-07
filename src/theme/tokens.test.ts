@@ -19,10 +19,10 @@ describe("colour tokens", () => {
   it("checks the bottom bar icons (muted / accent on surface) and menu current tint reach 3:1", () => {
     expect(UI_PAIRS).toContainEqual(["muted", "surface"]);
     expect(UI_PAIRS).toContainEqual(["accent", "surface"]);
-    expect(UI_PAIRS).toContainEqual(["accent", "nav-active"]);
+    expect(UI_PAIRS).toContainEqual(["nav-ink", "nav-active"]);
     for (const theme of Object.values(themes)) {
       expect(contrastRatio(theme.accent, theme.surface)).toBeGreaterThanOrEqual(3);
-      expect(contrastRatio(theme.accent, theme["nav-active"])).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(theme["nav-ink"], theme["nav-active"])).toBeGreaterThanOrEqual(4.5);
     }
   });
 

@@ -33,7 +33,8 @@ describe("overview", () => {
     expect(root.querySelector(".soc")).not.toBeNull();
     const rows = [...root.querySelectorAll("a.row")];
     expect(rows.some((row) => row.getAttribute("href") === "/v/1/drives/41")).toBe(true);
-    expect(root.querySelector("details.more")).not.toBeNull();
+    expect(root.querySelector("dl.stats.month dt")).not.toBeNull();
+    expect(root.querySelector("ul.chips")).not.toBeNull();
     expect(a11yProblems(root)).toEqual([]);
   });
 
@@ -44,29 +45,23 @@ describe("overview", () => {
     expect(events).toEqual(["auth"]);
   });
 
-  it("overlays the car render above the charge bar, without intercepting the map", async () => {
+  it("shows the car render in the hero, decorative and without intercepting taps", async () => {
     const { el, root } = await mount("screen-overview", {
       api: fakeApi({
         summary: (id) => Promise.resolve({ ...summary(id), image_url: "/renders/test-car.svg" }),
       }),
       vehicle: 1,
     });
-    const image = root.querySelector("ts-car-image.hero-car");
+    const image = root.querySelector("section.hero ts-car-image.hero-car");
     expect(image).not.toBeNull();
     expect((image as HTMLElement & { src: string }).src).toBe("/renders/test-car.svg");
     expect(image?.getAttribute("aria-hidden")).toBe("true");
-    const charge = root.querySelector(".hero-charge");
-    expect(charge?.querySelector("ts-car-image.hero-car")).toBe(image);
-    expect(charge?.querySelector("ts-battery")).not.toBeNull();
+    expect(root.querySelector(".hero-charge ts-battery")).not.toBeNull();
     const css = [ScreenOverview.styles]
       .flat(3)
       .map((sheet) => ("cssText" in sheet ? sheet.cssText : ""))
       .join("\n");
-    const phone = css.split("@media (max-width: 639.98px)")[1] ?? "";
-    expect(phone).toMatch(/\.hero-car\s*\{[^}]*pointer-events:\s*none/);
-    expect(phone).toMatch(/\.hero-car\s*\{[^}]*right:/);
-    expect(phone).toContain("env(safe-area-inset-right)");
-    expect(css).toMatch(/\.hero-car\s*\{\s*display:\s*none/);
+    expect(css).toMatch(/\.hero-car\s*\{[^}]*pointer-events:\s*none/);
     expect(el.shadowRoot && a11yProblems(el.shadowRoot)).toEqual([]);
   });
 
@@ -229,7 +224,9 @@ describe("stats", () => {
       route: { name: "stats", vehicle: 1, period: "month", count: 12 },
     });
     expect(root.querySelectorAll("ts-chart")).toHaveLength(7);
-    expect(root.querySelectorAll("section[aria-labelledby=detail] tbody tr")).toHaveLength(2);
+    expect(root.querySelectorAll("details.fold #detail")).toHaveLength(1);
+    expect(root.querySelector("#detail")?.closest("details")?.querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(root.querySelector(".current dl.stats")).not.toBeNull();
     expect(root.querySelector("ts-tabs")).not.toBeNull();
     expect(a11yProblems(root)).toEqual([]);
   });

@@ -4,8 +4,7 @@ import { filterQuery, href, listRoute, parseRoute, type ListFilters, type ListRo
 import { formStyles } from "../components/forms.js";
 import { icon } from "../components/icons.js";
 import "../components/ts-rows.js";
-import "../components/ts-summary-strip.js";
-import { dayKey, dayLabel } from "../lib/format.js";
+import { dayKey, dayLabel, fmt } from "../lib/format.js";
 import { t } from "../i18n/i18n.js";
 import { chargeTotalFacts, driveTotalFacts } from "../lib/describe.js";
 import { Screen, dayEnd, dayStart, localTimeZone, type Load, type RefreshOptions } from "./common.js";
@@ -34,11 +33,115 @@ const suspectLabels = (): Record<Suspect, string> => ({
 });
 
 const listStyles = css`
+  .title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ts-space-2);
+  }
+  .title-row h1 {
+    margin: 0;
+  }
   .list-toolbar {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--ts-space-2);
+    gap: 2px;
     align-items: center;
+    margin-right: -10px;
+  }
+  .list-toolbar .icon {
+    position: relative;
+  }
+  .list-toolbar .icon[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    top: 9px;
+    right: 9px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ts-accent);
+    box-shadow: 0 0 0 2px var(--ts-bg);
+  }
+  dl.totals {
+    display: flex;
+    gap: var(--ts-space-2);
+    margin: 0 calc(-1 * var(--ts-gutter));
+    padding: 2px var(--ts-gutter) 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: var(--ts-gutter);
+  }
+  dl.totals::-webkit-scrollbar {
+    display: none;
+  }
+  dl.totals div {
+    flex: none;
+    min-width: 7.5rem;
+    padding: 12px 14px;
+    border-radius: var(--ts-radius);
+    background: var(--ts-surface);
+    border: 1px solid var(--ts-hairline);
+    scroll-snap-align: start;
+  }
+  dl.totals dt {
+    font-size: var(--ts-text-xs);
+    color: var(--ts-muted);
+  }
+  dl.totals dd {
+    margin: 2px 0 0;
+    font-size: var(--ts-text-lg);
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .day {
+    display: grid;
+    gap: var(--ts-space-2);
+  }
+  .day .day-head {
+    position: sticky;
+    top: calc(56px + env(safe-area-inset-top));
+    z-index: 1;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--ts-space-3);
+    margin: 0 calc(-1 * var(--ts-gutter));
+    padding: var(--ts-space-3) var(--ts-gutter) var(--ts-space-1);
+    background: linear-gradient(var(--ts-bg) 75%, transparent);
+  }
+  .day .day-head h2 {
+    margin: 0;
+    font-size: var(--ts-text-sm);
+    font-weight: 650;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--ts-text);
+  }
+  .day .day-head span {
+    font-size: var(--ts-text-sm);
+    color: var(--ts-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .day ul.group {
+    gap: 0;
+  }
+  .day ul.group > li + li {
+    border-top: 1px solid var(--ts-hairline);
+    margin-left: 68px;
+  }
+  .day ul.group > li + li > * {
+    margin-left: -68px;
+  }
+  .list-toolbar details.tools > summary::after {
+    display: none;
+  }
+  @media (min-width: 640px) {
+    .day .day-head {
+      top: 64px;
+    }
   }
   .list-toolbar .icon,
   .list-toolbar details.tools > summary {
@@ -172,6 +275,16 @@ export function apiQuery(route: ListFilters): VehicleListQuery {
     ...(route.sort !== "start" ? { sort: route.sort } : {}),
     ...(route.before !== null && route.beforeId !== null ? { before: route.before, before_id: route.beforeId } : {}),
   };
+}
+
+/** Distance driven or energy added over one day's rows, next to the day heading. */
+function dayTotal(items: Array<DriveRow | ChargeRow>, drives: boolean): string {
+  let sum = 0;
+  for (const item of items) {
+    const value = drives ? (item as DriveRow).distance_km : (item as ChargeRow).energy_added_kwh;
+    if (typeof value === "number") sum += value;
+  }
+  return drives ? fmt.distance(sum) : `+${fmt.energy(sum)}`;
 }
 
 function isFiltered(route: ListRoute): boolean {
@@ -366,6 +479,7 @@ export class ScreenList extends Screen {
     const csv = this.csvHref(route);
     const drives = route.name === "drives";
     return html`<div class="stack">
+      <div class="title-row">
       <h1>${this.heading}</h1>
       <div class="list-toolbar">
         <button
@@ -388,6 +502,7 @@ export class ScreenList extends Screen {
             ${drives ? html`<li><a href=${href({ name: "suspects", vehicle })}>${t("list.suspects")}</a></li>` : nothing}
           </ul>
         </details>
+      </div>
       </div>
       ${this.filtersOpen && !this.phone ? this.filtersPanel(route) : nothing}
       ${this.phone ? this.filtersSheet(route) : nothing}
@@ -514,8 +629,8 @@ export class ScreenList extends Screen {
     const facts = "distance_km" in listing.totals ? driveTotalFacts(listing.totals) : chargeTotalFacts(listing.totals);
     const totals =
       listing.totals.count > 0
-        ? html`<section class="card" aria-label=${t("list.totals")}>
-            <ts-summary-strip ?compact=${this.phone} .facts=${facts}></ts-summary-strip>
+        ? html`<section aria-label=${t("list.totals")}>
+            <dl class="totals">${facts.map((fact) => html`<div><dt>${fact.label}</dt><dd>${fact.value}</dd></div>`)}</dl>
           </section>`
         : nothing;
     if (listing.items.length === 0) {
@@ -532,11 +647,17 @@ export class ScreenList extends Screen {
       route.sort === "start"
         ? groupByDay(items, timeZone).map(
             (group) => html`<section class="day" aria-labelledby=${`d-${group.key}`}>
-              <h2 id=${`d-${group.key}`}>${dayLabel(group.first, timeZone)}</h2>
-              <ul>${group.items.map(row)}</ul>
+              <div class="day-head">
+                <h2 id=${`d-${group.key}`}>${dayLabel(group.first, timeZone)}</h2>
+                <span>${dayTotal(group.items, drives)}</span>
+              </div>
+              <ul class="group">${group.items.map(row)}</ul>
             </section>`,
           )
-        : html`<section class="day" aria-labelledby="sorted"><h2 id="sorted">${sortLabels()[route.sort]}</h2><ul>${items.map(row)}</ul></section>`;
+        : html`<section class="day" aria-labelledby="sorted">
+            <div class="day-head"><h2 id="sorted">${sortLabels()[route.sort]}</h2></div>
+            <ul class="group">${items.map(row)}</ul>
+          </section>`;
     return html`${totals}
       ${body}
       ${listing.next !== null ? html`<div class="sentinel" tabindex="-1" aria-hidden="true"></div>` : nothing}

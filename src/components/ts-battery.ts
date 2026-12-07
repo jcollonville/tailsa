@@ -1,8 +1,12 @@
-import { LitElement, css, nothing, svg } from "lit";
+import { LitElement, css, html, nothing } from "lit";
+import { cssom } from "../lib/cssom.js";
 import { LocaleController, t } from "../i18n/i18n.js";
 import { shared } from "../theme/shared.js";
 
-/** Battery level bar. The value is announced in text; the limit marker is decorative. */
+/**
+ * Battery level bar. The value is announced in text; the limit marker is decorative.
+ * Widths go through the CSSOM (`cssom`), which the `style-src 'self'` policy allows.
+ */
 export class TsBattery extends LitElement {
   /** Re-render when the language changes. */
   protected readonly i18n = new LocaleController(this);
@@ -12,27 +16,75 @@ export class TsBattery extends LitElement {
       :host {
         display: block;
       }
-      svg {
-        display: block;
-        width: 100%;
-        height: 10px;
-      }
-      .track {
-        fill: var(--ts-surface-2);
-        stroke: var(--ts-control-border);
-        stroke-width: 0.3;
+      .bar {
+        position: relative;
+        height: 12px;
+        border-radius: var(--ts-radius-pill);
+        background: var(--ts-surface-2);
+        overflow: hidden;
       }
       .fill {
-        fill: var(--ts-success);
+        position: absolute;
+        inset: 0 auto 0 0;
+        border-radius: inherit;
+        background: linear-gradient(90deg, color-mix(in srgb, var(--ts-accent) 70%, var(--ts-surface)), var(--ts-accent));
+        transition: width 0.6s var(--ts-ease);
       }
       .low .fill {
-        fill: var(--ts-danger);
+        background: var(--ts-danger);
       }
       .charging .fill {
-        fill: var(--ts-accent);
+        background:
+          repeating-linear-gradient(
+            115deg,
+            transparent 0 10px,
+            color-mix(in srgb, white 22%, transparent) 10px 20px
+          ),
+          linear-gradient(90deg, color-mix(in srgb, var(--ts-charge) 65%, var(--ts-surface)), var(--ts-charge));
+        background-size:
+          40px 100%,
+          100% 100%;
+        animation: flow 1.2s linear infinite;
+      }
+      /* Above the charge limit: the part the car will not fill. */
+      .reserve {
+        position: absolute;
+        inset: 0 0 0 auto;
+        background: repeating-linear-gradient(
+          135deg,
+          transparent 0 3px,
+          color-mix(in srgb, var(--ts-text) 10%, transparent) 3px 5px
+        );
       }
       .limit {
-        fill: var(--ts-text);
+        position: absolute;
+        top: 1px;
+        bottom: 1px;
+        width: 3px;
+        margin-left: -1.5px;
+        border-radius: 2px;
+        background: var(--ts-text);
+        opacity: 0.7;
+      }
+      @keyframes flow {
+        to {
+          background-position:
+            40px 0,
+            0 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .charging .fill {
+          animation: none;
+        }
+      }
+      @media (forced-colors: active) {
+        .bar {
+          border: 1px solid CanvasText;
+        }
+        .fill {
+          background: Highlight;
+        }
       }
     `,
   ];
@@ -61,13 +113,12 @@ export class TsBattery extends LitElement {
     const limit = this.limit;
     const tone = this.charging ? "charging" : pct <= 20 ? "low" : "";
     const label = `${t("battery.label", Math.round(pct))}${limit !== null && limit > 0 && limit < 100 ? t("battery.limit", Math.round(limit)) : ""}${this.charging ? t("battery.charging") : ""}`;
-    return svg`<svg class=${tone} viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label=${label}>
-      <rect class="track" width="100" height="8" rx="4"></rect>
-      <rect class="fill" width=${Math.max(2, pct).toFixed(1)} height="8" rx="4"></rect>
-      ${limit !== null && limit > 0 && limit < 100
-        ? svg`<rect class="limit" x=${(limit - 0.4).toFixed(1)} y="0" width="0.8" height="8"></rect>`
-        : nothing}
-    </svg>`;
+    const capped = limit !== null && limit > 0 && limit < 100;
+    return html`<div class=${`bar ${tone}`} role="img" aria-label=${label}>
+      ${capped ? html`<span class="reserve" ${cssom({ width: `${(100 - limit).toFixed(1)}%` })}></span>` : nothing}
+      <span class="fill" ${cssom({ width: `${Math.max(3, pct).toFixed(1)}%` })}></span>
+      ${capped ? html`<span class="limit" ${cssom({ left: `${limit.toFixed(1)}%` })}></span>` : nothing}
+    </div>`;
   }
 }
 

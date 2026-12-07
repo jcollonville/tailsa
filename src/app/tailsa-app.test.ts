@@ -300,45 +300,41 @@ describe("<tailsa-app> on a phone", () => {
   const css = () => [TailsaApp.styles].flat(3).map((sheet) => ("cssText" in sheet ? sheet.cssText : "")).join("\n");
   const mobile = () => css().split("@media (max-width: 639.98px)")[1] ?? "";
 
-  it("puts five destinations including Profile in the bottom bar", async () => {
+  it("puts the four sections of the car in the bottom bar and the account in the top bar", async () => {
     const el = await start("/v/2/drives");
     const root = el.shadowRoot;
     const nav = root?.querySelector("nav.tabbar");
     expect(nav?.getAttribute("aria-label")).toBe("Sections");
     const links = [...(nav?.querySelectorAll("a") ?? [])];
-    expect(links.map((a) => a.getAttribute("aria-label"))).toEqual([
-      "Vue d'ensemble",
-      "Trajets",
-      "Charges",
-      "Statistiques",
-      "Profil",
-    ]);
-    expect(links.map((a) => a.getAttribute("aria-current"))).toEqual([null, "page", null, null, null]);
-    expect(links.at(-1)?.getAttribute("href")).toBe("/profile");
+    expect(links.map((a) => a.getAttribute("aria-label"))).toEqual(["Vue d'ensemble", "Trajets", "Charges", "Statistiques"]);
+    expect(links.map((a) => a.getAttribute("aria-current"))).toEqual([null, "page", null, null]);
     for (const svg of nav?.querySelectorAll("svg") ?? []) expect(svg.getAttribute("aria-hidden")).toBe("true");
-    expect(nav?.querySelectorAll("svg")).toHaveLength(5);
-    expect(nav?.querySelector("button.menu-button")).toBeNull();
+    expect(nav?.querySelectorAll("svg")).toHaveLength(4);
+    const account = root?.querySelector(".mobilebar a.avatar");
+    expect(account?.getAttribute("href")).toBe("/profile");
+    expect(account?.getAttribute("aria-label")).toBe("Compte demo");
     expect(a11yProblems(root as ShadowRoot)).toEqual([]);
   });
 
-  it("marks Profile current on the fleet page and keeps car section links", async () => {
+  it("marks the account current on the fleet page and keeps car section links", async () => {
     const el = await start("/");
-    const nav = el.shadowRoot?.querySelector("nav.tabbar");
-    const links = [...(nav?.querySelectorAll("a") ?? [])];
-    expect(links).toHaveLength(5);
-    expect(links.at(-1)?.getAttribute("aria-current")).toBe("page");
+    const root = el.shadowRoot;
+    const links = [...(root?.querySelectorAll("nav.tabbar a") ?? [])];
+    expect(links).toHaveLength(4);
+    expect(links.some((a) => a.getAttribute("aria-current") === "page")).toBe(false);
     expect(links[0]?.getAttribute("href")).toMatch(/^\/v\/\d+$/);
+    expect(root?.querySelector(".mobilebar a.avatar")?.getAttribute("aria-current")).toBe("page");
   });
 
-  it("opens the profile hub from the bottom bar", async () => {
+  it("opens the profile hub from the account button", async () => {
     const el = await start("/v/1", fakeApi({ me: () => Promise.resolve({ ...me, admin: true }) }));
     const root = el.shadowRoot;
-    [...(root?.querySelectorAll<HTMLAnchorElement>("nav.tabbar a") ?? [])].find((a) => a.getAttribute("aria-label") === "Profil")?.click();
+    root?.querySelector<HTMLAnchorElement>(".mobilebar a.avatar")?.click();
     await settle(el);
     expect(location.pathname).toBe("/profile");
     expect(root?.querySelector("screen-profile")).not.toBeNull();
     const profile = root?.querySelector("screen-profile")?.shadowRoot;
-    const links = [...(profile?.querySelectorAll("a") ?? [])].map((a) => [a.textContent.replace(/\s*›\s*$/, "").trim(), a.getAttribute("href")]);
+    const links = [...(profile?.querySelectorAll("a") ?? [])].map((a) => [a.textContent.trim(), a.getAttribute("href")]);
     expect(links).toEqual([
       ["Flotte", "/"],
       ["Réglages", "/settings"],
@@ -382,14 +378,12 @@ describe("<tailsa-app> on a phone", () => {
     const all = css();
     expect(all).toMatch(/\.tabbar\s*\{\s*display: none;/);
     const small = mobile();
-    expect(small).toMatch(/header\s*\{\s*display: none;/);
+    expect(small).toMatch(/header,\s*\.back\s*\{\s*display: none;/);
     expect(small).toContain("env(safe-area-inset-bottom)");
-    expect(small).toMatch(/main\s*\{[^}]*padding-bottom: calc\(var\(--tabbar-height\) \+ env\(safe-area-inset-bottom\)/);
+    expect(small).toMatch(/main\s*\{[^}]*padding-bottom: calc\(var\(--bar-height\) \+ env\(safe-area-inset-bottom\)/);
     expect(small).toContain("min-height: 48px");
-    expect(small).toContain("min-width: 48px");
-    // Active section: accent colour on icon and label (no outlined pill).
-    expect(small).toMatch(/\[aria-current="page"\]\s*\{[^}]*color: var\(--ts-accent\);/);
-    expect(small).not.toMatch(/\[aria-current="page"\] \.pill/);
+    // Active section: its icon on a tinted capsule, in the matching ink colour.
+    expect(small).toMatch(/\[aria-current="page"\] \.pill\s*\{[^}]*background: var\(--ts-nav-active\);[^}]*color: var\(--ts-nav-ink\);/);
     // No motion on tab change (the shared sheet only cuts motion under prefers-reduced-motion).
     const own = [TailsaApp.styles].flat(3).at(-1);
     expect(own && "cssText" in own ? own.cssText : "").not.toMatch(/transition|animation/);

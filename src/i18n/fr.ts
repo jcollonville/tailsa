@@ -179,6 +179,14 @@ export const fr = {
   "overview.noCharge": "Aucune charge enregistrée.",
   "overview.allCharges": "Toutes les charges",
   "overview.month": "Ce mois-ci",
+  "overview.recent": "Activité récente",
+  "overview.vehicle": "Véhicule",
+  "overview.seeAll": "Tout voir",
+  "overview.power": "Puissance",
+  "overview.added": "Ajouté",
+  "overview.toLimit": (limit: string) => `Jusqu'à ${limit}`,
+  "overview.speed": "Vitesse",
+  "overview.range": "d'autonomie",
   "suspects.title": "Trajets peut-être coupés",
   "suspects.describe": (a: string, b: string, c: string, d: string, day: string) => `le trajet de ${a} à ${b} et celui de ${c} à ${d} du ${day}`,
   "suspects.intro": "Deux trajets qui se suivent de près, au même endroit, sont souvent un seul trajet coupé par une perte de signal.",
@@ -273,6 +281,9 @@ export const fr = {
   "stats.costPerKm": "Coût au km",
   "stats.quality": "Qualité des données",
   "stats.drivesNoEnergy": (count: number) => `Trajets sans énergie : ${String(count)}`,
+  "stats.gapDays": (count: number) => `Jours sans position GPS (30 derniers jours) : ${String(count)}`,
+  "stats.latest": "Dernière période complète",
+  "stats.change": (percent: string, up: boolean) => `${up ? "hausse" : "baisse"} de ${percent}`,
   "stats.chargesNoEnergy": (count: number) => `Charges sans énergie : ${String(count)}`,
   "stats.points": "Positions GPS par source (30 derniers jours)",
   "stats.source": "Source",
@@ -691,7 +702,7 @@ export const fr = {
   "refusal.generic": "Le serveur a refusé cette modification.",
   "refusal.wheel": "Ces jantes ne sont pas proposées pour cette voiture.",
 
-  "nav.overviewShort": "Aperçu",
+  "nav.overviewShort": "Voiture",
 
   // API v2 values
   "status.driving": "En route",

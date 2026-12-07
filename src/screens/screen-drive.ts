@@ -13,6 +13,8 @@ import { t } from "../i18n/i18n.js";
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 import { cursorText, minuteStep, positionAt } from "./drive-cursor.js";
 import { hasData, timeChart } from "./series.js";
+import { detailStyles } from "./detail-styles.js";
+import { icon } from "../components/icons.js";
 
 const MAX_TEXT = 2000;
 
@@ -55,7 +57,7 @@ function temperatureFact(label: string, avg?: number | null, min?: number | null
 
 /** One drive: figures, route map and curves with a shared keyboard cursor, and the console's edits. */
 export class ScreenDrive extends Screen {
-  static override styles = [...Screen.styles, formStyles];
+  static override styles = [...Screen.styles, formStyles, detailStyles];
   static override properties = {
     ...Screen.properties,
     vehicle: { type: Number },
@@ -67,6 +69,7 @@ export class ScreenDrive extends Screen {
     formError: { state: true },
     confirmation: { state: true },
     trashed: { state: true },
+    chart: { state: true },
   };
 
   declare vehicle: number;
@@ -80,6 +83,8 @@ export class ScreenDrive extends Screen {
   declare confirmation: Confirmation | null;
   /** Set after "Move to trash": the drive is gone from lists until restored. */
   declare trashed: string | null;
+  /** Curve shown in the curves card (index in the drawn charts). */
+  declare chart: number;
 
   private editing = false;
   private opener: HTMLElement | null = null;
@@ -95,6 +100,7 @@ export class ScreenDrive extends Screen {
     this.formError = "";
     this.confirmation = null;
     this.trashed = null;
+    this.chart = 0;
   }
 
   override willUpdate(changed: PropertyValues<this>) {
@@ -139,11 +145,13 @@ export class ScreenDrive extends Screen {
           ? drive.start_rated_range_km - drive.end_rated_range_km
           : null;
       const originNote = elevationOriginNote(drive.elevation.origin);
-      const facts = [
+      const key: Fact[] = [
         { label: t("drive.distance"), value: fmt.distance(drive.distance_km) },
         { label: t("drive.duration"), value: duration(drive.duration_s) },
-        { label: t("drive.energy"), value: fmt.energy(drive.energy_used_kwh) },
         { label: t("drive.consumption"), value: wh === null ? "—" : fmt.whPerKm(wh) },
+      ];
+      const facts = [
+        { label: t("drive.energy"), value: fmt.energy(drive.energy_used_kwh) },
         { label: t("drive.avgSpeed"), value: fmt.speed(drive.avg_speed_kmh) },
         { label: t("drive.maxSpeed"), value: fmt.speed(drive.max_speed_kmh) },
         {
@@ -167,7 +175,7 @@ export class ScreenDrive extends Screen {
         temperatureFact(t("drive.cabinTemp"), drive.inside_temp_avg_c, drive.temperatures.inside_min_c, drive.temperatures.inside_max_c),
       ];
       const route: LngLat[] = drive.route.map((point) => [point.longitude, point.latitude]);
-      const charts = [
+      const drawn = [
         timeChart(t("drive.speed"), drive.series, [{ label: t("drive.speed"), unit: "km/h", decimals: 0, pick: (s) => s.speed_kmh }], timeZone),
         timeChart(
           originNote
@@ -180,7 +188,9 @@ export class ScreenDrive extends Screen {
         ),
         timeChart(t("drive.power"), drive.series, [{ label: t("drive.power"), unit: "kW", decimals: 0, pick: (s) => s.power_kw }], timeZone),
         timeChart(t("drive.battery"), drive.series, [{ label: t("drive.battery"), unit: "%", decimals: 0, pick: (s) => s.battery_level }], timeZone),
-      ].filter(hasData);
+      ];
+      const shortNames = [t("drive.speed"), t("drive.altitude"), t("drive.power"), t("drive.battery")];
+      const tabs = drawn.map((data, index) => ({ data, name: shortNames[index] ?? data.title })).filter((tab) => hasData(tab.data));
       // Separate chart (no second axis): outside solid (series 0), cabin dashed (series 1).
       const temperatures = timeChart(
         t("drive.temperature"),
@@ -192,27 +202,53 @@ export class ScreenDrive extends Screen {
         timeZone,
       );
       const measured = hasData(temperatures);
-      if (measured) charts.push(temperatures);
+      if (measured) tabs.push({ data: temperatures, name: t("drive.temperature") });
+      const charts = tabs.map((tab) => tab.data);
+      const shown = Math.min(this.chart, Math.max(0, tabs.length - 1));
       const hasAltitude = drive.series.some((sample) => typeof sample.elevation_m === "number" && Number.isFinite(sample.elevation_m));
       const sample = drive.series[this.cursor];
       const cursorPoint = sample ? positionAt(drive.route, sample.recorded_at) : null;
       return html`<div class="stack">
-        <h1>${this.heading(drive, timeZone)}</h1>
-        ${this.statusRegion()}
-        <p>
-          <strong>${t("drive.from")}</strong> ${from?.name ?? t("drive.unknownPlace")}${from?.detail ? html` <span class="muted">(${from.detail})</span>` : nothing}<br />
-          <strong>${t("drive.to")}</strong> ${drive.end_at ? (to?.name ?? t("drive.unknownPlace")) : t("drive.onTheWay")}${to?.detail && drive.end_at ? html` <span class="muted">(${to.detail})</span>` : nothing}<br />
-          <span class="muted">${clock(drive.start_at, timeZone)} → ${drive.end_at ? clock(drive.end_at, timeZone) : t("drive.ongoing")}</span>
-        </p>
+        <ts-route-map class="hero-map" .route=${route} .cursor=${cursorPoint} label=${t("drive.map")}></ts-route-map>
+        <div class="title">
+          <h1>${this.heading(drive, timeZone)}</h1>
+          ${this.statusRegion()}
+          <ol class="stops">
+            <li>
+              <span class="time">${clock(drive.start_at, timeZone)}</span>
+              <span class="where"><span class="visually-hidden">${t("drive.from")} </span><strong>${from?.name ?? t("drive.unknownPlace")}</strong
+                >${from?.detail ? html`<span class="detail">${from.detail}</span>` : nothing}</span
+              >
+            </li>
+            <li>
+              <span class="time">${drive.end_at ? clock(drive.end_at, timeZone) : "…"}</span>
+              <span class="where"><span class="visually-hidden">${t("drive.to")} </span><strong
+                  >${drive.end_at ? (to?.name ?? t("drive.unknownPlace")) : t("drive.onTheWay")}</strong
+                >${to?.detail && drive.end_at ? html`<span class="detail">${to.detail}</span>` : nothing}</span
+              >
+            </li>
+          </ol>
+        </div>
+        <dl class="key">${key.map((fact) => html`<div><dt>${fact.label}</dt><dd>${fact.value}</dd></div>`)}</dl>
         ${drive.note || drive.tag
           ? html`<p class="notice">${drive.tag ? html`<strong>${t("drive.tagLabel")}</strong> ${drive.tag}<br />` : nothing}${drive.note ? html`<strong>${t("drive.noteLabel")}</strong> ${drive.note}` : nothing}</p>`
           : nothing}
         <section class="card" aria-labelledby="figures"><h2 id="figures">${t("drive.figures")}</h2><ts-summary-strip .facts=${facts}></ts-summary-strip></section>
-        ${drive.series.length > 1 ? this.cursorControl(drive, timeZone, measured, hasAltitude) : nothing}
-        <ts-route-map .route=${route} .cursor=${cursorPoint} label=${t("drive.map")}></ts-route-map>
         ${charts.length > 0
-          ? html`<section aria-labelledby="curves"><h2 id="curves">${t("drive.curves")}</h2>
-              <div class="grid-2">${charts.map((chart) => html`<div class="card"><ts-chart .data=${chart} .cursor=${this.cursor}></ts-chart></div>`)}</div>
+          ? html`<section class="card curves" aria-labelledby="curves">
+              <h2 id="curves">${t("drive.curves")}</h2>
+              ${tabs.length > 1
+                ? html`<div class="segmented" role="group" aria-label=${t("drive.curves")}>
+                    ${tabs.map(
+                      (tab, index) => html`<button type="button" aria-pressed=${index === shown ? "true" : "false"}
+                        @click=${() => {
+                          this.chart = index;
+                        }}>${tab.name}</button>`,
+                    )}
+                  </div>`
+                : nothing}
+              ${charts.map((chart, index) => html`<ts-chart ?hidden=${index !== shown} .data=${chart} .cursor=${this.cursor}></ts-chart>`)}
+              ${drive.series.length > 1 ? this.cursorControl(drive, timeZone, measured, hasAltitude) : nothing}
             </section>`
           : html`<p class="muted">${t("drive.noSamples")}</p>`}
         ${charts.length > 0 && !measured ? html`<p class="muted" id="no-temps">${t("drive.noTemps")}</p>` : nothing}
@@ -226,8 +262,8 @@ export class ScreenDrive extends Screen {
   private cursorControl(drive: DriveDetail, timeZone: string, temperatures: boolean, altitude: boolean) {
     const sample = drive.series[this.cursor];
     const valueText = cursorText(sample, timeZone, temperatures, altitude);
-    return html`<section class="card" aria-labelledby="cursor-title">
-      <h2 id="cursor-title">${t("drive.cursorTitle")}</h2>
+    return html`<div class="cursor" role="group" aria-labelledby="cursor-title">
+      <h3 id="cursor-title" class="visually-hidden">${t("drive.cursorTitle")}</h3>
       <div class="field">
         <label for="cursor">${t("drive.cursorLabel")}</label>
         <input id="cursor" type="range" min="0" max=${String(drive.series.length - 1)} step="1"
@@ -236,7 +272,7 @@ export class ScreenDrive extends Screen {
         <output for="cursor" class="cursor-value">${valueText}</output>
         <p id="cursor-help" class="hint muted">${t("drive.cursorHelp")}</p>
       </div>
-    </section>`;
+    </div>`;
   }
 
   private readonly onCursor = (event: Event) => {
@@ -255,17 +291,17 @@ export class ScreenDrive extends Screen {
     const admin = this.me?.admin === true && this.me.sudo;
     const label = t("drive.the", ofTheDay(drive.start_at, timeZone), clock(drive.start_at, timeZone));
     const sample = drive.series[this.cursor];
-    return html`<section class="card" aria-labelledby="edit-title">
-        <h2 id="edit-title">${t("drive.editTitle")}</h2>
+    return html`<details class="card fold">
+        <summary><span class="tile" aria-hidden="true">${icon("pencil")}</span><h2 id="edit-title">${t("drive.editTitle")}</h2></summary>
         <form class="edit" id="edit-form" novalidate @submit=${this.onSave} @input=${this.onTyping}>
           ${this.formError ? html`<p class="form-alert" role="alert" tabindex="-1">${this.formError}</p>` : nothing}
           ${field({ id: "tag", label: t("drive.tag"), value: drive.tag ?? "", error: errors.tag, maxlength: 80, hint: t("drive.tagHint") })}
           ${field({ id: "note", label: t("drive.note"), type: "textarea", value: drive.note ?? "", error: errors.note, maxlength: MAX_TEXT })}
           <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>${t("drive.save")}</button></div>
         </form>
-      </section>
-      <section class="card" aria-labelledby="tools-title">
-        <h2 id="tools-title">${t("drive.tools")}</h2>
+      </details>
+      <details class="card fold">
+        <summary><span class="tile" aria-hidden="true">${icon("sliders")}</span><h2 id="tools-title">${t("drive.tools")}</h2></summary>
         <div class="stack">
           <div class="actions">
             <button type="button" ?disabled=${this.busy} @click=${this.onRecompute}>${t("drive.recompute")}</button>
@@ -308,7 +344,7 @@ export class ScreenDrive extends Screen {
               : nothing}
           </div>
         </div>
-      </section>`;
+      </details>`;
   }
 
   private ask(event: Event, confirmation: Confirmation) {

@@ -16,11 +16,12 @@ export class TsMiniMap extends LitElement {
       :host {
         display: block;
       }
+      /* A set height crops the drawing evenly around its centre, where the car is. */
       svg {
         display: block;
         width: 100%;
-        height: auto;
-        border-radius: 12px;
+        height: var(--mini-map-height, auto);
+        border-radius: var(--mini-map-radius, 12px);
       }
       .bg {
         fill: var(--ts-surface-2);
@@ -100,7 +101,7 @@ export class TsMiniMap extends LitElement {
     const cx = width / 2;
     const cy = height / 2;
     const heading = model.heading;
-    return svg`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label=${model.empty ? t("map.unknown") : t("map.at", this.place || t("rows.unknownPlace"))}>
+    return svg`<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid slice" role="img" aria-label=${model.empty ? t("map.unknown") : t("map.at", this.place || t("rows.unknownPlace"))}>
       <rect class="bg" width=${width} height=${height}></rect>
       ${model.empty ? nothing : model.roads.map((road) => svg`<path class="road" d=${road}></path>`)}
       ${model.moving ? svg`<circle class="pulse" cx=${cx} cy=${cy} r="26"></circle>` : nothing}

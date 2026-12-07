@@ -1,10 +1,12 @@
-import { css, html, nothing, type PropertyValues } from "lit";
+import { css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import type { Security, TotpSecret } from "../api/client.js";
 import { confirmDialog, openDialog, type Confirmation } from "../components/confirm.js";
 import { field, focusFirstError, formStyles, text, type FieldErrors } from "../components/forms.js";
+import { icon, type IconName } from "../components/icons.js";
 import { creationOptions, credentialJson, passkeysSupported } from "../lib/passkey.js";
 import { intlTag, t } from "../i18n/i18n.js";
 import { Screen, type Load, type RefreshOptions } from "./common.js";
+import { detailStyles } from "./detail-styles.js";
 import { svgDataUrl } from "./screen-setup.js";
 
 const scopes = (): { value: string; label: string }[] => [
@@ -15,34 +17,120 @@ const scopes = (): { value: string; label: string }[] => [
 ];
 
 /** Short local date and time, e.g. "3 Dec 2026, 14:05". */
-function formatDateTime(iso: string): string {
+export function formatDateTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "—";
   return new Intl.DateTimeFormat(intlTag(), { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
-function value(data: FormData, name: string): string {
+export function value(data: FormData, name: string): string {
   const raw = data.get(name);
   return typeof raw === "string" ? raw : "";
 }
 
-/** Security: sudo, password, authenticator, passkeys, devices; for admins sessions, API tokens, users and access. */
-export class ScreenSecurity extends Screen {
-  static override styles = [
-    ...Screen.styles,
-    formStyles,
-    css`
-      img.qr {
-        background: #fff;
-        padding: 8px;
-        border-radius: 8px;
-      }
-      fieldset {
-        border: 1px solid var(--ts-control-border);
-        border-radius: 8px;
-      }
-    `,
-  ];
+/**
+ * A remembered device's label: the browser and system read from its user agent
+ * ("Chrome · Android"), not the raw string.
+ */
+export function deviceLabel(raw: string): string {
+  if (raw.trim() === "") return t("sec.unknownDevice");
+  const browser = /Edg\//.test(raw)
+    ? "Edge"
+    : /Firefox\//.test(raw)
+      ? "Firefox"
+      : /Chrome\//.test(raw)
+        ? "Chrome"
+        : /Safari\//.test(raw)
+          ? "Safari"
+          : null;
+  const system = /Android/.test(raw)
+    ? "Android"
+    : /iPhone|iPad|iOS/.test(raw)
+      ? "iOS"
+      : /Mac OS X|Macintosh/.test(raw)
+        ? "macOS"
+        : /Windows/.test(raw)
+          ? "Windows"
+          : /Linux|X11/.test(raw)
+            ? "Linux"
+            : null;
+  const parts = [browser, system].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(" · ") : raw.slice(0, 40);
+}
+
+/** Styles of the profile and accounts pages: folded sections, compact rows with an action. */
+const securityStyles = css`
+  img.qr {
+    background: #fff;
+    padding: 8px;
+    border-radius: 8px;
+  }
+  fieldset {
+    border: 1px solid var(--ts-control-border);
+    border-radius: var(--ts-radius-sm);
+  }
+  details.fold > summary .state {
+    margin-left: auto;
+    font-size: var(--ts-text-sm);
+    font-weight: 500;
+    color: var(--ts-muted);
+  }
+  details.fold > summary .state.on {
+    color: var(--ts-success);
+  }
+  ul.lines {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  ul.lines > li {
+    display: flex;
+    align-items: center;
+    gap: var(--ts-space-3);
+    min-height: 56px;
+    padding: var(--ts-space-2) 0;
+  }
+  ul.lines > li + li {
+    border-top: 1px solid var(--ts-hairline);
+  }
+  ul.lines .what {
+    flex: 1;
+    min-width: 0;
+  }
+  ul.lines .what strong {
+    display: block;
+    font-weight: 600;
+  }
+  ul.lines .what small {
+    display: block;
+    font-size: var(--ts-text-sm);
+    color: var(--ts-muted);
+  }
+  ul.lines button {
+    flex: none;
+    min-height: 36px;
+    padding: 0 14px;
+  }
+  .sudo-card form.edit {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--ts-space-3);
+  }
+  .sudo-card .field {
+    flex: 1 1 12rem;
+  }
+  .codes {
+    font-variant-numeric: tabular-nums;
+  }
+`;
+
+/**
+ * Shared by the profile (the user's own security) and the accounts page (admins):
+ * loads `/api/v1/security` and renders its sections, folded so the page stays short.
+ */
+export abstract class SecurityScreen extends Screen {
+  static override styles = [...Screen.styles, formStyles, detailStyles, securityStyles];
   static override properties = {
     ...Screen.properties,
     load: { state: true },
@@ -62,7 +150,10 @@ export class ScreenSecurity extends Screen {
   declare recovery: string[] | null;
   /** A just-created API token, shown once. */
   declare newToken: string | null;
-  private opener: HTMLElement | null = null;
+  protected opener: HTMLElement | null = null;
+
+  /** Page title, announced after loading. */
+  protected abstract screenTitle(): string;
 
   constructor() {
     super();
@@ -88,64 +179,71 @@ export class ScreenSecurity extends Screen {
     if (!quiet) this.load = { state: "loading" };
     const load = await this.fetch((api) => api.security());
     this.load = this.settle(this.load, load, quiet);
-    if (!quiet) this.announceTitle(t("sec.title"));
+    if (!quiet) this.announceTitle(this.screenTitle());
   }
 
-  private async reload() {
+  protected async reload() {
     const load = await this.fetch((api) => api.security());
     if (load.state === "ready") this.load = load;
   }
 
-  override render() {
-    return this.show(this.load, t("sec.title"), (sec) => html`<div class="stack">
-      <h1>${t("sec.title")}</h1>
-      ${this.statusRegion()}
-      ${this.sudoSection(sec)} ${this.passwordSection()} ${this.totpSection(sec)} ${this.passkeySection()}
-      ${this.deviceSection(sec)}
-      ${sec.admin ? html`${this.sessionSection(sec)} ${this.tokenSection(sec)} ${this.userSection(sec)} ${this.auditSection(sec)}` : nothing}
-      ${confirmDialog(this, this.busy)}
-    </div>`);
+  /** A folded section: icon tile, heading, optional state on the right. */
+  protected fold(id: string, name: IconName, title: string, body: TemplateResult, state?: { text: string; on?: boolean }) {
+    return html`<details class="card fold" id=${`fold-${id}`}>
+      <summary>
+        <span class="tile" aria-hidden="true">${icon(name)}</span>
+        <h2 id=${id}>${title}</h2>
+        ${state ? html`<span class=${state.on === true ? "state on" : "state"}>${state.text}</span>` : nothing}
+      </summary>
+      ${body}
+    </details>`;
   }
 
-  private sudoSection(sec: Security) {
-    return html`<section class="card" aria-labelledby="sudo">
+  protected errorText(message: string | undefined, id: string) {
+    return message ? html`<p class="field-error" id=${id}>${t("common.errorLabel")} ${message}</p>` : nothing;
+  }
+
+  protected sudoSection(sec: Security) {
+    return html`<section class="card sudo-card" aria-labelledby="sudo">
       <h2 id="sudo">${t("sec.sudo")}</h2>
       ${sec.sudo
-        ? html`<p>${t("sec.sudoOn")}</p>`
+        ? html`<p class="muted">${t("sec.sudoOn")}</p>`
         : html`<p class="muted">${t("sec.sudoOff")}</p>
             <form class="edit" id="sudo-form" novalidate @submit=${this.onSudo}>
               <div class="field">
                 <label for="sudo-password">${t("sec.password")}</label>
                 <input id="sudo-password" name="password" type="password" required autocomplete="current-password"
                   aria-describedby=${this.errors.sudo ? "sudo-error" : nothing} aria-invalid=${this.errors.sudo ? "true" : "false"} />
-                ${this.errors.sudo ? html`<p class="field-error" id="sudo-error">Erreur : ${this.errors.sudo}</p>` : nothing}
+                ${this.errorText(this.errors.sudo, "sudo-error")}
               </div>
-              <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("sec.sudoButton")}</button></div>
+              <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("sec.sudoShort")}</button></div>
             </form>`}
     </section>`;
   }
 
-  private passwordSection() {
+  protected passwordSection() {
     const err = (id: string) => this.errors[id];
     const input = (id: string, label: string, auto: string) => html`<div class="field">
       <label for=${id}>${label}</label>
       <input id=${id} name=${id} type="password" required autocomplete=${auto}
         aria-invalid=${err(id) ? "true" : "false"} aria-describedby=${err(id) ? `${id}-error` : nothing} />
-      ${err(id) ? html`<p class="field-error" id=${`${id}-error`}>Erreur : ${err(id)}</p>` : nothing}
+      ${this.errorText(err(id), `${id}-error`)}
     </div>`;
-    return html`<section class="card" aria-labelledby="pw">
-      <h2 id="pw">${t("sec.password")}</h2>
-      <form class="edit" id="password-form" novalidate @submit=${this.onPassword}>
+    return this.fold(
+      "pw",
+      "lock",
+      t("sec.password"),
+      html`<form class="edit" id="password-form" novalidate @submit=${this.onPassword}>
         ${input("current", t("sec.current"), "current-password")}
         ${input("password", t("sec.new"), "new-password")}
         ${input("confirm", t("sec.confirm"), "new-password")}
         <p class="hint muted">${t("sec.othersOut")}</p>
         <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("sec.change")}</button></div>
-      </form>
-    </section>`;
+      </form>`,
+    );
   }
 
-  private totpSection(sec: Security) {
+  protected totpSection(sec: Security) {
     let body;
     if (this.recovery !== null) {
       body = html`<p><strong>${t("sec.newCodes")}</strong> ${t("sec.oldCodes")}</p>
@@ -163,177 +261,163 @@ export class ScreenSecurity extends Screen {
         </div>
       </form>`;
     } else if (!sec.totp_enabled) {
-      body = html`<p>${t("sec.totpOff")}</p>
+      body = html`<p class="muted">${t("sec.totpOff")}</p>
         <button type="button" ?disabled=${this.busy} @click=${this.onTotpStart}>${t("sec.enableTotp")}</button>`;
     } else {
-      body = html`<p>${t("sec.totpOn")}</p>
-        ${sec.sudo
-          ? html`<button type="button" ?disabled=${this.busy} @click=${this.onTotpStart}>${t("sec.changeApp")}</button>`
-          : html`<p class="muted">${t("sec.changeAppSudo")}</p>`}`;
+      body = html`${sec.sudo
+        ? html`<button type="button" ?disabled=${this.busy} @click=${this.onTotpStart}>${t("sec.changeApp")}</button>`
+        : html`<p class="muted">${t("sec.changeAppSudo")}</p>`}`;
     }
-    return html`<section class="card" aria-labelledby="totp">
-      <h2 id="totp">${t("sec.totp")}</h2>
-      ${body}
-    </section>`;
+    const fold = this.fold("totp", "shield-check", t("sec.totp"), body, {
+      text: sec.totp_enabled ? t("profile.totpOn") : t("profile.totpOff"),
+      on: sec.totp_enabled,
+    });
+    return fold;
   }
 
-  private passkeySection() {
-    const supported = passkeysSupported();
-    return html`<section class="card" aria-labelledby="pk">
-      <h2 id="pk">${t("sec.passkeys")}</h2>
-      <p class="muted">${t("sec.passkeysText")}</p>
-      ${supported
-        ? html`<button type="button" ?disabled=${this.busy} @click=${this.onPasskey}>${t("sec.addPasskey")}</button>`
-        : html`<p>${t("sec.noPasskey")}</p>`}
-    </section>`;
+  protected passkeySection() {
+    return this.fold(
+      "pk",
+      "key",
+      t("sec.passkeys"),
+      html`<p class="muted">${t("sec.passkeysText")}</p>
+        ${passkeysSupported()
+          ? html`<button type="button" ?disabled=${this.busy} @click=${this.onPasskey}>${t("sec.addPasskey")}</button>`
+          : html`<p>${t("sec.noPasskey")}</p>`}`,
+    );
   }
 
-  private deviceSection(sec: Security) {
-    return html`<section class="card" aria-labelledby="devices">
-      <h2 id="devices">${t("sec.devices")}</h2>
-      ${sec.devices.length === 0
+  protected deviceSection(sec: Security) {
+    return this.fold(
+      "devices",
+      "server",
+      t("sec.devices"),
+      sec.devices.length === 0
         ? html`<p class="muted">${t("sec.noDevice")}</p>`
-        : html`<ul class="plain stack">
-            ${sec.devices.map(
-              (d) => html`<li class="actions">
-                <span>${t("sec.deviceLine", d.label, formatDateTime(d.last_used), formatDateTime(d.expires))}</span>
-                <button type="button" class="danger" ?disabled=${this.busy}
+        : html`<ul class="lines">
+            ${sec.devices.map((d) => {
+              const label = deviceLabel(d.label);
+              return html`<li>
+                <span class="what"
+                  ><strong>${label}</strong><small>${t("sec.lastUsed", formatDateTime(d.last_used), formatDateTime(d.expires))}</small></span
+                >
+                <button type="button" class="danger" aria-label=${t("sec.forget", label)} ?disabled=${this.busy}
                   @click=${(e: Event) => {
                     this.ask(e, {
                       title: t("sec.forgetTitle"),
-                      message: t("sec.forgetMessage", d.label),
-                      confirmLabel: t("sec.forget", d.label),
+                      message: t("sec.forgetMessage", label),
+                      confirmLabel: t("sec.forgetShort"),
                       danger: true,
                       run: () => this.act((api) => api.revokeDevice(d.family_id), t("sec.forgotten")),
                     });
-                  }}>${t("sec.forget", d.label)}</button>
-              </li>`,
-            )}
-          </ul>`}
-    </section>`;
+                  }}>${t("sec.forgetShort")}</button>
+              </li>`;
+            })}
+          </ul>`,
+      { text: t("profile.devicesCount", sec.devices.length) },
+    );
   }
 
-  private sessionSection(sec: Security) {
-    return html`<section class="card" aria-labelledby="sessions">
-      <h2 id="sessions">${t("sec.sessions")}</h2>
-      <div class="table-wrap"><table>
-        <caption class="visually-hidden">${t("sec.sessions")}</caption>
-        <thead><tr><th scope="col">${t("sec.user")}</th><th scope="col">${t("sec.lastSeen")}</th><th scope="col"><span class="visually-hidden">${t("sec.action")}</span></th></tr></thead>
-        <tbody>
-          ${sec.sessions.map(
-            (s) => html`<tr>
-              <td>${s.username}${s.current ? t("sec.thisSession") : ""}</td>
-              <td>${formatDateTime(s.last_seen)}</td>
-              <td>${s.current
-                ? nothing
-                : html`<button type="button" class="danger" ?disabled=${this.busy}
-                    @click=${(e: Event) => {
-                      this.ask(e, {
-                        title: t("sec.closeTitle"),
-                        message: t("sec.closeMessage", s.username),
-                        confirmLabel: t("sec.closeSession"),
-                        danger: true,
-                        run: () => this.act((api) => api.revokeSession(s.id), t("sec.closed")),
-                      });
-                    }}>${t("sec.close")}</button>`}</td>
-            </tr>`,
-          )}
-        </tbody>
-      </table></div>
-    </section>`;
-  }
-
-  private tokenSection(sec: Security) {
-    return html`<section class="card" aria-labelledby="tokens">
-      <h2 id="tokens">${t("sec.tokens")}</h2>
-      ${this.newToken !== null
-        ? html`<p class="notice" role="status">${t("sec.newToken")} <code>${this.newToken}</code></p>`
-        : nothing}
-      <ul class="plain stack">
-        ${sec.tokens.map(
-          (tok) => html`<li class="actions">
-            <span>${tok.name} (${tok.scopes.join(", ")})${tok.active ? "" : t("sec.revoked")}${tok.expires_at ? t("sec.expires", formatDateTime(tok.expires_at)) : ""}</span>
-            ${tok.active && sec.sudo
-              ? html`<button type="button" class="danger" ?disabled=${this.busy}
+  protected sessionSection(sec: Security) {
+    return this.fold(
+      "sessions",
+      "activity",
+      t("sec.sessions"),
+      html`<ul class="lines">
+        ${sec.sessions.map(
+          (s) => html`<li>
+            <span class="what"><strong>${s.username}${s.current ? t("sec.thisSession") : ""}</strong><small>${t("sec.lastSeen")} ${formatDateTime(s.last_seen)}</small></span>
+            ${s.current
+              ? nothing
+              : html`<button type="button" class="danger" aria-label=${t("sec.closeMessage", s.username)} ?disabled=${this.busy}
                   @click=${(e: Event) => {
                     this.ask(e, {
-                      title: t("sec.revokeTitle"),
-                      message: t("sec.revokeMessage", tok.name),
-                      confirmLabel: t("sec.revoke", tok.name),
+                      title: t("sec.closeTitle"),
+                      message: t("sec.closeMessage", s.username),
+                      confirmLabel: t("sec.closeSession"),
                       danger: true,
-                      run: () => this.act((api) => api.revokeToken(tok.id), t("sec.tokenRevoked")),
+                      run: () => this.act((api) => api.revokeSession(s.id), t("sec.closed")),
                     });
-                  }}>${t("sec.revoke", tok.name)}</button>`
-              : nothing}
+                  }}>${t("sec.close")}</button>`}
           </li>`,
         )}
-      </ul>
-      ${sec.sudo
-        ? html`<form class="edit" id="token-form" novalidate @submit=${this.onToken}>
-            ${field({ id: "token-name", label: t("sec.tokenName"), value: "", required: true, maxlength: 80, error: this.errors.token })}
-            <fieldset>
-              <legend>${t("sec.scopes")}</legend>
-              ${scopes().map(
-                (scope) => html`<div class="field check">
-                  <input type="checkbox" id=${`scope-${scope.value}`} name="scope" value=${scope.value} ?checked=${scope.value.startsWith("read")} />
-                  <label for=${`scope-${scope.value}`}>${scope.label} (${scope.value})</label>
-                </div>`,
-              )}
-            </fieldset>
-            ${field({ id: "token-days", label: t("sec.expiresAfter"), unit: t("sec.days"), type: "number", value: "", hint: t("sec.never") })}
-            <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("sec.createToken")}</button></div>
-          </form>`
-        : html`<p class="muted">${t("sec.tokenSudo")}</p>`}
-    </section>`;
+      </ul>`,
+      { text: String(sec.sessions.length) },
+    );
   }
 
-  private userSection(sec: Security) {
-    return html`<section class="card" aria-labelledby="users">
-      <h2 id="users">${t("sec.users")}</h2>
-      <ul>${sec.users.map((u) => html`<li>${u.username} (${u.role === "admin" ? t("sec.roleAdmin") : t("sec.roleUser")})</li>`)}</ul>
-      ${sec.access.length > 0
-        ? html`<h3>${t("sec.carAccess")}</h3>
-            <ul>${sec.access.map((a) => html`<li>${a.username} : ${a.vehicle} (${a.role === "owner" ? t("sec.owner") : t("sec.viewer")})</li>`)}</ul>`
-        : nothing}
-      ${sec.sudo
-        ? html`<form class="edit" id="user-form" novalidate @submit=${this.onUser}>
-              <h3>${t("sec.newUser")}</h3>
-              ${field({ id: "new-username", label: t("sec.username"), value: "", required: true, maxlength: 64, error: this.errors.user })}
-              <div class="field">
-                <label for="new-password">${t("sec.tempPassword")}</label>
-                <input id="new-password" name="new-password" type="password" required minlength="12" autocomplete="new-password" />
-              </div>
-              ${field({ id: "new-role", label: t("sec.role"), type: "select", value: "user", options: [{ value: "user", label: t("sec.userOption") }, { value: "admin", label: t("sec.adminOption") }] })}
-              <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("sec.createUser")}</button></div>
-            </form>
-            <form class="edit" id="access-form" novalidate @submit=${this.onAccess}>
-              <h3>${t("sec.grant")}</h3>
-              ${field({ id: "access-user", label: t("sec.user"), type: "select", value: "", options: sec.users.map((u) => ({ value: String(u.id), label: u.username })) })}
-              ${field({ id: "access-vehicle", label: t("sec.carNumber"), type: "number", value: "", required: true, error: this.errors.access })}
-              ${field({ id: "access-role", label: t("sec.access"), type: "select", value: "viewer", options: [{ value: "viewer", label: t("sec.readOption") }, { value: "owner", label: t("sec.ownerOption") }, { value: "", label: t("sec.none") }] })}
-              <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("sec.saveAccess")}</button></div>
+  protected tokenSection(sec: Security) {
+    return this.fold(
+      "tokens",
+      "link",
+      t("sec.tokens"),
+      html`${this.newToken !== null ? html`<p class="notice" role="status">${t("sec.newToken")} <code>${this.newToken}</code></p>` : nothing}
+        <ul class="lines">
+          ${sec.tokens.map(
+            (tok) => html`<li>
+              <span class="what"
+                ><strong>${tok.name}</strong><small
+                  >${tok.scopes.join(", ")}${tok.active ? "" : t("sec.revoked")}${tok.expires_at ? t("sec.expires", formatDateTime(tok.expires_at)) : ""}</small
+                ></span
+              >
+              ${tok.active && sec.sudo
+                ? html`<button type="button" class="danger" aria-label=${t("sec.revoke", tok.name)} ?disabled=${this.busy}
+                    @click=${(e: Event) => {
+                      this.ask(e, {
+                        title: t("sec.revokeTitle"),
+                        message: t("sec.revokeMessage", tok.name),
+                        confirmLabel: t("sec.revokeShort"),
+                        danger: true,
+                        run: () => this.act((api) => api.revokeToken(tok.id), t("sec.tokenRevoked")),
+                      });
+                    }}>${t("sec.revokeShort")}</button>`
+                : nothing}
+            </li>`,
+          )}
+        </ul>
+        ${sec.sudo
+          ? html`<form class="edit" id="token-form" novalidate @submit=${this.onToken}>
+              ${field({ id: "token-name", label: t("sec.tokenName"), value: "", required: true, maxlength: 80, error: this.errors.token })}
+              <fieldset>
+                <legend>${t("sec.scopes")}</legend>
+                ${scopes().map(
+                  (scope) => html`<div class="field check">
+                    <input type="checkbox" id=${`scope-${scope.value}`} name="scope" value=${scope.value} ?checked=${scope.value.startsWith("read")} />
+                    <label for=${`scope-${scope.value}`}>${scope.label} (${scope.value})</label>
+                  </div>`,
+                )}
+              </fieldset>
+              ${field({ id: "token-days", label: t("sec.expiresAfter"), unit: t("sec.days"), type: "number", value: "", hint: t("sec.never") })}
+              <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("sec.createToken")}</button></div>
             </form>`
-        : html`<p class="muted">${t("sec.userSudo")}</p>`}
-    </section>`;
+          : html`<p class="muted">${t("sec.tokenSudo")}</p>`}`,
+      { text: String(sec.tokens.filter((tok) => tok.active).length) },
+    );
   }
 
-  private auditSection(sec: Security) {
-    return html`<section class="card" aria-labelledby="audit">
-      <h2 id="audit">${t("sec.audit")}</h2>
-      <div class="table-wrap"><table>
+  protected auditSection(sec: Security) {
+    return this.fold(
+      "audit",
+      "calendar",
+      t("sec.audit"),
+      html`<div class="table-wrap"><table>
         <caption class="visually-hidden">${t("sec.last40")}</caption>
         <thead><tr><th scope="col">${t("sec.date")}</th><th scope="col">${t("sec.action")}</th><th scope="col">${t("sec.outcome")}</th></tr></thead>
         <tbody>${sec.audit.map((a) => html`<tr><td>${formatDateTime(a.at)}</td><td>${a.action}</td><td>${a.outcome}</td></tr>`)}</tbody>
-      </table></div>
-    </section>`;
+      </table></div>`,
+    );
   }
 
-  private ask(event: Event, confirmation: Confirmation) {
+  protected confirmation_() {
+    return confirmDialog(this, this.busy);
+  }
+
+  protected ask(event: Event, confirmation: Confirmation) {
     this.opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
     this.confirmation = confirmation;
   }
 
-  private async act(work: Parameters<Screen["perform"]>[0], success: string) {
+  protected async act(work: Parameters<Screen["perform"]>[0], success: string) {
     const failure = await this.perform(work, success);
     this.shadowRoot?.querySelector<HTMLDialogElement>("dialog#confirm")?.close();
     this.confirmation = null;
@@ -341,7 +425,7 @@ export class ScreenSecurity extends Screen {
     else await this.reload();
   }
 
-  private async afterForm(scope: string) {
+  protected async afterForm(scope: string) {
     await this.updateComplete;
     focusFirstError(this.shadowRoot, scope);
   }
@@ -438,13 +522,13 @@ export class ScreenSecurity extends Screen {
     const data = new FormData(form);
     const name = text(data, "token-name");
     const days = text(data, "token-days");
-    const scopes = data.getAll("scope").filter((s): s is string => typeof s === "string");
+    const picked = data.getAll("scope").filter((s): s is string => typeof s === "string");
     if (name === "") this.errors = { token: t("sec.enterName") };
     else if (days !== "" && !/^\d{1,4}$/.test(days)) this.errors = { token: t("sec.badDays") };
     else {
       let token = "";
       const failure = await this.perform(async (api) => {
-        token = (await api.createToken({ name, scopes, vehicle_ids: [], expires_days: days === "" ? null : Number(days) })).token;
+        token = (await api.createToken({ name, scopes: picked, vehicle_ids: [], expires_days: days === "" ? null : Number(days) })).token;
       }, t("sec.tokenCreated"));
       this.errors = failure === null ? {} : { token: failure };
       if (failure === null) {
@@ -456,56 +540,4 @@ export class ScreenSecurity extends Screen {
     }
     await this.afterForm("#token-form");
   };
-
-  private readonly onUser = async (event: SubmitEvent) => {
-    event.preventDefault();
-    if (!(event.target instanceof HTMLFormElement)) return;
-    const form = event.target;
-    const data = new FormData(form);
-    const username = text(data, "new-username");
-    const password = value(data, "new-password");
-    const role = text(data, "new-role");
-    if (username === "") this.errors = { user: t("sec.enterName") };
-    else if (password.length < 12) this.errors = { user: t("sec.tempShort") };
-    else {
-      const failure = await this.perform((api) => api.createUser({ username, password, role }), t("sec.userCreated", username));
-      this.errors = failure === null ? {} : { user: failure };
-      if (failure === null) {
-        form.reset();
-        await this.reload();
-        return;
-      }
-    }
-    await this.afterForm("#user-form");
-  };
-
-  private readonly onAccess = async (event: SubmitEvent) => {
-    event.preventDefault();
-    if (!(event.target instanceof HTMLFormElement)) return;
-    const data = new FormData(event.target);
-    const user = Number(text(data, "access-user"));
-    const vehicle = Number(text(data, "access-vehicle"));
-    const role = text(data, "access-role");
-    if (!Number.isInteger(vehicle) || vehicle <= 0) this.errors = { access: t("sec.enterCar") };
-    else {
-      const failure = await this.perform(
-        (api) => api.setAccess({ user_id: user, vehicle_id: vehicle, role: role === "" ? null : role }),
-        t("sec.accessSaved"),
-      );
-      this.errors = failure === null ? {} : { access: failure };
-      if (failure === null) {
-        await this.reload();
-        return;
-      }
-    }
-    await this.afterForm("#access-form");
-  };
-}
-
-customElements.define("screen-security", ScreenSecurity);
-
-declare global {
-  interface HTMLElementTagNameMap {
-    "screen-security": ScreenSecurity;
-  }
 }

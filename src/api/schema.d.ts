@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+    "/api/v1/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["setup_status"];
+        put?: never;
+        post: operations["setup_submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts": {
         parameters: {
             query?: never;
@@ -491,6 +507,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/security/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["update_user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/users/{id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["delete_user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -549,22 +597,6 @@ export interface paths {
         get?: never;
         put: operations["save_setting"];
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/setup": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["setup_status"];
-        put?: never;
-        post: operations["setup_submit"];
         delete?: never;
         options?: never;
         head?: never;
@@ -975,6 +1007,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description What the wizard still has to ask for. */
+        Needs: {
+            admin: boolean;
+            /** @description `TESLA_DOMAIN` already set (environment or earlier answer): not asked again. */
+            domain?: string | null;
+            tesla: boolean;
+        };
+        SetupForm: {
+            client_id?: string;
+            client_secret?: string;
+            code?: string;
+            domain?: string;
+            password?: string;
+            password_again?: string;
+            region?: string;
+            username?: string;
+        };
         AccessChangeJson: {
             /** @description `owner`, `viewer`, or null to remove the access. */
             role?: string | null;
@@ -1473,6 +1522,8 @@ export interface components {
             max?: number | null;
             /** Format: int64 */
             min?: number | null;
+            /** @description Changing it needs sudo: it chooses where vehicle data is sent. */
+            sudo: boolean;
         };
         /**
          * @description Origin of the altitudes that exist on a drive.
@@ -1600,6 +1651,7 @@ export interface components {
             api_version: number;
             server_revision: string;
             server_version: string;
+            web?: components["schemas"]["WebBuildJson"] | null;
         };
         /** @description Keyset cursor for the next page of a filtered list. */
         ListCursorJson: {
@@ -1717,13 +1769,6 @@ export interface components {
             energy_charged_kwh: number;
             /** Format: double */
             wh_per_km?: number | null;
-        };
-        /** @description What the wizard still has to ask for. */
-        Needs: {
-            admin: boolean;
-            /** @description `TESLA_DOMAIN` already set (environment or earlier answer): not asked again. */
-            domain?: string | null;
-            tesla: boolean;
         };
         NewTokenJson: {
             /** Format: int64 */
@@ -2095,7 +2140,10 @@ export interface components {
         };
         /** @description One row of the effective settings table. */
         SettingJson: {
-            /** @description Can be changed with `PUT /api/v1/settings/{key}` (admins). */
+            /**
+             * @description Can be changed with `PUT /api/v1/settings/{key}` (admins; sudo for
+             *     the keys marked `sudo` in `editable`).
+             */
             editable: boolean;
             /** @description Environment variable, or `DATA_SOURCE` (`polling` or `telemetry`). */
             key: string;
@@ -2120,16 +2168,6 @@ export interface components {
             /** @description Empty unless the session is an admin. */
             editable: components["schemas"]["EditableSettingJson"][];
             rows: components["schemas"]["SettingJson"][];
-        };
-        SetupForm: {
-            client_id?: string;
-            client_secret?: string;
-            code?: string;
-            domain?: string;
-            password?: string;
-            password_again?: string;
-            region?: string;
-            username?: string;
         };
         SignInJson: {
             password: string;
@@ -2403,10 +2441,28 @@ export interface components {
             /** @description Draw a new secret even if one is pending (or to replace the current one). */
             reset?: boolean;
         };
+        /** @description Fields left out are not changed. */
+        UserChangeJson: {
+            /**
+             * @description New temporary password (12 characters or more); the user changes it at the next sign-in
+             *     and is signed out everywhere.
+             */
+            password?: string | null;
+            /** @description Turn off two-factor authentication: the user sets it up again at the next sign-in. */
+            reset_totp?: boolean;
+            /** @description `admin` or `user`. Refused for your own account and for the last admin. */
+            role?: string | null;
+        };
         UserJson: {
+            /** @description The signed-in admin's own account. */
+            current: boolean;
             /** Format: int64 */
             id: number;
+            /** @description The user must pick a new password at the next sign-in. */
+            must_change_password: boolean;
             role: string;
+            /** @description Two-factor authentication is set up. */
+            totp_enabled: boolean;
             username: string;
         };
         VehicleJson: {
@@ -2440,6 +2496,15 @@ export interface components {
             /** Format: double */
             speed_kmh?: number | null;
             vin: string;
+        };
+        WebBuildJson: {
+            /**
+             * Format: int32
+             * @description API major version the web build was compiled against.
+             */
+            api: number;
+            revision: string;
+            version: string;
         };
         /** @description `wheel` is required: a code to pick it, `null` for Automatic. */
         WheelChoiceJson: {
@@ -2477,6 +2542,73 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    setup_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the first-run wizard still needs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Needs"];
+                };
+            };
+            /** @description Setup already finished; the normal API is running */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setup_submit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupForm"];
+            };
+        };
+        responses: {
+            /** @description Setup saved; the logger restarts with the new configuration */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Wrong code or invalid fields */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many wrong setup codes */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     add_account: {
         parameters: {
             query?: never;
@@ -3447,6 +3579,82 @@ export interface operations {
             };
         };
     };
+    update_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserChangeJson"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin with sudo only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin with sudo only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     session_state: {
         parameters: {
             query?: never;
@@ -3600,73 +3808,6 @@ export interface operations {
                 };
             };
             422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    setup_status: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description What the first-run wizard still needs */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Needs"];
-                };
-            };
-            /** @description Setup already finished; the normal API is running */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    setup_submit: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetupForm"];
-            };
-        };
-        responses: {
-            /** @description Setup saved; the logger restarts with the new configuration */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Wrong code or invalid fields */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Too many wrong setup codes */
-            429: {
                 headers: {
                     [name: string]: unknown;
                 };

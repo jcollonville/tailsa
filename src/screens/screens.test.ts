@@ -34,7 +34,8 @@ describe("overview", () => {
     const rows = [...root.querySelectorAll("a.row")];
     expect(rows.some((row) => row.getAttribute("href") === "/v/1/drives/41")).toBe(true);
     expect(root.querySelector("dl.stats.month dt")).not.toBeNull();
-    expect(root.querySelector("ul.chips")).not.toBeNull();
+    expect(root.querySelector(".hero-top ul.state")).not.toBeNull();
+    expect(root.querySelector("h1.visually-hidden")).not.toBeNull();
     expect(a11yProblems(root)).toEqual([]);
   });
 

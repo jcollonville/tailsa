@@ -72,7 +72,7 @@ export class ScreenSystem extends Screen {
           ]}></ts-summary-strip>
           ${system.sudo
             ? html`<p><a class="button" href="/system/backup" download>${t("system.backup")}</a></p>`
-            : html`<p class="muted">${t("system.backupSudo")} (<a href="/security">${t("nav.security")}</a>).</p>`}
+            : html`<p class="muted">${t("system.backupSudo")} (<a href="/users">${t("nav.users")}</a>).</p>`}
         </section>
         <section class="card" aria-labelledby="fleet">
           <h2 id="fleet">Fleet API</h2>
@@ -117,7 +117,7 @@ export class ScreenSystem extends Screen {
                 <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("system.add")}</button></div>
               </form>`
             : system.admin
-              ? html`<p class="muted">${t("system.accountSudo")} (<a href="/security">${t("nav.security")}</a>).</p>`
+              ? html`<p class="muted">${t("system.accountSudo")} (<a href="/users">${t("nav.users")}</a>).</p>`
               : nothing}
         </section>
         <section class="card" aria-labelledby="cursors">

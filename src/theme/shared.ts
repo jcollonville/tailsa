@@ -98,8 +98,11 @@ export const shared = css`
     align-items: center;
     justify-content: center;
     gap: 8px;
+    max-width: 100%;
+    padding-block: 8px;
+    text-align: center;
     text-decoration: none;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     transition:
       background-color 0.2s var(--ts-ease),
       border-color 0.2s var(--ts-ease),
@@ -267,7 +270,7 @@ export const shared = css`
   .card {
     background: var(--ts-surface);
     border-radius: var(--ts-radius);
-    padding: var(--ts-space-4);
+    padding: var(--ts-pad);
     border: 1px solid var(--ts-hairline);
     box-shadow: var(--ts-shadow-1);
   }
@@ -394,8 +397,8 @@ export const shared = css`
     display: flex;
     align-items: center;
     gap: var(--ts-space-3);
-    min-height: 52px;
-    padding: 10px var(--ts-space-4);
+    min-height: 48px;
+    padding: 8px var(--ts-pad);
     color: inherit;
     text-decoration: none;
   }

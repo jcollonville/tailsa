@@ -45,8 +45,13 @@ no longer looks like production.
   and their `-soft` tints) are used as accents, never alone to carry meaning.
 - Inline styles: never a `style` attribute (blocked by `style-src 'self'`, Lit's `styleMap` included);
   use `cssom()` from `src/lib/cssom.ts`, which sets properties through the CSSOM.
-- Layout is mobile first: on phones a top bar (back, compact title once scrolled, car switcher,
-  account) and a bottom bar with the four sections of the car; from 640 px the header with tabs.
+- Layout is mobile first (15 px base text on phones): a top bar (back, the car's name and model
+  with a switcher when there are several, or the page title away from a car; account) and a
+  bottom bar with the four sections of the car; from 640 px the header with tabs.
+- Account pages: `/profile` holds the user's own security (password, two-factor, passkeys,
+  devices); `/users` (admins) manages the other accounts, API tokens, sessions and the audit log.
+- `api/openapi.json` is the server's `server/openapi.json` plus the install wizard's
+  `/api/v1/setup`, which the server documents apart: merge, do not overwrite.
   Details read top-down: map or hero, key figures, then figures, curves (one at a time) and the
   folded edit and tool sections.
 - Languages: French (reference, `src/i18n/fr.ts`) and English (`src/i18n/en.ts`, same keys, checked by

@@ -42,12 +42,18 @@ export const security: Security = {
   admin: true,
   sudo: false,
   totp_enabled: true,
-  devices: [{ family_id: "f".repeat(43), label: "Firefox sur Linux", last_used: "2026-12-01T10:00:00Z", expires: "2027-01-01T00:00:00Z" }],
+  devices: [
+    {
+      family_id: "f".repeat(43),
+      label: "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:158.0) Gecko/20100101 Firefox/158.0",
+      last_used: "2026-12-01T10:00:00Z", expires: "2027-01-01T00:00:00Z",
+    },
+  ],
   sessions: [{ id: "a".repeat(64), username: "demo", last_seen: "2026-12-03T10:00:00Z", current: true }],
   tokens: [{ id: 3, name: "Home Assistant", scopes: ["read", "read:live"], active: true, expires_at: null }],
   users: [
-    { id: 1, username: "demo", role: "admin" },
-    { id: 2, username: "invité", role: "user" },
+    { id: 1, username: "demo", role: "admin", totp_enabled: true, must_change_password: false, current: true },
+    { id: 2, username: "invité", role: "user", totp_enabled: false, must_change_password: true, current: false },
   ],
   access: [{ user_id: 2, username: "invité", vehicle_id: 1, vehicle: "Voiture A", role: "viewer" }],
   audit: [{ at: "2026-12-03T10:00:00Z", action: "login", outcome: "ok" }],
@@ -220,9 +226,9 @@ export const settings: Settings = {
     { key: "TESLA_DOMAIN", value: "logger.example", source: "env", editable: false },
   ],
   editable: [
-    { key: "POLL_PARKED_SECS", group: "polling", kind: "integer", min: 60, max: 86400 },
-    { key: "ENERGY_PRICE_PER_KWH", group: "misc", kind: "number" },
-    { key: "MQTT_ENABLED", group: "mqtt", kind: "bool" },
+    { key: "POLL_PARKED_SECS", group: "polling", kind: "integer", min: 60, max: 86400, sudo: false },
+    { key: "ENERGY_PRICE_PER_KWH", group: "misc", kind: "number", sudo: false },
+    { key: "MQTT_ENABLED", group: "mqtt", kind: "bool", sudo: false },
   ],
 };
 
@@ -309,6 +315,8 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     signIn: () => Promise.resolve(session),
     signOut: () => Promise.resolve(),
     security: () => Promise.resolve(security),
+    updateUser: () => Promise.resolve(),
+    deleteUser: () => Promise.resolve(),
     changePassword: () => Promise.resolve(),
     startTotp: () => Promise.resolve(totpSecret),
     confirmTotp: () => Promise.resolve({ recovery_codes: ["aaaa-bbbb", "cccc-dddd"] }),

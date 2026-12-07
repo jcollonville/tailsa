@@ -179,29 +179,50 @@ export class ScreenOverview extends Screen {
         font-weight: 600;
         font-variant-numeric: tabular-nums;
       }
-      .chips {
+      .hero-top {
         display: flex;
+        align-items: center;
+        justify-content: space-between;
         gap: var(--ts-space-2);
-        margin: 0 calc(-1 * var(--ts-gutter));
-        padding: 2px var(--ts-gutter);
+        margin-bottom: var(--ts-space-2);
+      }
+      .hero-top .status {
+        margin: 0;
+      }
+      ul.state {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        margin: 0;
+        padding: 0;
         list-style: none;
-        overflow-x: auto;
-        scrollbar-width: none;
       }
-      .chips::-webkit-scrollbar {
-        display: none;
+      ul.state li {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        min-width: 32px;
+        min-height: 32px;
+        justify-content: center;
+        padding: 0 6px;
+        border-radius: var(--ts-radius-pill);
+        color: var(--ts-muted);
+        font-size: var(--ts-text-sm);
+        font-weight: 550;
+        font-variant-numeric: tabular-nums;
       }
-      .chips .chip {
-        background: var(--ts-surface);
-        border: 1px solid var(--ts-hairline);
+      ul.state svg {
+        width: 18px;
+        height: 18px;
       }
-      .chips .chip.on {
-        background: var(--ts-charge-soft);
-        border-color: transparent;
+      ul.state li.on {
+        color: var(--ts-charge);
       }
-      .chips .chip.warn {
-        background: var(--ts-dc-soft);
-        border-color: transparent;
+      ul.state li.warn {
+        color: var(--ts-dc);
+      }
+      ul.state li.off svg {
+        opacity: 0.55;
       }
       .where {
         display: grid;
@@ -210,8 +231,8 @@ export class ScreenOverview extends Screen {
         overflow: hidden;
       }
       .where ts-mini-map {
-        max-height: 150px;
-        overflow: hidden;
+        --mini-map-height: 132px;
+        --mini-map-radius: 0;
       }
       .where .place {
         display: flex;
@@ -365,6 +386,12 @@ export class ScreenOverview extends Screen {
       const updated = updatedText(load.data.updated_at);
       if (quiet) this.announceSubtitle(updated);
       else this.announceTitle(carName(load.data), updated);
+      // The bar names the car with the model the server describes (trim included).
+      const car = load.data;
+      const model = car.trim ?? car.model ?? "";
+      this.dispatchEvent(
+        new CustomEvent("ts-car", { detail: { id: vehicle, name: carName(car), model }, bubbles: true, composed: true }),
+      );
     }
   }
 
@@ -446,19 +473,17 @@ export class ScreenOverview extends Screen {
       const soc = typeof car.battery_pct === "number" ? String(Math.round(car.battery_pct)) : "—";
       return html`<div class="stack">
         <div class=${this.pulling || this.ptrBusy ? "ptr active" : "ptr"} role="status">${this.ptrLabel}</div>
-        <div class="head">
-          <div>
-            <h1>${carName(car)}</h1>
-            ${model !== "" ? html`<p class="model">${model}</p>` : nothing}
-          </div>
-          <p class=${`status ${car.status}`}><span class="dot" aria-hidden="true"></span>${statusLabel(car.status)}</p>
-        </div>
+        <h1 class="visually-hidden">${carName(car)}${model !== "" ? ` · ${model}` : ""}</h1>
         ${car.telemetry_notice ? this.telemetryNotice(car.telemetry_notice) : nothing}
         ${car.last_error ? html`<p class="notice alert" role="alert"><strong>${t("common.errorLabel")}</strong> ${car.last_error}</p>` : nothing}
 
         <div class="layout">
           <div class="stack">
             <section class=${`hero ${car.status}`} aria-label=${carName(car)}>
+              <div class="hero-top">
+                <p class=${`status ${car.status}`}><span class="dot" aria-hidden="true"></span>${statusLabel(car.status)}</p>
+                ${this.stateIcons(car)}
+              </div>
               ${car.image_url
                 ? html`<ts-car-image class="hero-car" src=${car.image_url} alt="" aria-hidden="true"></ts-car-image>`
                 : nothing}
@@ -472,9 +497,8 @@ export class ScreenOverview extends Screen {
                 <ts-battery .level=${car.battery_pct ?? null} .limit=${car.limit_pct ?? null} .charging=${car.status === "charging"}></ts-battery>
               </div>
               ${this.liveFigures(car)}
-              <p class="hero-updated">${updatedText(car.updated_at)}</p>
+              <p class="hero-updated">${[scheduleText(car.schedule), updatedText(car.updated_at)].filter((part) => part !== null && part !== "").join(" · ")}</p>
             </section>
-            ${this.chips(car)}
             <section class="card where" aria-label=${t("overview.position")}>
               <ts-mini-map .model=${car.mini_map} place=${car.place?.name ?? ""}></ts-mini-map>
               <p class="place">
@@ -564,26 +588,34 @@ export class ScreenOverview extends Screen {
     return html`<dl class="live">${items.map(([label, value]) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`)}</dl>`;
   }
 
-  /** Quick state: doors, sentry, temperatures, charge schedule or limit. */
-  private chips(car: Summary) {
+  /** Doors, sentry and temperatures as icons at the top of the car card; each says its state to screen readers. */
+  private stateIcons(car: Summary) {
     const live = car.live;
-    const chips: { icon: IconName; text: string; tone?: string }[] = [];
+    const items: { icon: IconName; label: string; value?: string; tone?: string }[] = [];
     if (typeof live.locked === "boolean") {
-      chips.push(
+      items.push(
         live.locked
-          ? { icon: "lock", text: t("live.locked") }
-          : { icon: "lock-open", text: t("live.unlocked"), tone: "warn" },
+          ? { icon: "lock", label: t("live.locked") }
+          : { icon: "lock-open", label: t("live.unlocked"), tone: "warn" },
       );
     }
-    if (live.sentry === true) chips.push({ icon: "shield", text: t("live.sentry"), tone: "on" });
-    if (typeof live.inside_temp_c === "number") chips.push({ icon: "thermometer", text: `${t("live.inside")} ${fmt.temperature(live.inside_temp_c)}` });
-    if (typeof live.outside_temp_c === "number") chips.push({ icon: "thermometer", text: `${t("live.outside")} ${fmt.temperature(live.outside_temp_c)}` });
-    const schedule = scheduleText(car.schedule);
-    if (schedule !== null) chips.push({ icon: "clock", text: schedule });
-    else if (car.status !== "charging" && typeof car.limit_pct === "number") chips.push({ icon: "battery", text: t("live.limit", fmt.percent(car.limit_pct)) });
-    if (chips.length === 0) return nothing;
-    return html`<ul class="chips">
-      ${chips.map((chip) => html`<li class=${`chip ${chip.tone ?? ""}`}>${icon(chip.icon)}${chip.text}</li>`)}
+    if (typeof live.sentry === "boolean") {
+      items.push({ icon: "shield", label: live.sentry ? t("live.sentry") : t("live.sentryOff"), tone: live.sentry ? "on" : "off" });
+    }
+    if (typeof live.inside_temp_c === "number") {
+      items.push({ icon: "thermometer", label: t("live.inside"), value: fmt.temperature(live.inside_temp_c) });
+    }
+    if (typeof live.outside_temp_c === "number") {
+      items.push({ icon: "sun", label: t("live.outside"), value: fmt.temperature(live.outside_temp_c) });
+    }
+    if (items.length === 0) return nothing;
+    return html`<ul class="state">
+      ${items.map(
+        (item) => html`<li class=${item.tone ?? ""} title=${item.value ? `${item.label} ${item.value}` : item.label}>
+          ${icon(item.icon)}${item.value ? html`<span aria-hidden="true">${item.value.replace(/\s?°C$/, "°")}</span>` : nothing}
+          <span class="visually-hidden">${item.value ? `${item.label} ${item.value}` : item.label}</span>
+        </li>`,
+      )}
     </ul>`;
   }
 

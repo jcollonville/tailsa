@@ -35,6 +35,10 @@ async function maplibreMap(container: HTMLElement, style: string): Promise<MapLi
   });
   map.addControl(new maplibre.NavigationControl({ showCompass: false, visualizePitch: false }), "top-right");
   map.touchZoomRotate.disableRotation();
+  // MapLibre opens the compact credits on load; keep them folded behind the "i".
+  map.once("load", () => {
+    container.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+  });
   map.on("error", (event) => {
     if (!map.loaded()) console.warn("tailsa: map error", event.error);
   });
@@ -91,9 +95,45 @@ export class TsRouteMap extends LitElement {
         padding: 16px;
         text-align: center;
       }
-      .maplibregl-ctrl button {
-        min-width: 44px;
-        min-height: 44px;
+      .maplibregl-ctrl-group {
+        border-radius: var(--ts-radius-sm);
+        overflow: hidden;
+        box-shadow: var(--ts-shadow-1);
+      }
+      .maplibregl-ctrl-group button {
+        min-width: 40px;
+        min-height: 40px;
+      }
+      /* Pinch to zoom on touch screens: no buttons over the map. */
+      @media (pointer: coarse) {
+        .maplibregl-ctrl-top-right {
+          display: none;
+        }
+      }
+      /* Attribution: a small translucent "i" that opens the credits on tap. */
+      .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact {
+        min-height: 22px;
+        margin: 0 6px 6px 0;
+        padding: 0;
+        border-radius: 11px;
+        background: color-mix(in srgb, var(--ts-surface) 70%, transparent);
+        color: var(--ts-muted);
+        font-size: 10px;
+        line-height: 22px;
+      }
+      .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button {
+        width: 22px;
+        height: 22px;
+        min-width: 0;
+        min-height: 0;
+        opacity: 0.6;
+        background-size: 16px;
+      }
+      .maplibregl-ctrl-attrib.maplibregl-compact-show {
+        padding: 0 26px 0 8px;
+      }
+      .maplibregl-ctrl-attrib a {
+        color: inherit;
       }
     `,
   ];

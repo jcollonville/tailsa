@@ -1,14 +1,17 @@
 import { css, html, nothing } from "lit";
 import type { Me, Vehicle } from "../api/client.js";
 import { href } from "../app/routes.js";
-import { t } from "../i18n/i18n.js";
 import { icon, type IconName } from "../components/icons.js";
-import { Screen } from "./common.js";
+import { t } from "../i18n/i18n.js";
+import { SecurityScreen } from "./screen-security.js";
 
-/** Account hub: links to fleet, settings, Tesla connection, and admin screens. */
-export class ScreenProfile extends Screen {
+/**
+ * The user's profile: who is signed in, their own security (password, two-factor, passkeys,
+ * remembered devices), links to settings and, for admins, to accounts and system.
+ */
+export class ScreenProfile extends SecurityScreen {
   static override styles = [
-    ...Screen.styles,
+    ...SecurityScreen.styles,
     css`
       .who {
         display: flex;
@@ -19,24 +22,26 @@ export class ScreenProfile extends Screen {
         flex: none;
         display: grid;
         place-items: center;
-        width: 56px;
-        height: 56px;
+        width: 52px;
+        height: 52px;
         border-radius: 50%;
         background: linear-gradient(140deg, var(--ts-accent) 10%, var(--ts-charge) 130%);
         color: var(--ts-on-accent);
-        font-size: var(--ts-text-xl);
+        font-size: var(--ts-text-lg);
         font-weight: 650;
         text-transform: uppercase;
       }
       .who h1 {
         margin: 0;
+        font-size: var(--ts-text-xl);
       }
       .who p {
         margin: 2px 0 0;
+        font-size: var(--ts-text-sm);
         color: var(--ts-muted);
       }
       .label {
-        margin: var(--ts-space-3) 0 calc(-1 * var(--ts-space-2)) var(--ts-space-4);
+        margin: var(--ts-space-2) 0 calc(-1 * var(--ts-space-2)) var(--ts-space-4);
         font-size: var(--ts-text-xs);
         font-weight: 600;
         color: var(--ts-muted);
@@ -46,27 +51,27 @@ export class ScreenProfile extends Screen {
       .group .item {
         font-weight: 500;
       }
-      .group .tile {
-        width: 34px;
-        height: 34px;
+      .group .tile,
+      details.fold .tile {
+        width: 32px;
+        height: 32px;
         border-radius: 10px;
       }
-      .group .tile svg {
-        width: 18px;
-        height: 18px;
+      .group .tile svg,
+      details.fold .tile svg {
+        width: 17px;
+        height: 17px;
+      }
+      .folds {
+        display: grid;
+        gap: var(--ts-space-2);
       }
       .sign-out {
         width: 100%;
-        margin-top: var(--ts-space-3);
       }
     `,
   ];
-
-  static override properties = {
-    ...Screen.properties,
-    me: { attribute: false },
-    vehicles: { attribute: false },
-  };
+  static override properties = { ...SecurityScreen.properties, me: { attribute: false }, vehicles: { attribute: false } };
 
   declare me: Me | null;
   declare vehicles: Vehicle[];
@@ -77,57 +82,51 @@ export class ScreenProfile extends Screen {
     this.vehicles = [];
   }
 
-  override connectedCallback() {
-    super.connectedCallback();
-    this.announceTitle(t("profile.title"));
-  }
-
-  refresh(): Promise<void> {
-    // Static hub: nothing to reload from the API.
-    return Promise.resolve();
+  protected screenTitle(): string {
+    return t("profile.title");
   }
 
   override render() {
-    const me = this.me;
-    if (me === null) return nothing;
-    const multi = this.vehicles.length > 1;
-    const row = (target: string, label: string, name: IconName) =>
-      html`<li>
-        <a class="item" href=${target}><span class="tile" aria-hidden="true">${icon(name)}</span><span class="label-text">${label}</span></a>
-      </li>`;
-    return html`<div class="stack">
-      <div class="who">
-        <span class="avatar" aria-hidden="true">${Array.from(me.username)[0] ?? "?"}</span>
-        <div>
-          <h1>${t("profile.heading")}</h1>
-          <p>${t("profile.signedInAs", me.username)}</p>
+    return this.show(this.load, t("profile.title"), (sec) => {
+      const admin = sec.admin;
+      const row = (target: string, label: string, name: IconName) =>
+        html`<li>
+          <a class="item" href=${target}><span class="tile" aria-hidden="true">${icon(name)}</span><span class="label-text">${label}</span></a>
+        </li>`;
+      return html`<div class="stack">
+        <div class="who">
+          <span class="avatar" aria-hidden="true">${Array.from(sec.username)[0] ?? "?"}</span>
+          <div>
+            <h1>${sec.username}</h1>
+            <p>${admin ? t("sec.adminOption") : t("sec.userOption")}</p>
+          </div>
         </div>
-      </div>
+        ${this.statusRegion()}
 
-      <p class="label">${t("profile.sectionAccount")}</p>
-      <ul class="group">
-        ${multi ? row(href({ name: "home" }), t("nav.fleet"), "layout-grid") : nothing}
-        <li>
-          <div class="item"><span class="tile" aria-hidden="true">${icon("circle-user")}</span><span class="label-text muted">${t("nav.accounts")}: ${me.username}</span></div>
-        </li>
-      </ul>
+        <ul class="group">
+          ${row(href({ name: "settings" }), t("nav.settings"), "sliders")}
+          ${row(href({ name: "connection", vehicle: null }), t("nav.connection"), "link")}
+          ${this.vehicles.length > 1 ? row(href({ name: "home" }), t("nav.fleet"), "layout-grid") : nothing}
+        </ul>
 
-      <p class="label">${t("profile.sectionSettings")}</p>
-      <ul class="group">
-        ${row(href({ name: "settings" }), t("nav.settings"), "sliders")}
-        ${row(href({ name: "connection", vehicle: null }), t("nav.connection"), "link")}
-      </ul>
+        <p class="label">${t("profile.security")}</p>
+        <div class="folds">
+          ${this.passwordSection()} ${this.totpSection(sec)} ${this.passkeySection()} ${this.deviceSection(sec)}
+        </div>
 
-      ${me.admin
-        ? html`<p class="label">${t("profile.sectionAdmin")}</p>
-            <ul class="group">
-              ${row(href({ name: "system" }), t("nav.system"), "server")}
-              ${row(href({ name: "security" }), t("nav.security"), "shield-check")}
-            </ul>`
-        : nothing}
+        ${admin
+          ? html`<p class="label">${t("profile.sectionAdmin")}</p>
+              <ul class="group">
+                ${row(href({ name: "users" }), t("nav.users"), "users")}
+                ${row(href({ name: "system" }), t("nav.system"), "server")}
+              </ul>`
+          : nothing}
+        ${sec.totp_enabled && !sec.sudo ? this.sudoSection(sec) : nothing}
 
-      <button type="button" class="danger sign-out" @click=${this.onSignOut}>${icon("log-out")}${t("nav.signOut")}</button>
-    </div>`;
+        <button type="button" class="danger sign-out" @click=${this.onSignOut}>${icon("log-out")}${t("nav.signOut")}</button>
+        ${this.confirmation_()}
+      </div>`;
+    });
   }
 
   private readonly onSignOut = () => {

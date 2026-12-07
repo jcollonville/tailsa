@@ -11,7 +11,7 @@ import "../screens/screen-fleet.js";
 import "../screens/screen-list.js";
 import "../screens/screen-install.js";
 import "../screens/screen-login.js";
-import "../screens/screen-security.js";
+import "../screens/screen-users.js";
 import "../screens/screen-setup.js";
 import "../screens/screen-overview.js";
 import "../screens/screen-profile.js";
@@ -66,6 +66,13 @@ type NavigateDetail = string | { href: string; flash?: string; reload?: boolean 
 
 interface Refreshable extends HTMLElement {
   refresh(options?: RefreshOptions): Promise<void>;
+}
+
+/** "modely" → "Model Y": the server's model code, for the bar until the overview names the car. */
+export function modelName(code: string | null | undefined): string {
+  if (typeof code !== "string" || code === "") return "";
+  const known: Record<string, string> = { model3: "Model 3", modely: "Model Y", models: "Model S", modelx: "Model X", cybertruck: "Cybertruck" };
+  return known[code.toLowerCase()] ?? code;
 }
 
 /** First letter of the user name, for the account avatar. */
@@ -383,15 +390,20 @@ export class TailsaApp extends LitElement {
           width: 24px;
           height: 24px;
         }
-        .mobilebar .titles {
+        .mobilebar .car-title {
+          position: relative;
           flex: 1;
           min-width: 0;
-          visibility: hidden;
+          padding: 4px 8px;
+          border-radius: var(--ts-radius-sm);
         }
-        :host([scrolled]) .mobilebar .titles {
-          visibility: visible;
+        .mobilebar .car-title.switch:focus-within {
+          outline: 3px solid var(--ts-focus);
         }
         .mobilebar .title {
+          display: flex;
+          align-items: center;
+          gap: 4px;
           margin: 0;
           overflow: hidden;
           text-overflow: ellipsis;
@@ -399,6 +411,12 @@ export class TailsaApp extends LitElement {
           font-size: var(--ts-text-base);
           font-weight: 650;
           letter-spacing: -0.01em;
+          line-height: 1.25;
+        }
+        .mobilebar .chevron svg {
+          width: 16px;
+          height: 16px;
+          color: var(--ts-muted);
         }
         .mobilebar .updated {
           margin: 0;
@@ -407,6 +425,17 @@ export class TailsaApp extends LitElement {
           white-space: nowrap;
           font-size: var(--ts-text-xs);
           color: var(--ts-muted);
+          line-height: 1.3;
+        }
+        /* The native select covers the name: the system picker opens on tap. */
+        .mobilebar select.overlay {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          min-height: 0;
+          opacity: 0;
+          cursor: pointer;
         }
         .mobilebar .car select {
           max-width: 10rem;
@@ -547,6 +576,8 @@ export class TailsaApp extends LitElement {
   private pageTitle = "";
   /** Smaller line under the title, from `ts-subtitle` (overview update time). */
   private pageSubtitle = "";
+  /** Name and model of each car, as its overview last described it (the bar shows them). */
+  private carTitles = new Map<number, { name: string; model: string }>();
 
   constructor() {
     super();
@@ -575,6 +606,7 @@ export class TailsaApp extends LitElement {
     this.addEventListener("ts-navigate", this.onNavigate);
     this.addEventListener("ts-title", this.onTitle);
     this.addEventListener("ts-subtitle", this.onSubtitle);
+    this.addEventListener("ts-car", this.onCar);
     this.addEventListener("ts-auth-required", this.onAuthRequired);
     this.addEventListener("ts-signed-in", this.onSignedIn);
     this.addEventListener("ts-sign-out", this.onSignOut);
@@ -591,6 +623,7 @@ export class TailsaApp extends LitElement {
     this.removeEventListener("ts-navigate", this.onNavigate);
     this.removeEventListener("ts-title", this.onTitle);
     this.removeEventListener("ts-subtitle", this.onSubtitle);
+    this.removeEventListener("ts-car", this.onCar);
     this.removeEventListener("ts-auth-required", this.onAuthRequired);
     this.removeEventListener("ts-signed-in", this.onSignedIn);
     this.removeEventListener("ts-sign-out", this.onSignOut);
@@ -802,6 +835,14 @@ export class TailsaApp extends LitElement {
     this.announce = event.detail;
   };
 
+  private readonly onCar = (event: Event) => {
+    if (!(event instanceof CustomEvent)) return;
+    const detail = event.detail as { id?: unknown; name?: unknown; model?: unknown };
+    if (typeof detail.id !== "number" || typeof detail.name !== "string" || typeof detail.model !== "string") return;
+    this.carTitles.set(detail.id, { name: detail.name, model: detail.model });
+    this.requestUpdate();
+  };
+
   private readonly onSubtitle = (event: Event) => {
     if (!(event instanceof CustomEvent) || typeof event.detail !== "string") return;
     this.pageSubtitle = event.detail;
@@ -909,7 +950,7 @@ export class TailsaApp extends LitElement {
       name === "profile" ||
       name === "settings" ||
       name === "system" ||
-      name === "security" ||
+      name === "users" ||
       name === "connection" ||
       name === "home"
     );
@@ -960,11 +1001,12 @@ export class TailsaApp extends LitElement {
     const name = this.route.name;
     const item = (target: string, label: string, current: boolean) =>
       html`<li><a href=${target} aria-current=${current ? "page" : nothing}>${label}</a></li>`;
-    return html`${state.vehicles.length > 1 ? item("/", t("nav.fleet"), name === "home") : nothing}
+    return html`${item(href({ name: "profile" }), t("nav.myProfile"), name === "profile")}
+      ${state.vehicles.length > 1 ? item("/", t("nav.fleet"), name === "home") : nothing}
       ${item(href({ name: "connection", vehicle }), t("nav.connection"), name === "connection")}
       ${item(href({ name: "settings" }), t("nav.settings"), name === "settings")}
-      ${item(href({ name: "system" }), t("nav.system"), name === "system")}
-      ${item(href({ name: "security" }), t("nav.security"), name === "security")}
+      ${state.me.admin ? item(href({ name: "users" }), t("nav.users"), name === "users") : nothing}
+      ${state.me.admin ? item(href({ name: "system" }), t("nav.system"), name === "system") : nothing}
       <li class="sep" role="presentation"></li>
       <li><button type="button" class="sign-out" @click=${this.onSignOut}>${t("nav.signOut")}</button></li>`;
   }
@@ -996,32 +1038,50 @@ export class TailsaApp extends LitElement {
   }
 
   /**
-   * Phones: back (or the wordmark), the compact page title once the page has scrolled past its
-   * own heading, the car switcher and the account button (the desktop header is hidden).
+   * Phones: back, then the car shown (name and model; a car switcher when there are several) or,
+   * away from a car, the page title; the account button on the right.
    */
   private mobileBar(): TemplateResult {
     const state = this.state;
     const ready = state.kind === "ready";
     const parent = ready ? this.parent() : null;
     const vehicle = this.vehicleOf(this.route);
-    const lead =
+    const back =
       parent !== null
         ? html`<a class="button icon-button up" href=${parent.href} aria-label=${t("nav.backTo", t(parent.label))} @click=${this.onBack}
             >${icon("chevron-left")}</a
           >`
-        : html`<a class="brand" href="/" aria-label=${t("nav.home")}><span class="mark" aria-hidden="true"></span>${
-            ready && this.scrolled ? nothing : "Tailsa"
-          }</a>`;
+        : nothing;
+    let title: TemplateResult;
+    if (!ready) {
+      title = html`<span class="brand"><span class="mark" aria-hidden="true"></span>Tailsa</span>`;
+    } else if (vehicle !== null) {
+      const car = state.vehicles.find((item) => item.id === vehicle);
+      const name = this.carTitles.get(vehicle)?.name ?? car?.name ?? t("nav.carN", vehicle);
+      const model = this.carTitles.get(vehicle)?.model ?? modelName(car?.model);
+      const several = state.vehicles.length > 1;
+      title = html`<div class=${several ? "car-title switch" : "car-title"}>
+        <p class="title">${name}${several ? html`<span class="chevron" aria-hidden="true">${icon("chevron-down")}</span>` : nothing}</p>
+        ${model !== "" ? html`<p class="updated">${model}</p>` : nothing}
+        ${several
+          ? html`<select class="overlay" aria-label=${t("nav.car")} @change=${this.onPickCar}>
+              ${state.vehicles.map(
+                (item) => html`<option value=${String(item.id)} ?selected=${item.id === vehicle}>${item.name ?? t("nav.carN", item.id)}</option>`,
+              )}
+            </select>`
+          : nothing}
+      </div>`;
+    } else if (parent === null && this.route.name === "home") {
+      title = html`<a class="brand" href="/" aria-label=${t("nav.home")}><span class="mark" aria-hidden="true"></span>Tailsa</a>`;
+    } else {
+      title = html`<div class="car-title" aria-hidden="true">
+        <p class="title">${this.pageTitle}</p>
+        ${this.pageSubtitle !== "" ? html`<p class="updated">${this.pageSubtitle}</p>` : nothing}
+      </div>`;
+    }
     return html`<div class="mobilebar">
       <div class="bar">
-        <div class="lead">
-          ${lead}
-          <div class="titles">
-            <p class="title" aria-hidden="true">${ready ? this.pageTitle : ""}</p>
-            ${ready && this.pageSubtitle !== "" ? html`<p class="updated" aria-hidden="true">${this.pageSubtitle}</p>` : nothing}
-          </div>
-        </div>
-        ${ready && state.vehicles.length > 1 && vehicle !== null ? this.carPicker(state, vehicle, "car-mobile") : nothing}
+        <div class="lead">${back}${title}</div>
         ${ready
           ? html`<a class="avatar" href=${href({ name: "profile" })} aria-label=${t("nav.account", state.me.username)}
               aria-current=${this.profileCurrent() ? "page" : nothing}>${initial(state.me.username)}</a
@@ -1132,8 +1192,8 @@ export class TailsaApp extends LitElement {
         return html`<screen-settings .api=${api} .vehicles=${state.vehicles}></screen-settings>`;
       case "system":
         return html`<screen-system .api=${api}></screen-system>`;
-      case "security":
-        return html`<screen-security .api=${api}></screen-security>`;
+      case "users":
+        return html`<screen-users .api=${api} .vehicles=${state.vehicles}></screen-users>`;
       case "connection":
         return html`<screen-connection .api=${api} .vehicle=${route.vehicle}></screen-connection>`;
       case "charge":

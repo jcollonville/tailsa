@@ -32,7 +32,7 @@ export function parentOf(route: Route, vehicleCount: number, lastList: ReadonlyM
     case "connection":
     case "settings":
     case "system":
-    case "security":
+    case "users":
       return profile;
     case "profile":
       return fleet;

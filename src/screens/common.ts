@@ -62,7 +62,7 @@ export const screenStyles = css`
   }
   .stack {
     display: grid;
-    gap: var(--ts-space-4);
+    gap: var(--ts-gap);
     /* minmax(0, …): a wide table scrolls inside its .table-wrap instead of widening the page. */
     grid-template-columns: minmax(0, 1fr);
   }

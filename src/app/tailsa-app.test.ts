@@ -184,7 +184,8 @@ describe("<tailsa-app> with an API", () => {
     expect(links).toContainEqual(["Connexion Tesla", "/v/1/connection"]);
     expect(links).toContainEqual(["Réglages", "/settings"]);
     expect(links).toContainEqual(["Système", "/system"]);
-    expect(links).toContainEqual(["Sécurité", "/security"]);
+    expect(links).toContainEqual(["Comptes", "/users"]);
+    expect(links[0]).toEqual(["Mon profil", "/profile"]);
   });
 
   it("starts live updates once ready and refreshes the shown screen quietly", async () => {
@@ -254,7 +255,9 @@ describe("<tailsa-app> with an API", () => {
   it("hides admin console pages from other users", async () => {
     const el = await start("/v/1");
     const labels = [...(el.shadowRoot?.querySelectorAll("details.menu a") ?? [])].map((a) => a.textContent.trim());
-    expect(labels).toContain("Sécurité");
+    expect(labels).toContain("Mon profil");
+    expect(labels).not.toContain("Comptes");
+    expect(labels).not.toContain("Système");
     expect(labels).not.toContain("Debug (console)");
   });
 
@@ -336,11 +339,11 @@ describe("<tailsa-app> on a phone", () => {
     const profile = root?.querySelector("screen-profile")?.shadowRoot;
     const links = [...(profile?.querySelectorAll("a") ?? [])].map((a) => [a.textContent.trim(), a.getAttribute("href")]);
     expect(links).toEqual([
-      ["Flotte", "/"],
       ["Réglages", "/settings"],
       ["Connexion Tesla", "/connection"],
+      ["Flotte", "/"],
+      ["Comptes", "/users"],
       ["Système", "/system"],
-      ["Sécurité", "/security"],
     ]);
     expect(a11yProblems(root as ShadowRoot)).toEqual([]);
   });
@@ -389,25 +392,27 @@ describe("<tailsa-app> on a phone", () => {
     expect(own && "cssText" in own ? own.cssText : "").not.toMatch(/transition|animation/);
   });
 
-  it("writes the update time in a smaller line under the car name", async () => {
-    const el = await start("/v/1", fakeApi({
-      summary: (id) => Promise.resolve({ ...summary(id), updated_at: new Date().toISOString() }),
-    }));
+  it("names the car and its model in the top bar, with a car switcher when there are several", async () => {
+    const el = await start("/v/1/drives");
     const root = el.shadowRoot;
-    const title = root?.querySelector(".mobilebar .title");
-    const updated = root?.querySelector(".mobilebar .updated");
-    expect(title?.textContent).toBe("Voiture A");
-    expect(updated?.textContent).toMatch(/^Mis à jour /);
-    expect(updated?.getAttribute("aria-hidden")).toBe("true");
+    expect(root?.querySelector(".mobilebar .title")?.textContent.trim()).toBe("Voiture A");
+    const overlay = root?.querySelector<HTMLSelectElement>(".mobilebar select.overlay");
+    expect(overlay?.getAttribute("aria-label")).toBe("Voiture");
+    expect(overlay?.value).toBe("1");
+    expect(root?.querySelector(".mobilebar .brand")).toBeNull();
     const small = mobile();
     expect(small).toMatch(/\.mobilebar \.updated\s*\{[^}]*font-size:\s*var\(--ts-text-xs\)/);
     expect(a11yProblems(root as ShadowRoot)).toEqual([]);
   });
 
-  it("hides the update line on pages other than the overview", async () => {
-    const el = await start("/v/1/drives");
-    expect(el.shadowRoot?.querySelector(".mobilebar .title")?.textContent).toBe("Trajets");
-    expect(el.shadowRoot?.querySelector(".mobilebar .updated")).toBeNull();
+  it("takes the model the overview describes", async () => {
+    const el = await start("/v/1", fakeApi({ summary: (id) => Promise.resolve({ ...summary(id), trim: "Model 3 Long Range" }) }));
+    expect(el.shadowRoot?.querySelector(".mobilebar .updated")?.textContent).toBe("Model 3 Long Range");
+  });
+
+  it("shows the page title away from a car", async () => {
+    const el = await start("/settings");
+    expect(el.shadowRoot?.querySelector(".mobilebar .title")?.textContent).toBe("Réglages");
   });
 });
 

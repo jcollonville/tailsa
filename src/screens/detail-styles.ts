@@ -91,7 +91,17 @@ export const detailStyles = css`
     letter-spacing: -0.02em;
     line-height: 1.2;
     font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @media (max-width: 639.98px) {
+    dl.key div {
+      padding: 10px;
+    }
+    dl.key dd {
+      font-size: var(--ts-text-base);
+    }
   }
   .curves {
     display: grid;

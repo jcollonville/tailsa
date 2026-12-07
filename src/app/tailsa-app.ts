@@ -29,8 +29,11 @@ import { clickTarget } from "./navigation.js";
 import { LiveFeed, type ConnectionStatus } from "./live.js";
 import { href, listRoute, parseRoute, type Route } from "./routes.js";
 
-/** Shell connection banner: quiet until the live channel drops. */
+/** Shell connection banner: quiet until the live channel stays down past the grace timeout. */
 type LinkState = "ok" | "down" | "restored";
+
+/** Wait this long without a live channel before showing the connection error. */
+export const CONNECTION_ERROR_GRACE_MS = 10_000;
 
 
 /** Below this width the header gives way to the bottom bar (UX/UI spec). */
@@ -472,6 +475,7 @@ export class TailsaApp extends LitElement {
   declare typing: boolean;
 
   private feed: Feed | null = null;
+  private graceTimer: ReturnType<typeof setTimeout> | null = null;
   private restoredTimer: ReturnType<typeof setTimeout> | null = null;
   /** Last list address per car and kind (`drives:1` → `/v/1/drives?from=…`), so back keeps filters. */
   private readonly lastList = new Map<string, string>();
@@ -528,7 +532,7 @@ export class TailsaApp extends LitElement {
     document.removeEventListener("visibilitychange", this.onVisible);
     this.feed?.stop();
     this.feed = null;
-    if (this.restoredTimer !== null) clearTimeout(this.restoredTimer);
+    this.clearLinkTimers();
   }
 
   override willUpdate(changed: Map<string, unknown>) {
@@ -566,8 +570,18 @@ export class TailsaApp extends LitElement {
     document.addEventListener("visibilitychange", this.onVisible);
   }
 
+  private clearLinkTimers(): void {
+    if (this.graceTimer !== null) clearTimeout(this.graceTimer);
+    if (this.restoredTimer !== null) clearTimeout(this.restoredTimer);
+    this.graceTimer = this.restoredTimer = null;
+  }
+
   private onLiveStatus(status: ConnectionStatus) {
     if (status === "online") {
+      if (this.graceTimer !== null) {
+        clearTimeout(this.graceTimer);
+        this.graceTimer = null;
+      }
       if (this.link === "down") {
         this.link = "restored";
         if (this.restoredTimer !== null) clearTimeout(this.restoredTimer);
@@ -584,10 +598,19 @@ export class TailsaApp extends LitElement {
       clearTimeout(this.restoredTimer);
       this.restoredTimer = null;
     }
-    this.link = "down";
+    if (this.link === "restored") this.link = "ok";
+    if (this.link === "down" || this.graceTimer !== null) return;
+    this.graceTimer = setTimeout(() => {
+      this.graceTimer = null;
+      this.link = "down";
+    }, CONNECTION_ERROR_GRACE_MS);
   }
 
   private readonly onRetryLink = () => {
+    if (this.graceTimer !== null) {
+      clearTimeout(this.graceTimer);
+      this.graceTimer = null;
+    }
     this.link = "down";
     this.feed?.reconnect?.();
     void this.liveRefresh(null);

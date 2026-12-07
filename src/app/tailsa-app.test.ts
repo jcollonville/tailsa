@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, AuthRequiredError } from "../api/client.js";
 import { a11yProblems, fakeApi, info, me, session, settle, summary, vehicles } from "../test/fixtures.js";
 import { setLocalePreference, useLocaleForTests } from "../i18n/i18n.js";
 import "./tailsa-app.js";
-import { TailsaApp, isTextEntry } from "./tailsa-app.js";
+import { CONNECTION_ERROR_GRACE_MS, TailsaApp, isTextEntry } from "./tailsa-app.js";
+import type { ConnectionStatus } from "./live.js";
 
 async function mount(): Promise<TailsaApp> {
   const el = document.createElement("tailsa-app");
@@ -489,3 +490,104 @@ describe("<tailsa-app> navigation and back", () => {
     useLocaleForTests("fr");
   });
 });
+
+describe("<tailsa-app> connection banner", () => {
+  const graceMs = CONNECTION_ERROR_GRACE_MS;
+  let reportStatus: (status: ConnectionStatus) => void = () => undefined;
+
+  async function startReady(): Promise<TailsaApp> {
+    history.replaceState(null, "", "/v/1");
+    const el = document.createElement("tailsa-app");
+    el.liveFeed = (_onChange, onStatus) => ({
+      start() {
+        if (onStatus !== undefined) reportStatus = onStatus;
+      },
+      stop() {
+        return undefined;
+      },
+    });
+    el.api = fakeApi();
+    document.body.append(el);
+    await settle(el);
+    return el;
+  }
+
+  function banner(el: TailsaApp): string | undefined {
+    const node = el.shadowRoot?.querySelector(".link-banner");
+    if (node === undefined || node === null) return undefined;
+    return node.textContent.replace(/\s+/g, " ").trim();
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("does not show an error or a restored message when the live channel opens quickly", async () => {
+    const el = await startReady();
+    reportStatus("reconnecting");
+    await el.updateComplete;
+    expect(banner(el)).toBeUndefined();
+    reportStatus("online");
+    await el.updateComplete;
+    expect(banner(el)).toBeUndefined();
+  });
+
+  it("does not show an error or a restored message after a brief drop once online", async () => {
+    const el = await startReady();
+    reportStatus("online");
+    await el.updateComplete;
+    reportStatus("reconnecting");
+    await el.updateComplete;
+    expect(banner(el)).toBeUndefined();
+    reportStatus("online");
+    await el.updateComplete;
+    expect(banner(el)).toBeUndefined();
+  });
+
+  it("shows the connection error only after the grace timeout", async () => {
+    const el = await startReady();
+    vi.useFakeTimers();
+    reportStatus("reconnecting");
+    await el.updateComplete;
+    expect(banner(el)).toBeUndefined();
+    vi.advanceTimersByTime(graceMs - 1);
+    await el.updateComplete;
+    expect(banner(el)).toBeUndefined();
+    vi.advanceTimersByTime(1);
+    await el.updateComplete;
+    expect(banner(el)).toContain("Impossible de contacter le serveur");
+  });
+
+  it("shows the restored message only after a displayed error", async () => {
+    const el = await startReady();
+    vi.useFakeTimers();
+    reportStatus("reconnecting");
+    vi.advanceTimersByTime(graceMs);
+    await el.updateComplete;
+    expect(banner(el)).toContain("Impossible de contacter le serveur");
+    reportStatus("online");
+    await el.updateComplete;
+    expect(banner(el)).toContain("Connexion rétablie");
+  });
+
+  it("does not restart the grace timeout on another reconnecting signal", async () => {
+    const el = await startReady();
+    vi.useFakeTimers();
+    reportStatus("reconnecting");
+    vi.advanceTimersByTime(8_000);
+    reportStatus("reconnecting");
+    vi.advanceTimersByTime(2_000);
+    await el.updateComplete;
+    expect(banner(el)).toContain("Impossible de contacter le serveur");
+  });
+
+  it("cancels a pending grace timeout when the app unmounts", async () => {
+    const el = await startReady();
+    vi.useFakeTimers();
+    reportStatus("reconnecting");
+    el.remove();
+    vi.advanceTimersByTime(graceMs);
+    expect(banner(el)).toBeUndefined();
+  });
+});
+

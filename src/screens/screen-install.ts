@@ -60,7 +60,8 @@ export class ScreenInstall extends Screen {
   override render() {
     const needs = this.needs;
     if (needs === null) return nothing;
-    const domainLocked = needs.domain !== undefined && needs.domain !== null && needs.domain !== "";
+    const domain = needs.domain;
+    const domainLocked = domain !== undefined && domain !== null && domain !== "";
     return html`<div class="card install">
       <h1>${t("install.title")}</h1>
       <p class="muted">${t("install.intro")}</p>
@@ -86,10 +87,10 @@ export class ScreenInstall extends Screen {
                     <p class="hint muted">
                       ${t("install.teslaHint")}
                       <a href="https://developer.tesla.com" rel="noreferrer">developer.tesla.com</a>.
-                      ${t("install.redirectHint", domainLocked ? needs.domain! : t("install.yourDomain"))}
+                      ${t("install.redirectHint", domainLocked ? domain : t("install.yourDomain"))}
                     </p>
                     ${domainLocked
-                      ? html`<p>${t("install.domainFixed")} <strong>${needs.domain}</strong></p>`
+                      ? html`<p>${t("install.domainFixed")} <strong>${domain}</strong></p>`
                       : field({
                           id: "domain",
                           label: t("install.domain"),

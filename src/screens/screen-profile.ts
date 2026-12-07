@@ -2,7 +2,7 @@ import { css, html, nothing } from "lit";
 import type { Me, Vehicle } from "../api/client.js";
 import { href } from "../app/routes.js";
 import { t } from "../i18n/i18n.js";
-import { Screen, type RefreshOptions } from "./common.js";
+import { Screen } from "./common.js";
 
 /** Account hub: links to fleet, settings, Tesla connection, and admin screens. */
 export class ScreenProfile extends Screen {
@@ -96,8 +96,9 @@ export class ScreenProfile extends Screen {
     this.announceTitle(t("profile.title"));
   }
 
-  async refresh(_options?: RefreshOptions) {
+  refresh(): Promise<void> {
     // Static hub: nothing to reload from the API.
+    return Promise.resolve();
   }
 
   override render() {

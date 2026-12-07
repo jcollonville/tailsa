@@ -543,7 +543,9 @@ export class TailsaApp extends LitElement {
       (vehicle) => {
         void this.liveRefresh(vehicle);
       },
-      (status) => this.onLiveStatus(status),
+      (status) => {
+        this.onLiveStatus(status);
+      },
     );
     this.feed.start();
     document.addEventListener("visibilitychange", this.onVisible);
@@ -721,14 +723,18 @@ export class TailsaApp extends LitElement {
     void this.start();
   };
 
-  private readonly onSignOut = async () => {
+  private readonly onSignOut = () => {
+    void this.signOut();
+  };
+
+  private async signOut() {
     try {
       await this.api?.signOut();
     } catch {
       // Signed out or not, the login screen is the right place now.
     }
     this.onAuthRequired();
-  };
+  }
 
   private crumb(): TemplateResult | typeof nothing {
     const parent = this.parent();

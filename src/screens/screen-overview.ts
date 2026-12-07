@@ -333,8 +333,10 @@ export class ScreenOverview extends Screen {
             : null;
       const odo = typeof live.odometer_km === "number" ? fmt.distance(live.odometer_km) : null;
       const facts = carFacts(car);
-      const drive = car.last_drive ? recentDrive(car.last_drive, localTimeZone()) : null;
-      const charge = car.last_charge ? recentCharge(car.last_charge, localTimeZone()) : null;
+      const lastDrive = car.last_drive ?? null;
+      const lastCharge = car.last_charge ?? null;
+      const drive = lastDrive !== null ? recentDrive(lastDrive, localTimeZone()) : null;
+      const charge = lastCharge !== null ? recentCharge(lastCharge, localTimeZone()) : null;
       return html`<div class="stack">
         <h1 class="visually-hidden">${t("overview.heading", carName(car))}</h1>
         <div class=${this.pulling || this.ptrBusy ? "ptr active" : "ptr"} role="status">${this.ptrLabel}</div>
@@ -364,8 +366,8 @@ export class ScreenOverview extends Screen {
         </section>
 
         <div class="rows">
-          ${drive
-            ? html`<a class="row" href=${href({ name: "drive", vehicle: v, id: car.last_drive!.id })}>
+          ${lastDrive !== null && drive !== null
+            ? html`<a class="row" href=${href({ name: "drive", vehicle: v, id: lastDrive.id })}>
                 <div>
                   <p class="eyebrow">${t("overview.lastDrive")}</p>
                   <p class="primary">${drive.from ?? "—"} → ${drive.to}</p>
@@ -379,8 +381,8 @@ export class ScreenOverview extends Screen {
                 </div>
                 <a class="meta" href=${href(listRoute("drives", v))}>${t("overview.allDrives")}</a>
               </div>`}
-          ${charge
-            ? html`<a class="row" href=${href({ name: "charge", vehicle: v, id: car.last_charge!.id })}>
+          ${lastCharge !== null && charge !== null
+            ? html`<a class="row" href=${href({ name: "charge", vehicle: v, id: lastCharge.id })}>
                 <div>
                   <p class="eyebrow">${t("overview.lastCharge")}</p>
                   <p class="primary">${charge.to}</p>

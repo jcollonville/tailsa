@@ -1,11 +1,11 @@
-# Builds the Tailsa Android app (Trusted Web Activity, web/android/).
+# Builds the Tailsa Android app (Trusted Web Activity, app/android/).
 #
 # - Pull requests touching the app: debug APK only, to check the build. No secret.
 # - Manual run or tag android-v*: release APK and AAB signed with Jean's key, in the
 #   `tailsa` environment of this repository, secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
 #   ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. Without them it builds the debug APK and
 #   says so, without failing. The signed APK must carry the certificate listed in
-#   web/android/twa-manifest.json (`fingerprints`, also served by the logger in
+#   app/android/twa-manifest.json (`fingerprints`, also served by the logger in
 #   /.well-known/assetlinks.json, server/src/twa.rs), or the job fails.
 # Not part of `ci-ok`: it only runs when the app changes, so it cannot be a required check.
 name: android
@@ -13,7 +13,7 @@ name: android
 on:
   pull_request:
     paths:
-      - "web/android/**"
+      - "app/android/**"
       - "web/public/manifest.webmanifest"
       - "web/public/icons/**"
       - ".github/workflows/android.yml"
@@ -45,12 +45,12 @@ jobs:
           distribution: temurin
           java-version: "17"
       - name: Build the debug APK
-        working-directory: web/android
+        working-directory: app/android
         run: ./gradlew --no-daemon assembleDebug -PversionCode="${{ github.run_number }}" -PversionName="0.${{ github.run_number }}-debug"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tailsa-debug-apk
-          path: web/android/app/build/outputs/apk/debug/*.apk
+          path: app/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -90,7 +90,7 @@ jobs:
 
       - name: No signing key, debug APK only
         if: env.HAS_KEY != 'true'
-        working-directory: web/android
+        working-directory: app/android
         run: |
           echo "::warning::ANDROID_* secrets are not set in the tailsa environment: debug APK only, not signed with the release key."
           ./gradlew --no-daemon assembleDebug -PversionCode="${{ steps.version.outputs.code }}" -PversionName="${{ steps.version.outputs.name }}-debug"
@@ -98,13 +98,13 @@ jobs:
         if: env.HAS_KEY != 'true'
         with:
           name: tailsa-debug-apk
-          path: web/android/app/build/outputs/apk/debug/*.apk
+          path: app/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
 
       - name: Build the unsigned release APK and AAB
         if: env.HAS_KEY == 'true'
-        working-directory: web/android
+        working-directory: app/android
         run: ./gradlew --no-daemon assembleRelease bundleRelease -PversionCode="${{ steps.version.outputs.code }}" -PversionName="${{ steps.version.outputs.name }}"
       - name: Sign and check the certificate
         if: env.HAS_KEY == 'true'
@@ -124,23 +124,23 @@ jobs:
           out="$RUNNER_TEMP/out"
           mkdir -p "$out"
           apk="$out/tailsa-$VERSION.apk"
-          "$tools/zipalign" -p -f 4 web/android/app/build/outputs/apk/release/app-release-unsigned.apk "$out/aligned.apk"
+          "$tools/zipalign" -p -f 4 app/android/app/build/outputs/apk/release/app-release-unsigned.apk "$out/aligned.apk"
           # Passwords go through the environment (env:NAME), never on the command line.
           "$tools/apksigner" sign --ks "$keystore" --ks-pass env:KEYSTORE_PASSWORD \
             --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD --out "$apk" "$out/aligned.apk"
           aab="$out/tailsa-$VERSION.aab"
-          cp web/android/app/build/outputs/bundle/release/app-release.aab "$aab"
+          cp app/android/app/build/outputs/bundle/release/app-release.aab "$aab"
           jarsigner -keystore "$keystore" -storepass:env KEYSTORE_PASSWORD -keypass:env KEY_PASSWORD \
             -sigalg SHA256withRSA -digestalg SHA-256 "$aab" "$KEY_ALIAS" > /dev/null
           rm -f "$keystore" "$out/aligned.apk"
 
           # The certificate in the signed APK must be the one in twa-manifest.json
           # (and in server/src/twa.rs, served as assetlinks.json), or Android keeps the browser bar.
-          expected="$(jq -r '.fingerprints[].value' web/android/twa-manifest.json | tr -d ':' | tr 'A-F' 'a-f')"
+          expected="$(jq -r '.fingerprints[].value' app/android/twa-manifest.json | tr -d ':' | tr 'A-F' 'a-f')"
           actual="$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | tr -d ' :')"
           echo "APK certificate SHA-256: $actual"
           if [ -z "$actual" ] || ! printf '%s\n' "$expected" | grep -qx "$actual"; then
-            echo "::error::the APK is signed with a certificate that is not listed in web/android/twa-manifest.json"
+            echo "::error::the APK is signed with a certificate that is not listed in app/android/twa-manifest.json"
             exit 1
           fi
           jarsigner -verify "$aab" > /dev/null

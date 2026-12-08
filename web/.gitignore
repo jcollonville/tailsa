@@ -4,11 +4,6 @@ coverage/
 *.log
 .env
 .worktrees/
-# Android (android/): build output, local SDK path, and never a signing key.
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
 *.jks
 *.keystore
 *.p12

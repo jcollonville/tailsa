@@ -82,7 +82,7 @@ mod tests {
     fn matches_the_android_app_manifest() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../web/android/twa-manifest.json"
+            "/../app/android/twa-manifest.json"
         );
         let text = std::fs::read_to_string(path).expect("web/android/twa-manifest.json");
         let manifest: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");

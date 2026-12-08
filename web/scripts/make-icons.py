@@ -180,13 +180,13 @@ def main() -> None:
     save(maskable.render(512), web / "maskable-512.png")
     save(maskable.render(512, background=False), web / "monochrome-512.png")
 
-    res = ROOT / "android" / "app" / "src" / "main" / "res"
+    res = ROOT.parent / "app" / "android" / "app" / "src" / "main" / "res"
     for density, scale in (("mdpi", 1), ("hdpi", 1.5), ("xhdpi", 2), ("xxhdpi", 3), ("xxxhdpi", 4)):
         save(large.render(round(48 * scale)), res / f"mipmap-{density}" / "ic_launcher.png")
         save(large.render(round(300 * scale)), res / f"drawable-{density}" / "splash.png")
         save(maskable.render(round(82 * scale)), res / f"mipmap-{density}" / "ic_maskable.png")
         save(maskable.render(round(82 * scale), background=False), res / f"mipmap-{density}" / "ic_monochrome.png")
-    save(large.render(512), ROOT / "android" / "store_icon.png")
+    save(large.render(512), ROOT.parent / "app" / "android" / "store_icon.png")
 
 
 if __name__ == "__main__":

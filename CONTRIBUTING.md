@@ -120,7 +120,7 @@ tesla-logger ne sert plus l'UI. Le front de production est l'image `ghcr.io/jcol
 
 Version d'API (`server/src/http/contract.rs`, publiée par `GET /api/v1/info` et dans `info.version` de `server/openapi.json`) :
 
-- changement **additif** (route, champ de réponse, paramètre optionnel, valeur d'enum acceptée en sortie) : incrémenter `API_MINOR`, puis `UPDATE_OPENAPI=1 cargo test -p tesla-logger committed_openapi_json` ;
+- changement **additif** (route, champ de réponse, paramètre ou champ d'entrée optionnel, valeur d'enum en entrée ; en sortie seulement si Tailsa la tolère) : incrémenter `API_MINOR`, puis `UPDATE_OPENAPI=1 cargo test -p tesla-logger committed_openapi_json` ;
 - changement **incompatible** (suppression ou renommage, champ requis ajouté en entrée, type ou sémantique modifiés, route restreinte) : incrémenter `API_VERSION` et remettre `API_MINOR` à 0 ; à éviter, préférer ajouter puis déprécier ;
 - ordre : une modification qui touche le back et le front se déploie **back d'abord** (rétrocompatible), puis le front (voir `docs/ARCHITECTURE.md`, « Déploiement découplé du front »).
 

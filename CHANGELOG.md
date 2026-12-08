@@ -6,6 +6,9 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 ## Unreleased
 
 ### Changed
+- `GET /api/openapi.yaml` and `server/openapi.yaml` (hand-written, 15 paths, not kept in sync) are
+  removed: `GET /api/openapi.json`, generated from the code, is the only contract. Clients of the
+  YAML document must switch to the JSON one.
 - The Tailsa UI is deployed on its own: the Compose `tailsa` service runs the published
   `ghcr.io/jcollonville/tailsa-web` image pinned by digest (`TAILSA_WEB_IMAGE`), no longer a
   local build from `web.lock` (`deploy/Dockerfile.tailsa`, `deploy/tailsa.Caddyfile` and

@@ -89,7 +89,6 @@ pub(crate) fn router(state: AppState) -> Router {
             get(public_key),
         )
         .route("/.well-known/assetlinks.json", get(assetlinks))
-        .route("/api/openapi.yaml", get(openapi))
         .route("/api/openapi.json", get(openapi_json))
         .route("/api/v1/me", get(contract::me))
         .route(crate::devices::REFRESH_PATH, post(auth::refresh))
@@ -143,17 +142,6 @@ async fn assetlinks() -> Response {
             ),
         ],
         crate::twa::assetlinks().to_string(),
-    )
-        .into_response()
-}
-
-async fn openapi() -> Response {
-    (
-        [(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("application/yaml; charset=utf-8"),
-        )],
-        OPENAPI,
     )
         .into_response()
 }
@@ -551,7 +539,6 @@ pub(crate) struct ErrorBody {
     pub error: Cow<'static, str>,
 }
 
-pub(crate) const OPENAPI: &str = include_str!("../../openapi.yaml");
 /// Generated from the code by `contract::openapi_json`; a test keeps it current.
 pub(crate) const OPENAPI_JSON: &str = include_str!("../../openapi.json");
 
@@ -593,6 +580,29 @@ mod tests {
             doc[0]["target"]["sha256_cert_fingerprints"][0],
             "E6:C5:0B:97:E5:24:4F:EF:CB:1B:E5:78:E7:A5:E4:00:BD:80:70:C9:B6:DB:54:21:0D:92:FD:7E:45:53:0B:B8"
         );
+    }
+
+    #[tokio::test]
+    async fn the_legacy_hand_written_openapi_yaml_is_gone() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://localhost/unused")
+            .unwrap();
+        let state = test_state(pool).await;
+        let get = |uri: &'static str| {
+            let state = state.clone();
+            async move {
+                router(state)
+                    .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+                    .await
+                    .unwrap()
+                    .status()
+            }
+        };
+        assert_eq!(
+            get("/api/openapi.yaml").await,
+            axum::http::StatusCode::NOT_FOUND
+        );
+        assert_eq!(get("/api/openapi.json").await, axum::http::StatusCode::OK);
     }
 
     #[tokio::test]

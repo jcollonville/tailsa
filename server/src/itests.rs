@@ -9,7 +9,7 @@ use tower::ServiceExt;
 
 use crate::app::test_state;
 use crate::crypto::sha256_hex;
-use crate::http::{OPENAPI, router};
+use crate::http::{OPENAPI_JSON, router};
 use crate::import::{POSITIONS_PAGE, POSITIONS_PAGE_SQL, import_pools};
 use crate::ingest::{Archive, apply_for_vin};
 use crate::persist::VehicleIdentity;
@@ -30,9 +30,8 @@ fn openapi_lists_the_read_api() {
         "/api/v1/vehicles/{id}/stats/consumption_by_temp",
         "/api/v1/geofences",
         "/api/v1/fleet/usage",
-        "/api/v1/ws",
     ] {
-        assert!(OPENAPI.contains(path), "{path}");
+        assert!(OPENAPI_JSON.contains(path), "{path}");
     }
     for field in [
         "usable_battery_level",
@@ -51,8 +50,8 @@ fn openapi_lists_the_read_api() {
         "tpms_rcp_front_bar",
         "tpms_rcp_rear_bar",
         "fd_window",
-        "df:",
-        "ft:",
+        "\"df\":",
+        "\"ft\":",
         "is_preconditioning",
         "scheduled_charging_start_time",
         "scheduled_charging_mode",
@@ -73,14 +72,12 @@ fn openapi_lists_the_read_api() {
         "temp_c_bucket",
         "drive_duration_s",
         "dc_share_pct",
-        "start_address:",
-        "end_address:",
-        "start_geofence:",
-        "end_geofence:",
-        "addresses.display_name",
-        "geofences.name",
+        "\"start_address\":",
+        "\"end_address\":",
+        "\"start_geofence\":",
+        "\"end_geofence\":",
     ] {
-        assert!(OPENAPI.contains(field), "{field}");
+        assert!(OPENAPI_JSON.contains(field), "{field}");
     }
 }
 

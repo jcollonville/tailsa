@@ -121,7 +121,6 @@ export class ScreenProfile extends SecurityScreen {
                 ${row(href({ name: "system" }), t("nav.system"), "server")}
               </ul>`
           : nothing}
-        ${sec.totp_enabled && !sec.sudo ? this.sudoSection(sec) : nothing}
 
         <button type="button" class="danger sign-out" @click=${this.onSignOut}>${icon("log-out")}${t("nav.signOut")}</button>
         ${this.confirmation_()}

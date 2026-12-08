@@ -8,7 +8,8 @@ import { SecurityScreen, value } from "./screen-security.js";
 /**
  * Accounts (admins): every account with its role, state and car access, the actions on it
  * (role, temporary password, two-factor reset, deletion), new accounts, then API tokens,
- * open sessions and the audit log. Changes need sudo.
+ * open sessions and the audit log. Changes need an admin; resetting or deleting another
+ * account also asks for the admin's password.
  */
 export class ScreenUsers extends SecurityScreen {
   static override styles = [
@@ -145,9 +146,8 @@ export class ScreenUsers extends SecurityScreen {
         <p class="count">${t("users.count", sec.users.length)}</p>
       </div>
       ${this.statusRegion()}
-      ${sec.sudo ? nothing : this.sudoSection(sec)}
       <div class="people">${sec.users.map((user) => this.person(sec, user))}</div>
-      ${sec.sudo ? this.newUser() : nothing}
+      ${sec.admin ? this.newUser() : nothing}
       <p class="eyebrow">${t("users.apiAndLogs")}</p>
       <div class="folds">${this.tokenSection(sec)} ${this.sessionSection(sec)} ${this.auditSection(sec)}</div>
       ${this.confirmation_()}
@@ -159,7 +159,7 @@ export class ScreenUsers extends SecurityScreen {
     const admin = user.role === "admin";
     const access = new Map(sec.access.filter((a) => a.user_id === user.id).map((a) => [a.vehicle_id, a.role]));
     const id = `user-${String(user.id)}`;
-    const editable = sec.sudo;
+    const editable = sec.admin;
     return html`<details class="card fold">
       <summary>
         <span class="avatar" aria-hidden="true">${Array.from(user.username)[0] ?? "?"}</span>
@@ -226,24 +226,32 @@ export class ScreenUsers extends SecurityScreen {
                 ${user.totp_enabled
                   ? html`<button type="button" ?disabled=${this.busy || !editable}
                       @click=${(e: Event) => {
-                        this.ask(e, {
-                          title: t("users.resetTotpTitle"),
-                          message: t("users.resetTotpMessage", user.username),
-                          confirmLabel: t("users.resetTotp"),
-                          danger: true,
-                          run: () => this.act((api) => api.updateUser(user.id, { reset_totp: true }), t("users.totpReset", user.username)),
-                        });
+                        this.askPassword(
+                          e.currentTarget instanceof HTMLElement ? e.currentTarget : null,
+                          {
+                            title: t("users.resetTotpTitle"),
+                            message: t("users.resetTotpMessage", user.username),
+                            confirmLabel: t("users.resetTotp"),
+                            danger: true,
+                          },
+                          (api, password) => api.updateUser(user.id, { reset_totp: true, current_password: password }),
+                          t("users.totpReset", user.username),
+                        );
                       }}>${icon("shield")}${t("users.resetTotp")}</button>`
                   : nothing}
                 <button type="button" class="danger" ?disabled=${this.busy || !editable}
                   @click=${(e: Event) => {
-                    this.ask(e, {
-                      title: t("users.deleteTitle"),
-                      message: t("users.deleteMessage", user.username),
-                      confirmLabel: t("users.delete"),
-                      danger: true,
-                      run: () => this.act((api) => api.deleteUser(user.id), t("users.deleted", user.username)),
-                    });
+                    this.askPassword(
+                      e.currentTarget instanceof HTMLElement ? e.currentTarget : null,
+                      {
+                        title: t("users.deleteTitle"),
+                        message: t("users.deleteMessage", user.username),
+                        confirmLabel: t("users.delete"),
+                        danger: true,
+                      },
+                      (api, password) => api.deleteUser(user.id, password),
+                      t("users.deleted", user.username),
+                    );
                   }}>${icon("trash")}${t("users.delete")}</button>
               </div>`}
       </div>
@@ -304,12 +312,22 @@ export class ScreenUsers extends SecurityScreen {
       await this.afterForm(`#user-${String(user.id)}-reset`);
       return;
     }
-    const failure = await this.perform((api) => api.updateUser(user.id, { password }), t("users.passwordReset", user.username));
-    this.errors = failure === null ? {} : { [key]: failure };
-    if (failure === null) {
-      form.reset();
-      await this.reload();
-    } else await this.afterForm(`#user-${String(user.id)}-reset`);
+    this.errors = {};
+    this.askPassword(
+      event.submitter instanceof HTMLElement ? event.submitter : null,
+      {
+        title: t("users.resetPasswordTitle", user.username),
+        message: t("users.resetPasswordMessage"),
+        confirmLabel: t("users.resetPassword"),
+        danger: true,
+      },
+      (api, current) => api.updateUser(user.id, { password, current_password: current }),
+      t("users.passwordReset", user.username),
+      async () => {
+        form.reset();
+        await this.reload();
+      },
+    );
   }
 
   private readonly onUser = async (event: SubmitEvent) => {

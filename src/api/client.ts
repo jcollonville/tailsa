@@ -81,7 +81,10 @@ export class ApiError extends Error {
   }
 }
 
-/** Server refusals (422) are short English sentences; show them in the user's language. */
+/**
+ * Server refusals (422, and 429 for too many wrong passwords) are short English sentences;
+ * show them in the user's language.
+ */
 const REFUSALS: [RegExp, (match: RegExpExecArray) => string][] = [
   [/^an open drive cannot be edited$/, () => t("refusal.openDrive")],
   [/^drive cannot be edited$/, () => t("refusal.driveEdit")],
@@ -105,7 +108,8 @@ const REFUSALS: [RegExp, (match: RegExpExecArray) => string][] = [
   [/^password is too long$/, () => t("refusal.long")],
   [/^current password is incorrect$/, () => t("refusal.current")],
   [/^change the password first$/, () => t("refusal.changeFirst")],
-  [/^two-factor authentication is already on; sudo is required to replace it$/, () => t("refusal.totpOn")],
+  [/^two-factor authentication is already on; confirm your password to replace it$/, () => t("refusal.totpOn")],
+  [/^confirm your password$/, () => t("refusal.confirmPassword")],
   [/^incorrect code$/, () => t("refusal.code")],
   [/^the secret has expired$/, () => t("refusal.secretExpired")],
   [/^incorrect password$/, () => t("refusal.password")],
@@ -213,6 +217,19 @@ function withRefresh(
   };
 }
 
+/** A 422 refusal, or a 429 lockout shown like one, in the user's language; other statuses as is. */
+function refusal(status: number, text: string): ApiError {
+  if (status === 422 || status === 429) return new ApiError(422, refusalMessage(text));
+  return new ApiError(status, text);
+}
+
+/** The file name of an attachment, from its `Content-Disposition` header. */
+function attachmentName(response: Response, fallback: string): string {
+  const header = response.headers.get("content-disposition") ?? "";
+  const name = /filename="([^"/\\]+)"/.exec(header)?.[1];
+  return name ?? fallback;
+}
+
 function refused(error: unknown): never {
   if (error instanceof ApiError && error.status === 422) throw new ApiError(422, refusalMessage(error.message));
   throw error;
@@ -250,7 +267,7 @@ export function createApi(options: ApiOptions = {}) {
     if (error !== undefined || data === undefined) {
       const message =
         typeof error === "object" && error !== null && "error" in error ? String(error.error) : response.statusText;
-      throw new ApiError(response.status, response.status === 422 ? refusalMessage(message) : message);
+      throw refusal(response.status, message);
     }
     return data;
   }
@@ -262,7 +279,7 @@ export function createApi(options: ApiOptions = {}) {
     if (!response.ok) {
       const text =
         typeof error === "object" && error !== null && "error" in error ? String(error.error) : response.statusText;
-      throw new ApiError(response.status, response.status === 422 ? refusalMessage(text) : text);
+      throw refusal(response.status, text);
     }
   }
 
@@ -335,10 +352,15 @@ export function createApi(options: ApiOptions = {}) {
     security: () => unwrap(client.GET("/api/v1/security")),
     changePassword: (current: string, password: string, confirm: string) =>
       done(client.POST("/api/v1/security/password", { body: { current, password, confirm } })),
-    startTotp: (reset = false) => unwrap(client.POST("/api/v1/security/totp", { body: { reset } })).catch(refused),
+    /** Starts enrolling an authenticator; replacing an active one (`reset`) needs the password. */
+    startTotp: (reset = false, currentPassword?: string) =>
+      unwrap(
+        client.POST("/api/v1/security/totp", {
+          body: currentPassword === undefined ? { reset } : { reset, current_password: currentPassword },
+        }),
+      ).catch(refused),
     confirmTotp: (code: string) =>
       unwrap(client.POST("/api/v1/security/totp/confirm", { body: { code } })).catch(refused),
-    sudo: (password: string) => done(client.POST("/api/v1/security/sudo", { body: { password } })),
     passkeyStart: () => unwrap(client.POST("/api/v1/security/passkeys/start")).catch(refused) as Promise<unknown>,
     passkeyFinish: (credential: unknown) =>
       done(client.POST("/api/v1/security/passkeys/finish", { body: credential as Record<string, never> })),
@@ -351,7 +373,18 @@ export function createApi(options: ApiOptions = {}) {
     createUser: (body: NewUser) => done(client.POST("/api/v1/security/users", { body })),
     setAccess: (body: AccessChange) => done(client.POST("/api/v1/security/access", { body })),
     updateUser: (user: number, body: UserChange) => done(client.POST("/api/v1/security/users/{id}", { ...id(user), body })),
-    deleteUser: (user: number) => done(client.POST("/api/v1/security/users/{id}/delete", id(user))),
+    deleteUser: (user: number, currentPassword: string) =>
+      done(client.POST("/api/v1/security/users/{id}/delete", { ...id(user), body: { current_password: currentPassword } })),
+    /** SQL dump of the whole database, after the admin's password. */
+    backup: async (currentPassword: string): Promise<{ blob: Blob; filename: string }> => {
+      const { data, error, response } = await client.POST("/api/v1/system/backup", {
+        body: { current_password: currentPassword },
+        parseAs: "blob",
+      });
+      if (response.status === 401) throw new AuthRequiredError();
+      if (!response.ok || data === undefined) throw refusal(response.status, error?.error ?? response.statusText);
+      return { blob: data, filename: attachmentName(response, "tesla-logger.sql") };
+    },
     me: async () => {
       const me = await unwrap(client.GET("/api/v1/me"));
       csrf = me.csrf;

@@ -420,6 +420,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Deprecated: sudo mode is gone. Kept for one release so an older app gets a 204;
+         *     it checks nothing and grants nothing.
+         * @deprecated
+         */
         post: operations["sudo"];
         delete?: never;
         options?: never;
@@ -629,6 +634,26 @@ export interface paths {
         get: operations["system"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * SQL dump of the whole database (`pg_dump`). It holds every stored secret, so the
+         *     admin types the password again.
+         */
+        post: operations["backup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1263,6 +1288,10 @@ export interface components {
             shared_ok: boolean;
             show_disconnect: boolean;
             steps: components["schemas"]["GuideStepJson"][];
+            /**
+             * @deprecated
+             * @description Deprecated: always false. Sudo mode is gone.
+             */
             sudo: boolean;
             /**
              * Format: int32
@@ -1522,7 +1551,10 @@ export interface components {
             max?: number | null;
             /** Format: int64 */
             min?: number | null;
-            /** @description Changing it needs sudo: it chooses where vehicle data is sent. */
+            /**
+             * @deprecated
+             * @description Deprecated: always false. Sudo mode is gone.
+             */
             sudo: boolean;
         };
         /**
@@ -1724,7 +1756,11 @@ export interface components {
              * @description Vehicle this session opened last, if still accessible.
              */
             last_vehicle?: number | null;
-            /** @description Elevated ("sudo") mode is active for sensitive settings. */
+            /**
+             * @deprecated
+             * @description Deprecated: always false. Sudo mode is gone; the sensitive actions ask for the
+             *     password in their own request (`current_password`).
+             */
             sudo: boolean;
             username: string;
         };
@@ -1771,6 +1807,8 @@ export interface components {
             wh_per_km?: number | null;
         };
         NewTokenJson: {
+            /** @description Your password, required when `scopes` contains `admin`. */
+            current_password?: string | null;
             /** Format: int64 */
             expires_days?: number | null;
             name: string;
@@ -1938,6 +1976,10 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        /** @description Your password, typed again for a sensitive action. */
+        PasswordConfirmJson: {
+            current_password?: string | null;
+        };
         PasswordJson: {
             confirm: string;
             current: string;
@@ -2069,6 +2111,11 @@ export interface components {
             /** @description This user's remembered devices. */
             devices: components["schemas"]["DeviceJson"][];
             sessions: components["schemas"]["SessionLineJson"][];
+            /**
+             * @deprecated
+             * @description Deprecated: always false. Sudo mode is gone; the sensitive actions ask for the
+             *     password in their own request (`current_password`).
+             */
             sudo: boolean;
             tokens: components["schemas"]["TokenJson"][];
             totp_enabled: boolean;
@@ -2122,6 +2169,11 @@ export interface components {
             /** @description The first sign-in is not finished: only the security setup routes answer. */
             needs_setup: boolean;
             signed_in: boolean;
+            /**
+             * @deprecated
+             * @description Deprecated: always false. Sudo mode is gone; the sensitive actions ask for the
+             *     password in their own request (`current_password`).
+             */
             sudo: boolean;
             /** @description Two-factor authentication is set up. */
             totp_enabled: boolean;
@@ -2140,10 +2192,7 @@ export interface components {
         };
         /** @description One row of the effective settings table. */
         SettingJson: {
-            /**
-             * @description Can be changed with `PUT /api/v1/settings/{key}` (admins; sudo for
-             *     the keys marked `sudo` in `editable`).
-             */
+            /** @description Can be changed with `PUT /api/v1/settings/{key}` (admins). */
             editable: boolean;
             /** @description Environment variable, or `DATA_SOURCE` (`polling` or `telemetry`). */
             key: string;
@@ -2351,6 +2400,7 @@ export interface components {
         /** @enum {string} */
         StatusKey: "driving" | "charging" | "plugged" | "parked" | "asleep" | "offline" | "updating" | "unknown";
         SudoJson: {
+            /** @description Accepted and ignored. */
             password: string;
         };
         /** @description Everything the overview and fleet cards show for one vehicle. */
@@ -2409,6 +2459,10 @@ export interface components {
         /** @description The System screen, with what this session may do. */
         SystemJson: components["schemas"]["SystemFacts"] & {
             admin: boolean;
+            /**
+             * @deprecated
+             * @description Deprecated: always false. Sudo mode is gone.
+             */
             sudo: boolean;
         };
         TempBin: {
@@ -2438,11 +2492,15 @@ export interface components {
             secret: string;
         };
         TotpStartJson: {
+            /** @description Your password, required to replace a second factor that is already on. */
+            current_password?: string | null;
             /** @description Draw a new secret even if one is pending (or to replace the current one). */
             reset?: boolean;
         };
         /** @description Fields left out are not changed. */
         UserChangeJson: {
+            /** @description Your password, required with `password` or `reset_totp`. */
+            current_password?: string | null;
             /**
              * @description New temporary password (12 characters or more); the user changes it at the next sign-in
              *     and is signed out everywhere.
@@ -3411,20 +3469,12 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Sudo active for a few minutes */
+            /** @description Accepted and ignored */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
             };
         };
     };
@@ -3449,8 +3499,26 @@ export interface operations {
                     "application/json": components["schemas"]["NewTokenSecretJson"];
                 };
             };
-            /** @description Admin with sudo only */
+            /** @description Admins only */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid, or the password is missing or wrong for an `admin` token */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many wrong passwords; retry later */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3510,6 +3578,24 @@ export interface operations {
             };
             /** @description Change the password first */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Already on, or the password is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many wrong passwords; retry later */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3600,7 +3686,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Admin with sudo only */
+            /** @description Admins only */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3609,7 +3695,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Refused, or the password is missing or wrong for a reset */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many wrong passwords; retry later */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3628,7 +3724,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordConfirmJson"];
+            };
+        };
         responses: {
             204: {
                 headers: {
@@ -3636,7 +3736,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Admin with sudo only */
+            /** @description Admins only */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3645,7 +3745,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Password missing or wrong, or refused */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many wrong passwords; retry later */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3891,6 +4001,63 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
+            };
+        };
+    };
+    backup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordConfirmJson"];
+            };
+        };
+        responses: {
+            /** @description The dump, as an attachment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/sql": unknown;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Password missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many wrong passwords; retry later */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description pg_dump failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

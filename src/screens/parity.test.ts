@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.js";
 import { listRoute } from "../app/routes.js";
-import { a11yProblems, chargeDetail, connection, driveDetail, driveRow, driveTotals, fakeApi, me, settings, settle, system, vehicles, wheels } from "../test/fixtures.js";
+import { a11yProblems, chargeDetail, driveDetail, driveRow, driveTotals, fakeApi, me, settings, settle, system, vehicles, wheels } from "../test/fixtures.js";
 import "./screen-charge-new.js";
 import "./screen-charge.js";
 import "./screen-connection.js";
@@ -412,13 +412,13 @@ describe("deletions name what they delete", () => {
     expect(root.querySelector("h1")?.textContent).toMatch(/Trajet (d'hier|d'aujourd'hui|du )/);
   });
 
-  it("only offers the purge to an admin with sudo, behind the typed drive number", async () => {
+  it("only offers the purge to an admin, behind the typed drive number", async () => {
     const purged: number[] = [];
     const api = fakeApi({ purgeDrive: (_v, id) => (purged.push(id), Promise.resolve()) });
     const plain = await mount("screen-drive", { api, vehicle: 1, drive: 41, me });
     expect([...plain.root.querySelectorAll("button")].some((b) => b.textContent.includes("définitivement"))).toBe(false);
     document.body.replaceChildren();
-    const { el, root } = await mount("screen-drive", { api, vehicle: 1, drive: 41, me: { ...me, admin: true, sudo: true } });
+    const { el, root } = await mount("screen-drive", { api, vehicle: 1, drive: 41, me: { ...me, admin: true } });
     [...root.querySelectorAll("button")].find((b) => b.textContent.includes("définitivement"))?.click();
     await settleEl(el);
     setValue(root, "#confirm-typed", "4");
@@ -449,7 +449,6 @@ describe("deletions name what they delete", () => {
   it("deletes a car only when its name is typed back", async () => {
     const deleted: string[] = [];
     const api = fakeApi({
-      connection: () => Promise.resolve({ ...connection, sudo: true }),
       deleteVehicle: (_id, name) => (deleted.push(name), Promise.resolve()),
     });
     const { el, root } = await mount("screen-connection", { api, vehicle: 1 });
@@ -573,17 +572,48 @@ describe("admin screens", () => {
     });
   });
 
-  it("shows the system page and hides sudo actions without sudo", async () => {
-    const { root } = await mount("screen-system", { api: fakeApi() });
+  it("shows the system page and hides admin actions from a non-admin", async () => {
+    const { root } = await mount("screen-system", { api: fakeApi({ system: () => Promise.resolve({ ...system, admin: false }) }) });
     expect(root.querySelector("h1")?.textContent).toBe("Système");
     expect(root.textContent).toContain("Principal : connecté");
     expect([...root.querySelectorAll("button")].some((b) => b.textContent.includes("Déconnecter"))).toBe(false);
-    expect(root.textContent).toContain("mode sudo");
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent.includes("sauvegarde"))).toBe(false);
+    expect(root.querySelector("#account-form")).toBeNull();
+    expect(root.textContent).not.toMatch(/sudo/i);
     expect(system.accounts).toHaveLength(1);
   });
 
+  it("downloads the backup only after the admin's password", async () => {
+    const passwords: string[] = [];
+    const saved: string[] = [];
+    const api = fakeApi({
+      backup: (password) => {
+        passwords.push(password);
+        return password === "right-password"
+          ? Promise.resolve({ blob: new Blob(["-- dump"], { type: "application/sql" }), filename: "tesla-logger.sql" })
+          : Promise.reject(new ApiError(422, "Mot de passe incorrect."));
+      },
+    });
+    const { el, root } = await mount("screen-system", { api });
+    el.saveFile = (_blob, filename) => saved.push(filename);
+    expect(root.querySelector('a[href="/system/backup"]')).toBeNull();
+    [...root.querySelectorAll("button")].find((b) => b.textContent.includes("sauvegarde"))?.click();
+    await settleEl(el);
+    setValue(root, "#confirm-password", "wrong");
+    root.querySelector<HTMLFormElement>("dialog#confirm form")?.requestSubmit();
+    await settleEl(el);
+    expect(root.querySelector("#confirm-password-error")?.textContent).toContain("Mot de passe incorrect.");
+    expect(saved).toEqual([]);
+    setValue(root, "#confirm-password", "right-password");
+    root.querySelector<HTMLFormElement>("dialog#confirm form")?.requestSubmit();
+    await settleEl(el);
+    expect(passwords).toEqual(["wrong", "right-password"]);
+    expect(saved).toEqual(["tesla-logger.sql"]);
+    expect(root.querySelector("dialog#confirm")).toBeNull();
+  });
+
   it("names the account in the disconnect confirmation", async () => {
-    const api = fakeApi({ system: () => Promise.resolve({ ...system, sudo: true }) });
+    const api = fakeApi();
     const { el, root } = await mount("screen-system", { api });
     [...root.querySelectorAll("button")].find((b) => b.textContent.includes("Déconnecter « Principal »"))?.click();
     await settleEl(el);

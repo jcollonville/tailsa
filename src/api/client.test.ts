@@ -124,8 +124,65 @@ describe("writes", () => {
     expect((error as ApiError).message).toBe("Ces jantes ne sont pas proposées pour cette voiture.");
   });
 
+  it("sends the admin's password with the sensitive account actions", async () => {
+    const { impl, calls } = fakeFetch({
+      "/api/v1/security/users/2/delete": [204, null],
+      "/api/v1/security/totp": [200, { secret: "A", grouped: "A", otpauth_uri: "otpauth://totp/x", qr_svg: "<svg/>" }],
+    });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    await api.deleteUser(2, "admin-password");
+    await api.startTotp(true, "admin-password");
+    await api.startTotp();
+    const bodies = await Promise.all(calls.map((call) => call.request.text()));
+    expect(bodies.map((body) => JSON.parse(body) as unknown)).toEqual([
+      { current_password: "admin-password" },
+      { reset: true, current_password: "admin-password" },
+      { reset: false },
+    ]);
+    expect("sudo" in api).toBe(false);
+  });
+
+  it("downloads the backup with a POST carrying the password", async () => {
+    const calls: Request[] = [];
+    const impl = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      calls.push(request);
+      return Promise.resolve(
+        new Response("-- dump", {
+          status: 200,
+          headers: { "content-type": "application/sql", "content-disposition": 'attachment; filename="tesla-logger.sql"' },
+        }),
+      );
+    };
+    const api = createApi({ fetch: impl, baseUrl: base });
+    const file = await api.backup("admin-password");
+    expect(calls[0]?.method).toBe("POST");
+    expect(new URL(calls[0]?.url ?? "").pathname).toBe("/api/v1/system/backup");
+    expect(JSON.parse(await (calls[0] as Request).text())).toEqual({ current_password: "admin-password" });
+    expect(file.filename).toBe("tesla-logger.sql");
+    expect(await file.blob.text()).toBe("-- dump");
+  });
+
+  it("turns a wrong or missing confirmation password into a readable refusal", async () => {
+    const { impl } = fakeFetch({
+      "/api/v1/system/backup": [422, { error: "incorrect password" }],
+      "/api/v1/security/users/2/delete": [422, { error: "confirm your password" }],
+      "/api/v1/security/users/3/delete": [429, { error: "too many attempts" }],
+    });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    const wrong = (await api.backup("x").catch((e: unknown) => e)) as ApiError;
+    expect([wrong.status, wrong.message]).toEqual([422, "Mot de passe incorrect."]);
+    const missing = (await api.deleteUser(2, "").catch((e: unknown) => e)) as ApiError;
+    expect([missing.status, missing.message]).toEqual([422, "Confirmez votre mot de passe."]);
+    const locked = (await api.deleteUser(3, "x").catch((e: unknown) => e)) as ApiError;
+    expect([locked.status, locked.message]).toEqual([422, "Trop d'essais : réessayez dans quelques minutes."]);
+    expect(refusalMessage("two-factor authentication is already on; confirm your password to replace it")).toBe(
+      "La double authentification est déjà active : confirmez votre mot de passe pour la remplacer.",
+    );
+  });
+
   it("keeps the 403 status so screens can say what is missing", async () => {
-    const { impl } = fakeFetch({ "/api/v1/vehicles/1/delete": [403, { error: "sudo required" }] });
+    const { impl } = fakeFetch({ "/api/v1/vehicles/1/delete": [403, { error: "administrator required" }] });
     const api = createApi({ fetch: impl, baseUrl: base });
     const error = await api.deleteVehicle(1, "Voiture A").catch((e: unknown) => e);
     expect((error as ApiError).status).toBe(403);

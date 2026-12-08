@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-deprecated -- the server still sends the deprecated `sudo` fields (always false) for one release. */
 import { describe, expect, it } from "vitest";
 import {
   AuthRequiredError,

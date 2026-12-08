@@ -6,8 +6,8 @@ values (1, 'TESTVIN0000000001', 'Voiture A', 'Model 3', 'fleet'), (2, 'TESTVIN00
 on conflict do nothing;
 insert into vehicle_access (user_id, vehicle_id, role) select id, 1, 'viewer' from users where username = 'lecteur' on conflict do nothing;
 delete from sessions;
-insert into sessions (id_hash, user_id, expires_at, sudo_until)
-select encode(sha256(convert_to('browser-admin-session-000000000000000001', 'UTF8')), 'hex'), id, now() + interval '1 day', now() + interval '1 day' from users where username = 'admin';
+insert into sessions (id_hash, user_id, expires_at)
+select encode(sha256(convert_to('browser-admin-session-000000000000000001', 'UTF8')), 'hex'), id, now() + interval '1 day' from users where username = 'admin';
 insert into sessions (id_hash, user_id, expires_at)
 select encode(sha256(convert_to('browser-reader-session-00000000000000001', 'UTF8')), 'hex'), id, now() + interval '1 day' from users where username = 'lecteur';
 -- 30 drives over the last days, each with 40 positions 30 s apart.

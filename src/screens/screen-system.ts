@@ -1,6 +1,6 @@
 import { html, nothing, type PropertyValues } from "lit";
 import type { SystemInfo } from "../api/client.js";
-import { confirmDialog, openDialog, type Confirmation } from "../components/confirm.js";
+import { confirmDialog, openDialog, refusePassword, type Confirmation } from "../components/confirm.js";
 import { field, focusFirstError, formStyles, text, type FieldErrors } from "../components/forms.js";
 import "../components/ts-summary-strip.js";
 import { t } from "../i18n/i18n.js";
@@ -29,6 +29,8 @@ export class ScreenSystem extends Screen {
   declare errors: FieldErrors;
   declare confirmation: Confirmation | null;
   private opener: HTMLElement | null = null;
+  /** Hands a downloaded file to the browser; replaced in tests. */
+  saveFile: (blob: Blob, filename: string) => void = saveFile;
 
   constructor() {
     super();
@@ -70,9 +72,9 @@ export class ScreenSystem extends Screen {
             { label: t("system.auth"), value: t("system.oidc", system.auth_mode, system.oidc_configured) },
             { label: t("system.proxies"), value: number(system.proxy_allowlist, 0) },
           ]}></ts-summary-strip>
-          ${system.sudo
-            ? html`<p><a class="button" href="/system/backup" download>${t("system.backup")}</a></p>`
-            : html`<p class="muted">${t("system.backupSudo")} (<a href="/users">${t("nav.users")}</a>).</p>`}
+          ${system.admin
+            ? html`<p><button type="button" ?disabled=${this.busy} @click=${this.onBackup}>${t("system.backup")}</button></p>`
+            : nothing}
         </section>
         <section class="card" aria-labelledby="fleet">
           <h2 id="fleet">Fleet API</h2>
@@ -95,7 +97,7 @@ export class ScreenSystem extends Screen {
             ${system.accounts.map(
               (account) => html`<li class="actions">
                 <span>${account.label} : ${STATUS[account.status]?.() ?? account.status}</span>
-                ${system.sudo
+                ${system.admin
                   ? html`<button type="button" class="danger" ?disabled=${this.busy}
                       @click=${(event: Event) => {
                         this.opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
@@ -111,14 +113,12 @@ export class ScreenSystem extends Screen {
               </li>`,
             )}
           </ul>
-          ${system.sudo
+          ${system.admin
             ? html`<form class="edit" id="account-form" novalidate @submit=${this.onAdd}>
                 ${field({ id: "label", label: t("system.newLabel"), value: "", required: true, maxlength: 80, error: this.errors.label })}
                 <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("system.add")}</button></div>
               </form>`
-            : system.admin
-              ? html`<p class="muted">${t("system.accountSudo")} (<a href="/users">${t("nav.users")}</a>).</p>`
-              : nothing}
+            : nothing}
         </section>
         <section class="card" aria-labelledby="cursors">
           <h2 id="cursors">${t("system.cursors")}</h2>
@@ -150,6 +150,30 @@ export class ScreenSystem extends Screen {
     else await this.reload();
   }
 
+  /** The dump holds every stored secret: the server wants the admin's password with it. */
+  private readonly onBackup = (event: Event) => {
+    this.opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    this.confirmation = {
+      title: t("system.backupTitle"),
+      message: t("system.backupMessage"),
+      confirmLabel: t("system.backup"),
+      password: true,
+      run: async (password) => {
+        const got: { file?: { blob: Blob; filename: string } } = {};
+        const failure = await this.perform(async (api) => {
+          got.file = await api.backup(password);
+        }, t("system.backupReady"));
+        if (failure !== null || got.file === undefined) {
+          await refusePassword(this, failure ?? t("refusal.generic"));
+          return;
+        }
+        this.saveFile(got.file.blob, got.file.filename);
+        this.shadowRoot?.querySelector<HTMLDialogElement>("dialog#confirm")?.close();
+        this.confirmation = null;
+      },
+    };
+  };
+
   private readonly onAdd = async (event: SubmitEvent) => {
     event.preventDefault();
     if (!(event.target instanceof HTMLFormElement)) return;
@@ -168,6 +192,20 @@ export class ScreenSystem extends Screen {
     await this.updateComplete;
     focusFirstError(this.shadowRoot, "#account-form");
   };
+}
+
+/** Saves `blob` through a temporary link, then frees it. */
+function saveFile(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 0);
 }
 
 customElements.define("screen-system", ScreenSystem);

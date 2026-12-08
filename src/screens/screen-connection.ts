@@ -62,7 +62,7 @@ export class ScreenConnection extends Screen {
       <ol class="plain stack">${connection.steps.map((step) => this.step(step))}</ol>
       <p class="muted">${t("conn.noSecret")}</p>
       ${connection.show_disconnect ? this.disconnect(connection) : nothing}
-      ${connection.sudo && connection.deletions.length > 0 ? this.deletions(connection) : nothing}
+      ${connection.admin && connection.deletions.length > 0 ? this.deletions(connection) : nothing}
       ${confirmDialog(this, this.busy)}
     </div>`);
   }

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-deprecated -- the server still sends the deprecated `sudo` fields (always false) for one release. */
 // Fictional data only: no real VIN, addresses or positions.
 import type {
   Api,
@@ -320,7 +321,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     changePassword: () => Promise.resolve(),
     startTotp: () => Promise.resolve(totpSecret),
     confirmTotp: () => Promise.resolve({ recovery_codes: ["aaaa-bbbb", "cccc-dddd"] }),
-    sudo: () => Promise.resolve(),
+    backup: () => Promise.resolve({ blob: new Blob(["-- test dump"], { type: "application/sql" }), filename: "tesla-logger.sql" }),
     passkeyStart: () => Promise.resolve({}),
     passkeyFinish: () => Promise.resolve(),
     revokeDevice: () => Promise.resolve(),

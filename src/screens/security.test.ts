@@ -20,6 +20,18 @@ async function mount(tag: "screen-profile" | "screen-users", api = fakeApi()) {
 
 const headings = (root: ShadowRoot) => [...root.querySelectorAll("h2")].map((h) => h.textContent.trim());
 
+/** Types `password` into the confirmation dialog and submits it. */
+async function confirmWith(el: Parameters<typeof settle>[0], root: ShadowRoot, password: string) {
+  const input = root.querySelector<HTMLInputElement>("dialog#confirm #confirm-password");
+  if (input === null) throw new Error("no password field in the confirmation");
+  input.value = password;
+  root.querySelector<HTMLFormElement>("dialog#confirm form")?.requestSubmit();
+  await settle(el);
+}
+
+const button = (root: ShadowRoot, label: string) =>
+  [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent.includes(label));
+
 afterEach(() => {
   document.body.replaceChildren();
 });
@@ -28,7 +40,7 @@ describe("profile", () => {
   it("shows the user and their own security, folded, with admin links", async () => {
     const { root } = await mount("screen-profile");
     expect(root.querySelector("h1")?.textContent).toBe("demo");
-    expect(headings(root)).toEqual(["Mot de passe", "Double authentification", "Passkeys", "Appareils mémorisés", "Mode sudo"]);
+    expect(headings(root)).toEqual(["Mot de passe", "Double authentification", "Passkeys", "Appareils mémorisés"]);
     expect(root.querySelectorAll("details.fold")).toHaveLength(4);
     // The raw user agent becomes "browser · system".
     expect(root.textContent).toContain("Firefox · Linux");
@@ -38,19 +50,53 @@ describe("profile", () => {
     expect(a11yProblems(root)).toEqual([]);
   });
 
-  it("hides admin links from a user, and the sudo card once active", async () => {
-    const { root } = await mount("screen-profile", fakeApi({ security: () => Promise.resolve({ ...security, admin: false, sudo: true }) }));
+  it("hides admin links from a user and has no sudo card", async () => {
+    const { root } = await mount("screen-profile", fakeApi({ security: () => Promise.resolve({ ...security, admin: false }) }));
     const links = [...root.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(links).not.toContain("/users");
-    expect(headings(root)).not.toContain("Mode sudo");
+    expect(root.querySelector("#sudo-form")).toBeNull();
+    expect(root.textContent).not.toMatch(/sudo/i);
   });
 
-  it("offers TOTP enroll without sudo when it is still off", async () => {
+  it("replaces the authenticator only after the password, keeping the dialog open on a wrong one", async () => {
+    const calls: [boolean, string | undefined][] = [];
+    const { el, root } = await mount(
+      "screen-profile",
+      fakeApi({
+        security: () => Promise.resolve({ ...security, admin: false }),
+        startTotp: (reset, password) => {
+          calls.push([reset ?? false, password]);
+          return password === "right-password"
+            ? Promise.resolve({ secret: "A", grouped: "A", otpauth_uri: "otpauth://totp/x", qr_svg: "<svg/>" })
+            : Promise.reject(new ApiError(422, "Mot de passe incorrect."));
+        },
+      }),
+    );
+    button(root, "Changer d'application")?.click();
+    await settle(el);
+    expect(root.querySelector("#confirm-password")?.getAttribute("autocomplete")).toBe("current-password");
+    await confirmWith(el, root, "");
+    expect(calls).toEqual([]);
+    expect(root.querySelector("#confirm-password-error")?.textContent).toContain("mot de passe");
+    await confirmWith(el, root, "wrong");
+    expect(root.querySelector("dialog#confirm")).not.toBeNull();
+    expect(root.querySelector("#confirm-password-error")?.textContent).toContain("Mot de passe incorrect.");
+    expect(root.querySelector("#confirm-password")?.getAttribute("aria-invalid")).toBe("true");
+    await confirmWith(el, root, "right-password");
+    expect(calls).toEqual([
+      [true, "wrong"],
+      [true, "right-password"],
+    ]);
+    expect(root.querySelector("dialog#confirm")).toBeNull();
+    expect(root.querySelector("#totp-form")).not.toBeNull();
+  });
+
+  it("offers TOTP enroll without a password when it is still off", async () => {
     let reset: boolean | undefined;
     const { el, root } = await mount(
       "screen-profile",
       fakeApi({
-        security: () => Promise.resolve({ ...security, totp_enabled: false, sudo: false }),
+        security: () => Promise.resolve({ ...security, totp_enabled: false }),
         startTotp: (value) => {
           reset = value;
           return Promise.resolve({ secret: "A", grouped: "A", otpauth_uri: "otpauth://totp/x", qr_svg: "<svg/>" });
@@ -61,6 +107,7 @@ describe("profile", () => {
     [...root.querySelectorAll("button")].find((b) => b.textContent.includes("Configurer"))?.click();
     await settle(el);
     expect(reset).toBe(false);
+    expect(root.querySelector("dialog#confirm")).toBeNull();
   });
 
   it("names the forget button by its device for screen readers, with a short visible label", async () => {
@@ -74,41 +121,37 @@ describe("accounts", () => {
   it("lists every account with its state, then tokens, sessions and log", async () => {
     const { root } = await mount("screen-users");
     expect(root.querySelector("h1")?.textContent).toBe("Comptes");
-    expect(headings(root)).toEqual(["Mode sudo", "demo (vous)", "invité", "Jetons d'API", "Sessions ouvertes", "Journal d'audit"]);
+    expect(headings(root)).toEqual(["demo (vous)", "invité", "Nouveau compte", "Jetons d'API", "Sessions ouvertes", "Journal d'audit"]);
     const guest = root.querySelectorAll("details.fold")[1];
     expect(guest?.textContent).toContain("Sans double authentification");
     expect(guest?.textContent).toContain("Mot de passe provisoire");
     expect(a11yProblems(root)).toEqual([]);
   });
 
-  it("activates sudo and shows a wrong password under the field", async () => {
-    let sudo = false;
-    const api = fakeApi({
-      sudo: (password) => (password === "right-password" ? ((sudo = true), Promise.resolve()) : Promise.reject(new ApiError(422, "Mot de passe incorrect."))),
-      security: () => Promise.resolve({ ...security, sudo }),
-    });
-    const { el, root } = await mount("screen-users", api);
-    const input = root.querySelector<HTMLInputElement>("#sudo-password");
-    if (input === null) throw new Error("no sudo field");
-    input.value = "wrong";
-    root.querySelector<HTMLFormElement>("#sudo-form")?.requestSubmit();
-    await settle(el);
-    expect(root.querySelector("#sudo-error")?.textContent).toContain("Mot de passe incorrect.");
-    (root.querySelector("#sudo-password") as HTMLInputElement).value = "right-password";
-    root.querySelector<HTMLFormElement>("#sudo-form")?.requestSubmit();
-    await settle(el);
+  it("lets an admin change accounts and tokens without any sudo step", async () => {
+    const { root } = await mount("screen-users");
     expect(root.querySelector("#sudo-form")).toBeNull();
     expect(root.querySelector("#token-form")).not.toBeNull();
     expect(root.querySelector("#user-form")).not.toBeNull();
+    expect(root.querySelector<HTMLSelectElement>("#user-2-role")?.closest("form")?.querySelector("button")?.disabled).toBe(false);
+    expect(root.textContent).not.toMatch(/sudo/i);
+  });
+
+  it("keeps the account changes locked for a non-admin", async () => {
+    const { root } = await mount("screen-users", fakeApi({ security: () => Promise.resolve({ ...security, admin: false }) }));
+    expect(root.querySelector("#token-form")).toBeNull();
+    expect(root.querySelector("#user-form")).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>("#user-2-reset button")?.disabled).toBe(true);
   });
 
   it("changes a role, the car access, resets a password and deletes an account", async () => {
     const calls: string[] = [];
     const api = fakeApi({
-      security: () => Promise.resolve({ ...security, sudo: true }),
+      security: () =>
+        Promise.resolve({ ...security, users: security.users.map((u) => (u.id === 2 ? { ...u, totp_enabled: true } : u)) }),
       updateUser: (id, body) => (calls.push(`update ${String(id)} ${JSON.stringify(body)}`), Promise.resolve()),
       setAccess: (body) => (calls.push(`access ${JSON.stringify(body)}`), Promise.resolve()),
-      deleteUser: (id) => (calls.push(`delete ${String(id)}`), Promise.resolve()),
+      deleteUser: (id, password) => (calls.push(`delete ${String(id)} ${password}`), Promise.resolve()),
     });
     const { el, root } = await mount("screen-users", api);
     // No role, reset or delete on your own account.
@@ -131,25 +174,50 @@ describe("accounts", () => {
     (root.querySelector("#user-2-password") as HTMLInputElement).value = "temporary-pass-1";
     root.querySelector<HTMLFormElement>("#user-2-reset")?.requestSubmit();
     await settle(el);
+    // Resetting someone else's password asks for the admin's own password first.
+    expect(root.querySelector("#confirm-title")?.textContent).toContain("invité");
+    await confirmWith(el, root, "admin-password");
+    button(root, "Réinitialiser la double authentification")?.click();
+    await settle(el);
+    await confirmWith(el, root, "admin-password");
     [...root.querySelectorAll<HTMLButtonElement>("button.danger")].find((b) => b.textContent.includes("Supprimer le compte"))?.click();
     await settle(el);
-    root.querySelector<HTMLFormElement>("dialog#confirm form")?.requestSubmit();
-    root.querySelector<HTMLButtonElement>("dialog#confirm button.danger")?.click();
-    await settle(el);
+    await confirmWith(el, root, "admin-password");
     expect(calls).toEqual([
       'update 2 {"role":"admin"}',
       'access {"user_id":2,"vehicle_id":2,"role":"owner"}',
-      'update 2 {"password":"temporary-pass-1"}',
-      "delete 2",
+      'update 2 {"password":"temporary-pass-1","current_password":"admin-password"}',
+      'update 2 {"reset_totp":true,"current_password":"admin-password"}',
+      "delete 2 admin-password",
     ]);
+    expect(root.querySelector("dialog#confirm")).toBeNull();
   });
 
   it("shows a new API token once", async () => {
-    const { el, root } = await mount("screen-users", fakeApi({ security: () => Promise.resolve({ ...security, sudo: true }) }));
+    const { el, root } = await mount("screen-users");
     (root.querySelector("#token-name") as HTMLInputElement).value = "Grafana";
     root.querySelector<HTMLFormElement>("#token-form")?.requestSubmit();
     await settle(el);
+    expect(root.querySelector("dialog#confirm")).toBeNull();
     expect(root.textContent).toContain("tl_secret");
+  });
+
+  it("asks for the password before creating a token with the admin scope", async () => {
+    const bodies: unknown[] = [];
+    const { el, root } = await mount(
+      "screen-users",
+      fakeApi({ createToken: (body) => (bodies.push(body), Promise.resolve({ token: "tl_admin" })) }),
+    );
+    (root.querySelector("#token-name") as HTMLInputElement).value = "Automate";
+    (root.querySelector("#scope-admin") as HTMLInputElement).checked = true;
+    root.querySelector<HTMLFormElement>("#token-form")?.requestSubmit();
+    await settle(el);
+    expect(bodies).toEqual([]);
+    await confirmWith(el, root, "admin-password");
+    expect(bodies).toEqual([
+      { name: "Automate", scopes: ["read", "read:live", "admin"], vehicle_ids: [], expires_days: null, current_password: "admin-password" },
+    ]);
+    expect(root.textContent).toContain("tl_admin");
   });
 });
 

@@ -4,6 +4,8 @@ import { t } from "../i18n/i18n.js";
 /**
  * A pending confirmation. Every deletion names what it deletes; `typed` asks the user to type a
  * word back (a vehicle name, a drive number) before the button works, like the console.
+ * `password` asks for the user's own password, passed to `run`; the server checks it, and a
+ * refusal comes back as `error` while the dialog stays open.
  */
 export interface Confirmation {
   title: string;
@@ -11,7 +13,9 @@ export interface Confirmation {
   confirmLabel: string;
   danger?: boolean;
   typed?: { label: string; expected: string };
-  run: () => Promise<void>;
+  password?: boolean;
+  error?: string;
+  run: (password: string) => Promise<void>;
 }
 
 export interface ConfirmHost {
@@ -36,7 +40,18 @@ export function confirmDialog(host: ConfirmHost, busy: boolean): TemplateResult 
         return;
       }
     }
-    void pending.run();
+    let password = "";
+    if (pending.password === true) {
+      const input = host.shadowRoot?.querySelector<HTMLInputElement>("#confirm-password");
+      password = input?.value ?? "";
+      if (password === "") {
+        host.confirmation = { ...pending, error: t("confirm.passwordEmpty") };
+        host.requestUpdate();
+        input?.focus();
+        return;
+      }
+    }
+    void pending.run(password);
   };
   const cancel = () => {
     host.confirmation = null;
@@ -51,6 +66,14 @@ export function confirmDialog(host: ConfirmHost, busy: boolean): TemplateResult 
             <label for="confirm-typed">${pending.typed.label}</label>
             <input id="confirm-typed" autocomplete="off" aria-describedby="confirm-typed-error" />
             <p class="field-error" id="confirm-typed-error" aria-live="polite"></p>
+          </div>`
+        : nothing}
+      ${pending.password === true
+        ? html`<div class="field">
+            <label for="confirm-password">${t("confirm.password")}</label>
+            <input id="confirm-password" type="password" aria-required="true" autocomplete="current-password"
+              aria-describedby="confirm-password-error" aria-invalid=${pending.error ? "true" : "false"} />
+            <p class="field-error" id="confirm-password-error" aria-live="polite">${pending.error ?? ""}</p>
           </div>`
         : nothing}
       <div class="actions">
@@ -68,5 +91,20 @@ export function openDialog(root: ShadowRoot | null, opener: HTMLElement | null):
   if (typeof dialog.showModal === "function") dialog.showModal();
   else dialog.setAttribute("open", "");
   dialog.addEventListener("close", () => opener?.focus(), { once: true });
-  (dialog.querySelector<HTMLElement>("#confirm-typed") ?? dialog.querySelector<HTMLElement>("button.danger, button.primary"))?.focus();
+  (dialog.querySelector<HTMLElement>("#confirm-typed, #confirm-password") ?? dialog.querySelector<HTMLElement>("button.danger, button.primary"))?.focus();
+}
+
+/**
+ * Keeps a password confirmation open after a refusal: shows `failure` under the field,
+ * clears it and gives it focus again.
+ */
+export async function refusePassword(host: ConfirmHost & { updateComplete: Promise<boolean> }, failure: string): Promise<void> {
+  if (host.confirmation === null) return;
+  host.confirmation = { ...host.confirmation, error: failure };
+  await host.updateComplete;
+  const input = host.shadowRoot?.querySelector<HTMLInputElement>("#confirm-password");
+  if (input) {
+    input.value = "";
+    input.focus();
+  }
 }

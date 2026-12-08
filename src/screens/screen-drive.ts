@@ -288,7 +288,7 @@ export class ScreenDrive extends Screen {
 
   private editing_(drive: DriveDetail, timeZone: string) {
     const errors = this.errors;
-    const admin = this.me?.admin === true && this.me.sudo;
+    const admin = this.me?.admin === true;
     const label = t("drive.the", ofTheDay(drive.start_at, timeZone), clock(drive.start_at, timeZone));
     const sample = drive.series[this.cursor];
     return html`<details class="card fold">

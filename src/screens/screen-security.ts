@@ -1,6 +1,6 @@
 import { css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
-import type { Security, TotpSecret } from "../api/client.js";
-import { confirmDialog, openDialog, type Confirmation } from "../components/confirm.js";
+import type { Api, Security, TotpSecret } from "../api/client.js";
+import { confirmDialog, openDialog, refusePassword, type Confirmation } from "../components/confirm.js";
 import { field, focusFirstError, formStyles, text, type FieldErrors } from "../components/forms.js";
 import { icon, type IconName } from "../components/icons.js";
 import { creationOptions, credentialJson, passkeysSupported } from "../lib/passkey.js";
@@ -111,15 +111,6 @@ const securityStyles = css`
     min-height: 36px;
     padding: 0 14px;
   }
-  .sudo-card form.edit {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--ts-space-3);
-  }
-  .sudo-card .field {
-    flex: 1 1 12rem;
-  }
   .codes {
     font-variant-numeric: tabular-nums;
   }
@@ -203,24 +194,6 @@ export abstract class SecurityScreen extends Screen {
     return message ? html`<p class="field-error" id=${id}>${t("common.errorLabel")} ${message}</p>` : nothing;
   }
 
-  protected sudoSection(sec: Security) {
-    return html`<section class="card sudo-card" aria-labelledby="sudo">
-      <h2 id="sudo">${t("sec.sudo")}</h2>
-      ${sec.sudo
-        ? html`<p class="muted">${t("sec.sudoOn")}</p>`
-        : html`<p class="muted">${t("sec.sudoOff")}</p>
-            <form class="edit" id="sudo-form" novalidate @submit=${this.onSudo}>
-              <div class="field">
-                <label for="sudo-password">${t("sec.password")}</label>
-                <input id="sudo-password" name="password" type="password" required autocomplete="current-password"
-                  aria-describedby=${this.errors.sudo ? "sudo-error" : nothing} aria-invalid=${this.errors.sudo ? "true" : "false"} />
-                ${this.errorText(this.errors.sudo, "sudo-error")}
-              </div>
-              <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("sec.sudoShort")}</button></div>
-            </form>`}
-    </section>`;
-  }
-
   protected passwordSection() {
     const err = (id: string) => this.errors[id];
     const input = (id: string, label: string, auto: string) => html`<div class="field">
@@ -264,9 +237,7 @@ export abstract class SecurityScreen extends Screen {
       body = html`<p class="muted">${t("sec.totpOff")}</p>
         <button type="button" ?disabled=${this.busy} @click=${this.onTotpStart}>${t("sec.enableTotp")}</button>`;
     } else {
-      body = html`${sec.sudo
-        ? html`<button type="button" ?disabled=${this.busy} @click=${this.onTotpStart}>${t("sec.changeApp")}</button>`
-        : html`<p class="muted">${t("sec.changeAppSudo")}</p>`}`;
+      body = html`<button type="button" ?disabled=${this.busy} @click=${this.onTotpChange}>${t("sec.changeApp")}</button>`;
     }
     const fold = this.fold("totp", "shield-check", t("sec.totp"), body, {
       text: sec.totp_enabled ? t("profile.totpOn") : t("profile.totpOff"),
@@ -360,7 +331,7 @@ export abstract class SecurityScreen extends Screen {
                   >${tok.scopes.join(", ")}${tok.active ? "" : t("sec.revoked")}${tok.expires_at ? t("sec.expires", formatDateTime(tok.expires_at)) : ""}</small
                 ></span
               >
-              ${tok.active && sec.sudo
+              ${tok.active && sec.admin
                 ? html`<button type="button" class="danger" aria-label=${t("sec.revoke", tok.name)} ?disabled=${this.busy}
                     @click=${(e: Event) => {
                       this.ask(e, {
@@ -375,7 +346,7 @@ export abstract class SecurityScreen extends Screen {
             </li>`,
           )}
         </ul>
-        ${sec.sudo
+        ${sec.admin
           ? html`<form class="edit" id="token-form" novalidate @submit=${this.onToken}>
               ${field({ id: "token-name", label: t("sec.tokenName"), value: "", required: true, maxlength: 80, error: this.errors.token })}
               <fieldset>
@@ -390,7 +361,7 @@ export abstract class SecurityScreen extends Screen {
               ${field({ id: "token-days", label: t("sec.expiresAfter"), unit: t("sec.days"), type: "number", value: "", hint: t("sec.never") })}
               <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("sec.createToken")}</button></div>
             </form>`
-          : html`<p class="muted">${t("sec.tokenSudo")}</p>`}`,
+          : nothing}`,
       { text: String(sec.tokens.filter((tok) => tok.active).length) },
     );
   }
@@ -417,6 +388,34 @@ export abstract class SecurityScreen extends Screen {
     this.confirmation = confirmation;
   }
 
+  /**
+   * Asks for the user's own password before `work`, for the actions the server guards that way.
+   * A wrong password keeps the dialog open with the refusal under the field.
+   */
+  protected askPassword(
+    opener: HTMLElement | null,
+    confirmation: Omit<Confirmation, "password" | "error" | "run">,
+    work: (api: Api, password: string) => Promise<unknown>,
+    success: string,
+    after: () => Promise<void> = () => this.reload(),
+  ) {
+    this.opener = opener;
+    this.confirmation = {
+      ...confirmation,
+      password: true,
+      run: async (password) => {
+        const failure = await this.perform((api) => work(api, password), success);
+        if (failure !== null) {
+          await refusePassword(this, failure);
+          return;
+        }
+        this.shadowRoot?.querySelector<HTMLDialogElement>("dialog#confirm")?.close();
+        this.confirmation = null;
+        await after();
+      },
+    };
+  }
+
   protected async act(work: Parameters<Screen["perform"]>[0], success: string) {
     const failure = await this.perform(work, success);
     this.shadowRoot?.querySelector<HTMLDialogElement>("dialog#confirm")?.close();
@@ -429,16 +428,6 @@ export abstract class SecurityScreen extends Screen {
     await this.updateComplete;
     focusFirstError(this.shadowRoot, scope);
   }
-
-  private readonly onSudo = async (event: SubmitEvent) => {
-    event.preventDefault();
-    if (!(event.target instanceof HTMLFormElement)) return;
-    const password = value(new FormData(event.target), "password");
-    const failure = password === "" ? t("sec.enterPassword") : await this.perform((api) => api.sudo(password), t("sec.sudoActive"));
-    this.errors = failure === null ? {} : { sudo: failure };
-    if (failure === null) await this.reload();
-    else await this.afterForm("#sudo-form");
-  };
 
   private readonly onPassword = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -460,20 +449,37 @@ export abstract class SecurityScreen extends Screen {
     await this.afterForm("#password-form");
   };
 
+  /** First enroll: no password needed. */
   private readonly onTotpStart = async () => {
     const api = this.api;
     if (api === null) return;
     this.busy = true;
     try {
-      // First enroll needs no sudo; replacing an existing secret does (`reset: true`).
-      const reset = this.load.state === "ready" && this.load.data.totp_enabled;
-      this.totp = await api.startTotp(reset);
+      this.totp = await api.startTotp(false);
       this.errors = {};
     } catch (error) {
       this.notice = error instanceof Error ? error.message : t("sec.refused");
     } finally {
       this.busy = false;
     }
+  };
+
+  /** Replacing an active authenticator needs the password again. */
+  private readonly onTotpChange = (event: Event) => {
+    let secret: TotpSecret | null = null;
+    this.askPassword(
+      event.currentTarget instanceof HTMLElement ? event.currentTarget : null,
+      { title: t("sec.changeAppTitle"), message: t("sec.changeAppMessage"), confirmLabel: t("sec.changeApp") },
+      async (api, password) => {
+        secret = await api.startTotp(true, password);
+      },
+      "",
+      () => {
+        this.totp = secret;
+        this.errors = {};
+        return Promise.resolve();
+      },
+    );
   };
 
   private readonly onTotpConfirm = async (event: SubmitEvent) => {
@@ -527,8 +533,27 @@ export abstract class SecurityScreen extends Screen {
     else if (days !== "" && !/^\d{1,4}$/.test(days)) this.errors = { token: t("sec.badDays") };
     else {
       let token = "";
+      const body = { name, scopes: picked, vehicle_ids: [], expires_days: days === "" ? null : Number(days) };
+      if (picked.includes("admin")) {
+        // An admin-scope token can do everything the admin can: the server wants the password.
+        this.errors = {};
+        this.askPassword(
+          event.submitter instanceof HTMLElement ? event.submitter : null,
+          { title: t("sec.adminTokenTitle"), message: t("sec.adminTokenMessage", name), confirmLabel: t("sec.createToken") },
+          async (api, password) => {
+            token = (await api.createToken({ ...body, current_password: password })).token;
+          },
+          t("sec.tokenCreated"),
+          async () => {
+            this.newToken = token;
+            form.reset();
+            await this.reload();
+          },
+        );
+        return;
+      }
       const failure = await this.perform(async (api) => {
-        token = (await api.createToken({ name, scopes: picked, vehicle_ids: [], expires_days: days === "" ? null : Number(days) })).token;
+        token = (await api.createToken(body)).token;
       }, t("sec.tokenCreated"));
       this.errors = failure === null ? {} : { token: failure };
       if (failure === null) {

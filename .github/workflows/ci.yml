@@ -25,3 +25,36 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
+
+  image:
+    name: tailsa-web image (standalone server)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: docker build -t tailsa-web:ci .
+      - name: runs as an unprivileged user
+        run: test "$(docker run --rm --entrypoint id tailsa-web:ci -u)" = 10001
+      - name: refuses to start without a host name
+        run: |
+          ! docker run --rm tailsa-web:ci 2>/dev/null
+          ! docker run --rm -e 'TESLA_DOMAIN=a;b' tailsa-web:ci 2>/dev/null
+      - name: headers and routes (read-only, no capability)
+        run: |
+          docker run -d --name tailsa-ci -p 8080:8080 -e TESLA_DOMAIN=tesla.example.com \
+            --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:size=16m tailsa-web:ci
+          for _ in $(seq 1 20); do curl -fs -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+          docker/check-sidecar.sh http://127.0.0.1:8080 tesla.example.com || { docker logs tailsa-ci; exit 1; }
+      - name: healthcheck turns healthy
+        run: |
+          for _ in $(seq 1 40); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' tailsa-ci)
+            [ "$status" = healthy ] && exit 0
+            sleep 2
+          done
+          docker logs tailsa-ci; exit 1

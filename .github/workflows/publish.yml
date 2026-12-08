@@ -1,7 +1,8 @@
 name: publish
 
-# Publishes the built web app as ghcr.io/jcollonville/tailsa-web. tesla-rs pins
-# it by digest in web.lock and copies /dist into the server image.
+# Publishes the built web app as ghcr.io/jcollonville/tailsa-web: a standalone, hardened
+# static server (see Dockerfile). Deploy it pinned by digest (TAILSA_WEB_IMAGE in the
+# deploy compose). web.lock in tesla-rs is only a "tested together" reference.
 on:
   push:
     branches: [main]
@@ -53,22 +54,24 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # Only files, no RUN: one build serves every platform the server image is built for.
+          # Only files, no RUN: one build serves every platform.
           platforms: linux/amd64,linux/arm64
           provenance: false
-      - name: Digest for tesla-rs web.lock
+      - name: Digest to deploy
         run: |
           {
             echo "### tailsa-web"
             echo ""
             echo "\`${IMAGE}@${{ steps.push.outputs.digest }}\`"
             echo ""
+            echo "Deploy: set \`TAILSA_WEB_IMAGE=${IMAGE}@${{ steps.push.outputs.digest }}\`, then \`docker compose up -d tailsa\`."
+            echo ""
             echo "Revision: \`${{ github.sha }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Opens (or refreshes) one pull request in jcollonville/tesla-rs that pins the
-  # new image in web.lock. Never merges it: Jean reviews and merges, tesla-rs CI
-  # runs on it like on any PR.
+  # Opens (or refreshes) one pull request in jcollonville/tesla-rs that records the
+  # new image in web.lock (the combination tested together; not needed to deploy the
+  # front). Never merges it: Jean reviews and merges, tesla-rs CI runs on it like on any PR.
   #
   # Secret TESLA_RS_WEBLOCK_TOKEN (set by the repository owner, never by CI):
   # fine-grained personal access token, resource owner jcollonville,

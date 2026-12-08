@@ -2,8 +2,21 @@
 
 Web and mobile interface for the self-hosted [tesla-rs](https://github.com/jcollonville/tesla-rs) logger (formerly "Tesla Logger" console).
 
-Tailsa is a Lit + TypeScript single-page app. Its build is published as an OCI artifact
-(`ghcr.io/jcollonville/tailsa-web`) that the server image pins by digest and serves at the root.
+Tailsa is a Lit + TypeScript single-page app. Its build is published as a standalone, hardened
+static server image (`ghcr.io/jcollonville/tailsa-web`, Caddy, uid 10001, port 8080) that is
+deployed on its own, pinned by digest: a front release never rebuilds the logger.
+
+```sh
+# candidate check, then deploy (TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest>)
+docker run -d --rm --name tailsa-try -p 127.0.0.1:8080:8080 -e TESLA_DOMAIN=<domain> --read-only --cap-drop ALL --tmpfs /tmp "$TAILSA_WEB_IMAGE"
+docker/check-sidecar.sh http://127.0.0.1:8080 <domain>; docker stop tailsa-try
+```
+
+`TESLA_DOMAIN` (public host name, validated at start) is the origin of the live WebSocket in the
+Content-Security-Policy, which this image sets (`docker/Caddyfile`). The reverse proxy in front
+sends everything but the logger routes (`/api/*`, `/auth/*`, `/tiles/*`, `/.well-known/*`,
+`/healthz`, `/system/backup`, `/v/N/*.csv|car.png`) to port 8080. See tesla-rs `docs/ARCHITECTURE.md`,
+« Déploiement découplé du front ».
 
 Tailsa is not affiliated with Tesla, Inc.
 
@@ -32,7 +45,7 @@ no longer looks like production.
 
 ## Constraints
 
-- The server sends `script-src 'self' 'nonce-…'; style-src 'self'`. The build must not contain inline
+- The image sends `script-src 'self'; style-src 'self'` (`docker/Caddyfile`). The build must not contain inline
   scripts, `<style>` elements or inline event handlers; `npm run build` checks `dist/index.html`.
 - Colour tokens are defined once in `src/theme/tokens.ts` (light and dark). The theme follows
   `prefers-color-scheme` unless the user picks one in Settings (`data-theme` on `<html>`). Unit tests
@@ -63,8 +76,7 @@ no longer looks like production.
   below the highest wheel).
 - Account pages: `/profile` holds the user's own security (password, two-factor, passkeys,
   devices); `/users` (admins) manages the other accounts, API tokens, sessions and the audit log.
-- `api/openapi.json` is the server's `server/openapi.json` plus the install wizard's
-  `/api/v1/setup`, which the server documents apart: merge, do not overwrite.
+- `api/openapi.json` is a copy of tesla-rs `server/openapi.json` (`npm run api:sync`).
   Details read top-down: map or hero, key figures, then figures, curves (one at a time) and the
   folded edit and tool sections.
 - Languages: French (reference, `src/i18n/fr.ts`) and English (`src/i18n/en.ts`, same keys, checked by

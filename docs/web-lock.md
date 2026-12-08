@@ -1,9 +1,13 @@
-# Updating `web.lock` in tesla-rs
+# `web.lock` in tesla-rs
+
+Since the front is deployed on its own (see README), tesla-rs `web.lock` is only the
+**reference of the Tailsa build tested together with the logger** (grouped releases). Nothing
+reads it to deploy: the deploy compose pins `TAILSA_WEB_IMAGE` itself.
 
 For every `ghcr.io/jcollonville/tailsa-web` image published from `main`, the `weblock` job of
 `.github/workflows/publish.yml` opens (or updates) **one** pull request in
-`jcollonville/tesla-rs`, branch `tailsa-web/web-lock`, that pins the new digest in `web.lock`.
-It is **never** merged automatically: tesla-rs CI runs on it, and Jean merges it.
+`jcollonville/tesla-rs`, branch `tailsa-web/web-lock`, that records the new digest in `web.lock`.
+It is **never** merged automatically: tesla-rs CI checks the pin exists, and Jean merges it.
 
 ## Required secret (created and stored by Jean only)
 
@@ -18,7 +22,5 @@ It is **never** merged automatically: tesla-rs CI runs on it, and Jean merges it
 
 ## GHCR package visibility
 
-The tesla-rs server image build pulls `tailsa-web` with tesla-rs's `GITHUB_TOKEN`. In the
-*Package settings* of `tailsa-web`, either:
-- **Public** (the tailsa-app repository is public, and the image only holds static files); or
-- private, adding `jcollonville/tesla-rs` with the **Read** role in *Manage Actions access*.
+The `tailsa-web` package must be **public** (the repository is public and the image holds only the
+static build), so the deploy host and tesla-rs CI pull it without credentials.

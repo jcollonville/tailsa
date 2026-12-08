@@ -1,0 +1,39 @@
+# Static server of the Tailsa build, run by docker/entrypoint.sh as an unprivileged user.
+# TLS is terminated in front of it (nginx or Caddy). TESLA_DOMAIN (validated by the
+# entrypoint) is the public host name: the live WebSocket origin in `connect-src`.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:8080 {
+	root * /srv
+	encode zstd gzip
+
+	# The only place these headers are set: the logger sends none on the UI.
+	# No inline script or style, same-origin data, the live WebSocket, no framing.
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' wss://{$TESLA_DOMAIN}; font-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	# Hashed assets are immutable; everything else (index, sw.js, version.json) revalidates.
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	@other not path /assets/*
+	header @other Cache-Control no-cache
+
+	# Client-side routes fall back to the index; a missing file with an extension is a
+	# 404 (never an index served under an immutable asset name).
+	@route {
+		not file
+		not path_regexp \.[A-Za-z0-9]+$
+	}
+	rewrite @route /index.html
+	file_server
+}

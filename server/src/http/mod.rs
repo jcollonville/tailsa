@@ -276,9 +276,7 @@ fn request_is_https(request: &Request<Body>, public_base: &str) -> bool {
 }
 
 fn private_page(path: &str) -> bool {
-    !path.starts_with("/api/")
-        && path != "/healthz"
-        && !path.starts_with("/.well-known/")
+    !path.starts_with("/api/") && path != "/healthz" && !path.starts_with("/.well-known/")
 }
 
 async fn require_bearer(

@@ -39,6 +39,8 @@ services:
     image: ${TAILSA_IMAGE:-tesla-logger-tailsa:local}
     read_only: true
     cap_drop: [ALL]
+    environment:
+      TESLA_DOMAIN: ${TESLA_DOMAIN:?run ./install.sh or set TESLA_DOMAIN in .env}
     tmpfs:
       - /tmp:size=16m
 

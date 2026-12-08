@@ -24,7 +24,7 @@ let pending = client.begin_login(&AuthorizeOptions::default()).expect("login");
 println!("{}", pending.url());
 ```
 
-This crate is unofficial and is not affiliated with Tesla. See the [repository README](https://github.com/jcollonville/tesla-rs) for security notes.
+This crate is unofficial and is not affiliated with Tesla. See the [repository README](https://github.com/jcollonville/tailsa) for security notes.
 
 ## License
 

@@ -6,6 +6,22 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 ## Unreleased
 
 ### Changed
+- The project is named **Tailsa**; the repository becomes `jcollonville/tailsa` (formerly
+  `tesla-rs`, GitHub redirects). Layout: `server/` (crate and binary `tailsa-server`), `web/`
+  (`tailsa-web`), `app/android/` (Android app, moved out of `web/`; `app/ios/` later), `ha/`
+  (`@jcollonville/tailsa-ha` 0.2.0, formerly `ui/` and `@jcollonville/tesla-logger-ui`; bundle
+  `dist/tailsa-ha.js`, releases `ha-v*`; elements `tl-*` and tokens `--tl-*` unchanged).
+- Server image `ghcr.io/jcollonville/tailsa-server`, also published as
+  `ghcr.io/jcollonville/tesla-logger` (same digest and tags) during the transition. The image
+  binary is `tailsa-server`; `tesla-logger` remains as a link to it.
+- `TAILSA_SERVER_VERSION` replaces `TESLA_LOGGER_VERSION` in `.env`; the former name is still read
+  when the new one is unset. Versions published before the rename exist only as `tesla-logger`.
+- Log targets follow the crate name: `RUST_LOG=tesla_logger=debug` becomes `tailsa_server=debug`.
+- User-Agent sent to Nominatim, the tile server, Tesla renders, DEM downloads and webhooks:
+  `tailsa-server/<version>`. Backup download name: `tailsa.sql`. OpenAPI title: `Tailsa server API`.
+- Unchanged on purpose: Postgres database and role `tesla_logger`, Compose service `tesla-logger`
+  and volumes, cookies, MQTT topics and discovery ids, OAuth paths, token encryption salt, `TESLA_*`
+  runtime settings.
 - Tailsa moved into this repository: `web/` (imported from `jcollonville/tailsa-app` with its
   history, `git subtree`), Android app in `web/android/`. One CI workflow with path filters
   (`server`, `ui`, `web`) and an aggregate `ci-ok` check; `tailsa-web` is published by

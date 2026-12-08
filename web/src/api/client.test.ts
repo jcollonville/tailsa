@@ -151,7 +151,7 @@ describe("writes", () => {
       return Promise.resolve(
         new Response("-- dump", {
           status: 200,
-          headers: { "content-type": "application/sql", "content-disposition": 'attachment; filename="tesla-logger.sql"' },
+          headers: { "content-type": "application/sql", "content-disposition": 'attachment; filename="tailsa.sql"' },
         }),
       );
     };
@@ -160,7 +160,7 @@ describe("writes", () => {
     expect(calls[0]?.method).toBe("POST");
     expect(new URL(calls[0]?.url ?? "").pathname).toBe("/api/v1/system/backup");
     expect(JSON.parse(await (calls[0] as Request).text())).toEqual({ current_password: "admin-password" });
-    expect(file.filename).toBe("tesla-logger.sql");
+    expect(file.filename).toBe("tailsa.sql");
     expect(await file.blob.text()).toBe("-- dump");
   });
 

@@ -29,9 +29,9 @@ const TILE_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 const STYLE_TTL: Duration = Duration::from_secs(6 * 3600);
 const MISS_TTL: Duration = Duration::from_secs(600);
 const USER_AGENT: &str = concat!(
-    "tesla-logger/",
+    "tailsa-server/",
     env!("CARGO_PKG_VERSION"),
-    " (+https://github.com/jcollonville/tesla-rs)"
+    " (+https://github.com/jcollonville/tailsa)"
 );
 
 enum Slot {

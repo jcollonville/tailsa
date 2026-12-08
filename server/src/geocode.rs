@@ -200,8 +200,8 @@ fn json_i64(value: &Value) -> Option<i64> {
 
 fn user_agent(contact: Option<&str>) -> String {
     match contact.filter(|value| !value.is_empty()) {
-        Some(contact) => format!("tesla-logger/0.1 (self-hosted; {contact})"),
-        None => "tesla-logger/0.1 (self-hosted)".to_owned(),
+        Some(contact) => format!("tailsa-server/0.1 (self-hosted; {contact})"),
+        None => "tailsa-server/0.1 (self-hosted)".to_owned(),
     }
 }
 

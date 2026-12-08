@@ -1,9 +1,9 @@
-name: ui release
+name: ha release
 
 on:
   push:
     tags:
-      - "ui-v*"
+      - "ha-v*"
 
 permissions:
   contents: write
@@ -17,22 +17,22 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - working-directory: ui
+      - working-directory: ha
         run: npm ci
-      - working-directory: ui
+      - working-directory: ha
         run: npm test
-      - working-directory: ui
+      - working-directory: ha
         run: npm run build
-      - working-directory: ui
+      - working-directory: ha
         run: npm pack --pack-destination "$RUNNER_TEMP"
       - name: checksum
-        run: cd "$RUNNER_TEMP" && sha256sum jcollonville-tesla-logger-ui-*.tgz > SHA256SUMS
+        run: cd "$RUNNER_TEMP" && sha256sum jcollonville-tailsa-ha-*.tgz > SHA256SUMS
       - name: publish the tarball
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
-            "$RUNNER_TEMP"/jcollonville-tesla-logger-ui-*.tgz \
+            "$RUNNER_TEMP"/jcollonville-tailsa-ha-*.tgz \
             "$RUNNER_TEMP"/SHA256SUMS \
             --title "$GITHUB_REF_NAME" \
-            --notes "npm package @jcollonville/tesla-logger-ui. Verify SHA256SUMS before installing the tarball. See ui/README.md."
+            --notes "npm package @jcollonville/tailsa-ha. Verify SHA256SUMS before installing the tarball. See ha/README.md."

@@ -3129,6 +3129,54 @@ dependencies = [
 ]
 
 [[package]]
+name = "tailsa-server"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "chrono-tz",
+ "clap",
+ "flate2",
+ "futures-util",
+ "getrandom 0.2.17",
+ "hex",
+ "hmac 0.12.1",
+ "http-body-util",
+ "p256",
+ "png",
+ "prost",
+ "prost-types",
+ "qrcode",
+ "reqwest",
+ "rumqttc",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "sqlx",
+ "tesla-auth",
+ "tesla-fleet-api",
+ "tesla-fleet-telemetry",
+ "tesla-vehicle-command",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite 0.26.2",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "utoipa",
+ "uuid",
+ "webauthn-rs",
+ "wiremock",
+ "zeroize",
+]
+
+[[package]]
 name = "telemetry-receiver"
 version = "0.1.0"
 dependencies = [
@@ -3204,54 +3252,6 @@ dependencies = [
  "tokio-tungstenite 0.26.2",
  "tracing",
  "x509-parser",
-]
-
-[[package]]
-name = "tesla-logger"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "argon2",
- "axum",
- "base64 0.22.1",
- "chrono",
- "chrono-tz",
- "clap",
- "flate2",
- "futures-util",
- "getrandom 0.2.17",
- "hex",
- "hmac 0.12.1",
- "http-body-util",
- "p256",
- "png",
- "prost",
- "prost-types",
- "qrcode",
- "reqwest",
- "rumqttc",
- "secrecy",
- "serde",
- "serde_json",
- "sha1",
- "sha2",
- "sqlx",
- "tesla-auth",
- "tesla-fleet-api",
- "tesla-fleet-telemetry",
- "tesla-vehicle-command",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite 0.26.2",
- "tower",
- "tracing",
- "tracing-subscriber",
- "url",
- "utoipa",
- "uuid",
- "webauthn-rs",
- "wiremock",
- "zeroize",
 ]
 
 [[package]]

@@ -8,14 +8,13 @@ name: web image
 # publishes tesla-logger (image.yml) and no tailsa-web. Path filters do not apply to tags.
 #
 # The package must let this repository write to it: package settings → Manage Actions
-# access → jcollonville/tesla-rs, role Write (it was created by jcollonville/tailsa-app).
+# access → jcollonville/tailsa (formerly tesla-rs), role Write (it was created by jcollonville/tailsa-app).
 on:
   push:
     branches: [main]
     tags: ["v*"]
     paths:
       - "web/**"
-      - "!web/android/**"
       - "!web/e2e/**"
       - "!web/docs/**"
       - "!web/**/*.md"

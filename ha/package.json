@@ -1,7 +1,7 @@
 {
-  "name": "@jcollonville/tesla-logger-ui",
-  "version": "0.1.0",
-  "description": "Shared Tesla Logger console components for the web console and the Home Assistant card",
+  "name": "@jcollonville/tailsa-ha",
+  "version": "0.2.0",
+  "description": "Tailsa Home Assistant components: shared presentation for the Tailsa Home Assistant card",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "files": [
@@ -10,12 +10,12 @@
     "LICENSE-MIT",
     "LICENSE-APACHE"
   ],
-  "module": "./dist/tesla-logger-ui.js",
+  "module": "./dist/tailsa-ha.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/tesla-logger-ui.js"
+      "import": "./dist/tailsa-ha.js"
     },
     "./tokens.css": "./dist/tokens.css"
   },

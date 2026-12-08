@@ -1,4 +1,4 @@
-// Ported from tesla-rs ui/src/format.js (MIT OR Apache-2.0). French output is unchanged
+// Ported from ha/src/format.js (MIT OR Apache-2.0). French output is unchanged
 // (same strings as the former server console); English follows the same rules.
 import { locale } from "../i18n/i18n.js";
 

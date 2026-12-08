@@ -1,4 +1,4 @@
-// Headless Chromium against a local tesla-rs (synthetic data). Prints a JSON report.
+// Headless Chromium against a local Tailsa server (synthetic data). Prints a JSON report.
 import { chromium } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
 

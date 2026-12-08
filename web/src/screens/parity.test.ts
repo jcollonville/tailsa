@@ -590,7 +590,7 @@ describe("admin screens", () => {
       backup: (password) => {
         passwords.push(password);
         return password === "right-password"
-          ? Promise.resolve({ blob: new Blob(["-- dump"], { type: "application/sql" }), filename: "tesla-logger.sql" })
+          ? Promise.resolve({ blob: new Blob(["-- dump"], { type: "application/sql" }), filename: "tailsa.sql" })
           : Promise.reject(new ApiError(422, "Mot de passe incorrect."));
       },
     });
@@ -608,7 +608,7 @@ describe("admin screens", () => {
     root.querySelector<HTMLFormElement>("dialog#confirm form")?.requestSubmit();
     await settleEl(el);
     expect(passwords).toEqual(["wrong", "right-password"]);
-    expect(saved).toEqual(["tesla-logger.sql"]);
+    expect(saved).toEqual(["tailsa.sql"]);
     expect(root.querySelector("dialog#confirm")).toBeNull();
   });
 

@@ -1,4 +1,4 @@
-/* Tesla Logger design tokens. Inherit into shadow DOM.
+/* Tailsa design tokens. Inherit into shadow DOM.
    Home Assistant themes can override any --tl-* variable. */
 
 :root {

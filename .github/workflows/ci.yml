@@ -28,7 +28,7 @@ jobs:
       pull-requests: read
     outputs:
       server: ${{ steps.filter.outputs.server }}
-      ui: ${{ steps.filter.outputs.ui }}
+      ha: ${{ steps.filter.outputs.ha }}
       web: ${{ steps.filter.outputs.web }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -50,13 +50,15 @@ jobs:
               - ".cargo/**"
               - "deploy/**"
               - ".dockerignore"
-              - "web/android/twa-manifest.json"
+              - "app/android/twa-manifest.json"
               - ".github/workflows/ci.yml"
-            ui:
-              - "ui/**"
+            ha:
+              - "ha/**"
               - ".github/workflows/ci.yml"
+            # app/android/** too: web tests check the Android project against the web manifest.
             web:
               - "web/**"
+              - "app/android/**"
               - "server/openapi.json"
               - ".github/workflows/ci.yml"
               - ".github/workflows/android.yml"
@@ -123,23 +125,23 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo +1.88.0 check --workspace --all-targets --locked
 
-  ui:
-    name: ui package
+  ha:
+    name: ha package
     needs: changes
-    if: needs.changes.outputs.ui == 'true'
+    if: needs.changes.outputs.ha == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - working-directory: ui
+      - working-directory: ha
         run: npm ci
-      - working-directory: ui
+      - working-directory: ha
         run: npm test
-      - working-directory: ui
+      - working-directory: ha
         run: npm run build
-      - run: git diff --exit-code -- ui/dist
+      - run: git diff --exit-code -- ha/dist
 
   supply-chain:
     name: cargo-deny and cargo-audit
@@ -170,13 +172,17 @@ jobs:
           file: server/Dockerfile
           push: false
           load: true
-          tags: tesla-logger:ci
+          tags: tailsa-server:ci
           build-args: |
             TESLA_LOGGER_REVISION=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: logger image has no embedded UI
-        run: docker run --rm --entrypoint /bin/sh tesla-logger:ci -c '! test -e /usr/share/tailsa/web'
+      - name: server image has no embedded UI
+        run: docker run --rm --entrypoint /bin/sh tailsa-server:ci -c '! test -e /usr/share/tailsa/web'
+      - name: the former binary name still runs (existing compose files call it)
+        run: |
+          docker run --rm tailsa-server:ci --version
+          docker run --rm --entrypoint tesla-logger tailsa-server:ci --version
       # The UI is its own image (web/, job web-image); the deploy pins it in .env.
       - name: compose refuses an unpinned UI image and builds nothing
         env:
@@ -187,8 +193,12 @@ jobs:
           dir="$(mktemp -d)"; cp deploy/docker-compose.yml "$dir"; : > "$dir/.env"
           ! docker compose -f "$dir/docker-compose.yml" config -q 2>/dev/null
           ! TAILSA_WEB_IMAGE="$pin" docker compose -f "$dir/docker-compose.yml" config -q 2>/dev/null
-          TAILSA_WEB_IMAGE="$pin" TESLA_LOGGER_VERSION=sha-ci docker compose -f "$dir/docker-compose.yml" config --format json \
-            | jq -e --arg pin "$pin" '[.services[] | select(has("build"))] == [] and .services.tailsa.image == $pin and .services.tailsa.user == "10001:10001" and .services.tailsa.read_only == true and ([.services[].image | select(test("@sha256:") | not)] | map(select(startswith("ghcr.io/jcollonville/tesla-logger:") | not)) == [])'
+          TAILSA_WEB_IMAGE="$pin" TAILSA_SERVER_VERSION=sha-ci docker compose -f "$dir/docker-compose.yml" config --format json \
+            | jq -e --arg pin "$pin" '[.services[] | select(has("build"))] == [] and .services.tailsa.image == $pin and .services.tailsa.user == "10001:10001" and .services.tailsa.read_only == true and ([.services[].image | select(test("@sha256:") | not)] | map(select(startswith("ghcr.io/jcollonville/tailsa-server:") | not)) == [])'
+          # TESLA_LOGGER_VERSION, the former name, still works; TAILSA_SERVER_VERSION wins when both are set.
+          image() { docker compose -f "$dir/docker-compose.yml" config --format json | jq -r '.services["tesla-logger"].image'; }
+          test "$(TAILSA_WEB_IMAGE="$pin" TESLA_LOGGER_VERSION=sha-old image)" = ghcr.io/jcollonville/tailsa-server:sha-old
+          test "$(TAILSA_WEB_IMAGE="$pin" TESLA_LOGGER_VERSION=sha-old TAILSA_SERVER_VERSION=sha-new image)" = ghcr.io/jcollonville/tailsa-server:sha-new
       - name: install.sh is valid shell
         run: sh -n deploy/install.sh
 
@@ -264,7 +274,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, test, msrv, ui, supply-chain, docker, web, web-image]
+    needs: [changes, test, msrv, ha, supply-chain, docker, web, web-image]
     runs-on: ubuntu-latest
     steps:
       - name: every job passed or was skipped

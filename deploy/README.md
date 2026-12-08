@@ -1,6 +1,6 @@
-# Deploying tesla-logger
+# Deploying Tailsa
 
-This folder is the production setup: tesla-logger, Postgres 17, Caddy for automatic
+This folder is the production setup: the Tailsa server and web app, Postgres 17, Caddy for automatic
 HTTPS, and daily backups. Images are published for `linux/amd64` and `linux/arm64`
 (Raspberry Pi 4/5, ARM NAS), signed with cosign.
 
@@ -21,7 +21,7 @@ HTTPS, and daily backups. Images are published for `linux/amd64` and `linux/arm6
 
 ```sh
 mkdir tesla-logger && cd tesla-logger
-curl -fsSLO https://raw.githubusercontent.com/jcollonville/tesla-rs/main/deploy/install.sh
+curl -fsSLO https://raw.githubusercontent.com/jcollonville/tailsa/main/deploy/install.sh
 sh install.sh
 ```
 
@@ -29,8 +29,8 @@ The script asks for the domain and time zone and generates the other secrets in 
 (mode 0600). It then stops until you fill in the two image pins, which have no default:
 
 ```sh
-# logger: a published commit of main (or a digest)
-TESLA_LOGGER_VERSION=sha-<full commit sha>
+# server: a published commit of main (or a digest)
+TAILSA_SERVER_VERSION=sha-<full commit sha>
 # UI: an index digest, from the "web image" workflow run summary, or
 #   docker buildx imagetools inspect ghcr.io/jcollonville/tailsa-web:main   (Digest line)
 TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest>
@@ -54,7 +54,7 @@ docker compose pull && docker compose up -d
 
 The Tailsa UI (`web/` in this repository) is a separate image, pinned by digest in `.env`
 (`TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest>`). Both images are published
-from this repository, each only by the commits that change it. A front-only release never touches the logger:
+from this repository, each only by the commits that change it. A front-only release never touches the server:
 
 ```sh
 # set the new digest in .env, then
@@ -62,14 +62,16 @@ docker compose pull tailsa && docker compose up -d tailsa
 # rollback: put the previous digest back and run the same two commands
 ```
 
-When a change touches both, update `TESLA_LOGGER_VERSION` first (backward compatible API), then the UI.
-`GET /api/v1/info` reports `api_version` and `api_minor`; Tailsa warns when the logger is older than it expects.
+When a change touches both, update `TAILSA_SERVER_VERSION` first (backward compatible API), then the UI.
+`GET /api/v1/info` reports `api_version` and `api_minor`; Tailsa warns when the server is older than it expects.
 
-`TESLA_LOGGER_VERSION` is required (no default): set it to `sha-<full commit sha>` or to a digest, e.g. `TESLA_LOGGER_VERSION=sha-0123…`. The `caddy`, `postgres` and `alpine/socat` images are pinned by digest in `docker-compose.yml` (the tag they came from is in the comment above each line); update a pin deliberately, in a PR. To verify an image:
+`TAILSA_SERVER_VERSION` is required (no default): set it to `sha-<full commit sha>` or to a digest, e.g. `TAILSA_SERVER_VERSION=sha-0123…`. Its former name `TESLA_LOGGER_VERSION` is still read when `TAILSA_SERVER_VERSION` is unset, so an existing `.env` keeps working.
+
+The server image is `ghcr.io/jcollonville/tailsa-server`. Until every host has moved, each release is also published under the former name `ghcr.io/jcollonville/tesla-logger` (same digest, same tags). Versions published before the rename exist only under `tesla-logger`: with this compose file, pick a version published after it. The Compose service keeps its name `tesla-logger` (container, DNS name used by Caddy and the telemetry relay), and the image still answers to the `tesla-logger` command. The `caddy`, `postgres` and `alpine/socat` images are pinned by digest in `docker-compose.yml` (the tag they came from is in the comment above each line); update a pin deliberately, in a PR. To verify an image:
 
 ```sh
-cosign verify ghcr.io/jcollonville/tesla-logger:latest \
-  --certificate-identity-regexp 'https://github.com/jcollonville/tesla-rs/' \
+cosign verify ghcr.io/jcollonville/tailsa-server:latest \
+  --certificate-identity-regexp '^https://github.com/jcollonville/(tailsa|tesla-rs)/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
@@ -95,7 +97,7 @@ docker compose up -d
 ## Fleet Telemetry (optional)
 
 Telemetry is mutual TLS: the car connects straight to port 4443, not through Caddy.
-Put the receiver certificate chain and key in `certs/`, mount it on `tesla-logger`
+Put the receiver certificate chain and key in `certs/`, mount it on `tailsa-server`
 (`./certs:/certs:ro`), set `TELEMETRY_ENABLED=true`, `TELEMETRY_CERT_PATH=/certs/telemetry.pem`,
 `TELEMETRY_KEY_PATH=/certs/telemetry.key` and `TELEMETRY_HOSTNAME=<domain>` in `.env`,
 then `docker compose --profile telemetry up -d`.

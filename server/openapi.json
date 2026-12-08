@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "tesla-logger API",
-    "description": "JSON API of the self-hosted tesla-rs logger, used by Tailsa and Home Assistant.",
+    "title": "Tailsa server API",
+    "description": "JSON API of the self-hosted Tailsa server, used by the Tailsa apps and Home Assistant.",
     "contact": {
       "name": "Jean Collonvillé"
     },

@@ -7,7 +7,7 @@ updates:
       cargo-minor:
         update-types: [minor, patch]
   - package-ecosystem: npm
-    directory: /ui
+    directory: /ha
     schedule: { interval: weekly }
   - package-ecosystem: docker
     directory: /server
@@ -20,4 +20,7 @@ updates:
     schedule: { interval: weekly }
   - package-ecosystem: docker
     directory: /web
+    schedule: { interval: weekly }
+  - package-ecosystem: gradle
+    directory: /app/android
     schedule: { interval: weekly }

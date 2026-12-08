@@ -250,7 +250,7 @@ impl CarRenders {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(10))
-            .user_agent(concat!("tesla-logger/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("tailsa-server/", env!("CARGO_PKG_VERSION")))
             .build()
             .unwrap_or_default();
         Self {

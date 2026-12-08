@@ -1,0 +1,9 @@
+# Build output, local SDK path, and never a signing key.
+.gradle/
+build/
+app/build/
+local.properties
+*.jks
+*.keystore
+*.p12
+*.pfx

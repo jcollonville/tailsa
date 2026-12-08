@@ -1,4 +1,4 @@
-# tesla-logger with automatic HTTPS (Caddy + Let's Encrypt), Postgres and daily backups.
+# Tailsa (server, web UI) with automatic HTTPS (Caddy + Let's Encrypt), Postgres and daily backups.
 #
 #   ./install.sh            # first time: writes .env, then starts everything
 #   docker compose pull && docker compose up -d   # update
@@ -36,7 +36,7 @@ services:
   # Lit UI (web/ in this repository): a standalone static server published as
   # ghcr.io/jcollonville/tailsa-web, deployed on its own and pinned by digest, never built
   # here. A front release is: change TAILSA_WEB_IMAGE, `docker compose up -d tailsa`;
-  # rollback is the previous digest. No default: install.sh asks for it like TESLA_LOGGER_VERSION.
+  # rollback is the previous digest. No default: install.sh asks for it like TAILSA_SERVER_VERSION.
   # It sets the UI's security headers; the logger sends none (see docs/ARCHITECTURE.md).
   tailsa:
     <<: *hardening
@@ -55,9 +55,13 @@ services:
       retries: 3
       start_period: 5s
 
+  # The Tailsa server. The service keeps its former name `tesla-logger` on purpose: renaming it
+  # would recreate the container and change the DNS name Caddy, the telemetry relay and existing
+  # scripts use. TESLA_LOGGER_VERSION (former name) is still read when TAILSA_SERVER_VERSION is unset.
+  # The image is also published as ghcr.io/jcollonville/tesla-logger during the transition.
   tesla-logger:
     <<: *hardening
-    image: ghcr.io/jcollonville/tesla-logger:${TESLA_LOGGER_VERSION:?set TESLA_LOGGER_VERSION=sha-<full commit sha> (or a digest) in .env}
+    image: ghcr.io/jcollonville/tailsa-server:${TAILSA_SERVER_VERSION:-${TESLA_LOGGER_VERSION:?set TAILSA_SERVER_VERSION=sha-<full commit sha> (or a digest) in .env}}
     read_only: true
     cap_drop: [ALL]
     tmpfs:
@@ -79,7 +83,7 @@ services:
     volumes:
       - logger-data:/data
     healthcheck:
-      test: ["CMD", "tesla-logger", "healthcheck", "--url", "http://127.0.0.1:4000/healthz"]
+      test: ["CMD", "tailsa-server", "healthcheck", "--url", "http://127.0.0.1:4000/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3

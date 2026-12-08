@@ -127,7 +127,7 @@ interface TwaManifest {
   fingerprints: { name: string; value: string }[];
 }
 
-const android = new URL("../android/", import.meta.url);
+const android = new URL("../../app/android/", import.meta.url);
 const twa = JSON.parse(readFileSync(new URL("twa-manifest.json", android), "utf8")) as TwaManifest;
 
 describe("PWA manifest", () => {
@@ -320,7 +320,7 @@ describe("Android app (Trusted Web Activity)", () => {
   });
 
   it("documents the hand edits a Bubblewrap regeneration must keep", () => {
-    const doc = readFileSync(new URL("../docs/android.md", import.meta.url), "utf8");
+    const doc = readFileSync(new URL("README.md", android), "utf8");
     for (const path of ["res/values-night/colors.xml", "res/values/styles.xml", "res/values-v31/styles.xml", "@style/LauncherTheme"]) {
       expect(doc).toContain(path);
     }
@@ -332,7 +332,7 @@ describe("Android app (Trusted Web Activity)", () => {
     ]);
     for (const { value } of twa.fingerprints) expect(value).toMatch(/^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/);
     const workflow = readFileSync(new URL("../../.github/workflows/android.yml", import.meta.url), "utf8");
-    expect(workflow).toContain("web/android/twa-manifest.json");
+    expect(workflow).toContain("app/android/twa-manifest.json");
     expect(workflow).toContain(`apksigner" verify --print-certs`);
     expect(workflow).not.toMatch(/vars\.ANDROID_/);
   });

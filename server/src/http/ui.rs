@@ -520,7 +520,7 @@ pub(super) async fn database_dump(app: &AppState) -> Response {
             );
             response.headers_mut().insert(
                 header::CONTENT_DISPOSITION,
-                HeaderValue::from_static("attachment; filename=\"tesla-logger.sql\""),
+                HeaderValue::from_static("attachment; filename=\"tailsa.sql\""),
             );
             response
                 .headers_mut()

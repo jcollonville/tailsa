@@ -25,7 +25,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let cli = Cli::parse();
     let logs = crate::logs::LogBuffer::new(400);
     init_tracing(logs.clone());
-    tracing::info!(target: "tesla_logger", "Version: {}", env!("CARGO_PKG_VERSION"));
+    tracing::info!(target: "tailsa_server", "Version: {}", env!("CARGO_PKG_VERSION"));
     match cli.command.unwrap_or(Command::Serve) {
         Command::Serve => app::serve(logs).await?,
         Command::ImportTeslaMate { source, batch_size } => {
@@ -95,7 +95,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             sender
                 .send(
                     0,
-                    "tesla-logger",
+                    "Tailsa",
                     &crate::notify::Notice::test(config.notify.language),
                 )
                 .await?;
@@ -107,7 +107,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
 #[derive(Parser)]
 #[command(
-    name = "tesla-logger",
+    name = "tailsa-server",
     version,
     about = "Self-hosted archive of Tesla drives, charges, and vehicle state"
 )]
@@ -531,14 +531,14 @@ mod tests {
 
     #[test]
     fn fill_drive_temps_defaults_to_a_dry_run_in_batches_of_200() {
-        let cli = Cli::try_parse_from(["tesla-logger", "fill-drive-temps"]).unwrap();
+        let cli = Cli::try_parse_from(["tailsa-server", "fill-drive-temps"]).unwrap();
         let Some(Command::FillDriveTemps { apply, batch }) = cli.command else {
             panic!("fill-drive-temps parsed as a different command");
         };
         assert!(!apply);
         assert_eq!(batch, 200);
         let cli = Cli::try_parse_from([
-            "tesla-logger",
+            "tailsa-server",
             "fill-drive-temps",
             "--apply",
             "--batch",
@@ -556,7 +556,7 @@ mod tests {
     fn import_accepts_the_readme_name_and_the_clap_alias() {
         for name in ["import-teslamate", "import-tesla-mate"] {
             let cli = Cli::try_parse_from([
-                "tesla-logger",
+                "tailsa-server",
                 name,
                 "--source",
                 "postgres://localhost/teslamate",
@@ -589,9 +589,9 @@ mod tests {
     #[test]
     fn repair_drive_starts_defaults_to_a_dry_run() {
         for (args, expected) in [
-            (&["tesla-logger", "repair-drive-starts"][..], false),
+            (&["tailsa-server", "repair-drive-starts"][..], false),
             (
-                &["tesla-logger", "repair-drive-starts", "--apply"][..],
+                &["tailsa-server", "repair-drive-starts", "--apply"][..],
                 true,
             ),
         ] {
@@ -605,7 +605,7 @@ mod tests {
 
     #[test]
     fn repair_drive_ends_defaults_to_a_dry_run() {
-        let dry = Cli::try_parse_from(["tesla-logger", "repair-drive-ends"]).unwrap();
+        let dry = Cli::try_parse_from(["tailsa-server", "repair-drive-ends"]).unwrap();
         match dry.command.unwrap() {
             Command::RepairDriveEnds { apply } => assert!(!apply),
             Command::Serve
@@ -624,7 +624,7 @@ mod tests {
                 panic!("dry-run parsed as a different command");
             }
         }
-        let write = Cli::try_parse_from(["tesla-logger", "repair-drive-ends", "--apply"]).unwrap();
+        let write = Cli::try_parse_from(["tailsa-server", "repair-drive-ends", "--apply"]).unwrap();
         match write.command.unwrap() {
             Command::RepairDriveEnds { apply } => assert!(apply),
             Command::Serve
@@ -648,7 +648,7 @@ mod tests {
     #[test]
     fn rebuild_drive_defaults_to_a_dry_run() {
         let cli = Cli::try_parse_from([
-            "tesla-logger",
+            "tailsa-server",
             "rebuild-drive",
             "--vehicle-id",
             "7",
@@ -672,7 +672,7 @@ mod tests {
             _ => panic!("parsed as a different command"),
         }
         assert!(
-            Cli::try_parse_from(["tesla-logger", "rebuild-drive", "--vehicle-id", "7"]).is_err(),
+            Cli::try_parse_from(["tailsa-server", "rebuild-drive", "--vehicle-id", "7"]).is_err(),
             "the window is required"
         );
     }
@@ -680,7 +680,7 @@ mod tests {
     #[test]
     fn rebuild_charge_defaults_to_a_dry_run() {
         let cli = Cli::try_parse_from([
-            "tesla-logger",
+            "tailsa-server",
             "rebuild-charge",
             "--vehicle-id",
             "7",
@@ -704,7 +704,7 @@ mod tests {
     #[test]
     fn recompute_drive_defaults_to_a_dry_run_without_a_sign_flip() {
         let cli =
-            Cli::try_parse_from(["tesla-logger", "recompute-drive", "--drive-id", "42"]).unwrap();
+            Cli::try_parse_from(["tailsa-server", "recompute-drive", "--drive-id", "42"]).unwrap();
         match cli.command {
             Some(Command::RecomputeDrive {
                 drive_id,
@@ -721,13 +721,13 @@ mod tests {
 
     #[test]
     fn prune_empty_positions_defaults_to_a_dry_run() {
-        let dry = Cli::try_parse_from(["tesla-logger", "prune-empty-positions"]).unwrap();
+        let dry = Cli::try_parse_from(["tailsa-server", "prune-empty-positions"]).unwrap();
         match dry.command {
             Some(Command::PruneEmptyPositions { apply }) => assert!(!apply),
             _ => panic!("dry-run parsed as a different command"),
         }
         let write =
-            Cli::try_parse_from(["tesla-logger", "prune-empty-positions", "--apply"]).unwrap();
+            Cli::try_parse_from(["tailsa-server", "prune-empty-positions", "--apply"]).unwrap();
         match write.command {
             Some(Command::PruneEmptyPositions { apply }) => assert!(apply),
             _ => panic!("apply parsed as a different command"),
@@ -736,13 +736,13 @@ mod tests {
 
     #[test]
     fn register_partner_is_a_command() {
-        let cli = Cli::try_parse_from(["tesla-logger", "register-partner"]).unwrap();
+        let cli = Cli::try_parse_from(["tailsa-server", "register-partner"]).unwrap();
         assert!(matches!(cli.command, Some(Command::RegisterPartner)));
     }
 
     #[test]
     fn fill_drive_elevation_defaults_to_a_dry_run_in_batches_of_200() {
-        let cli = Cli::try_parse_from(["tesla-logger", "fill-drive-elevation"]).unwrap();
+        let cli = Cli::try_parse_from(["tailsa-server", "fill-drive-elevation"]).unwrap();
         let Some(Command::FillDriveElevation {
             apply,
             batch,
@@ -755,7 +755,7 @@ mod tests {
         assert_eq!(batch, 200);
         assert!(!only_missing_gain);
         let cli = Cli::try_parse_from([
-            "tesla-logger",
+            "tailsa-server",
             "fill-drive-elevation",
             "--apply",
             "--batch",
@@ -778,7 +778,8 @@ mod tests {
 
     #[test]
     fn fetch_dem_parses_tiles_bbox_and_from_drives() {
-        let cli = Cli::try_parse_from(["tesla-logger", "fetch-dem", "N10E020", "S33W071"]).unwrap();
+        let cli =
+            Cli::try_parse_from(["tailsa-server", "fetch-dem", "N10E020", "S33W071"]).unwrap();
         let Some(Command::FetchDem {
             tiles,
             bbox,
@@ -791,7 +792,7 @@ mod tests {
         assert!(bbox.is_none());
         assert!(!from_drives);
         let cli = Cli::try_parse_from([
-            "tesla-logger",
+            "tailsa-server",
             "fetch-dem",
             "--bbox",
             "10,20,11,21",

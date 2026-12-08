@@ -999,6 +999,7 @@
         "tags": [
           "account"
         ],
+        "summary": "Deprecated: sudo mode is gone. Kept for one release so an older app gets a 204;\nit checks nothing and grants nothing.",
         "operationId": "sudo",
         "requestBody": {
           "content": {
@@ -1012,18 +1013,10 @@
         },
         "responses": {
           "204": {
-            "description": "Sudo active for a few minutes"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
+            "description": "Accepted and ignored"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "session": []
@@ -1058,7 +1051,27 @@
             }
           },
           "403": {
-            "description": "Admin with sudo only",
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid, or the password is missing or wrong for an `admin` token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong passwords; retry later",
             "content": {
               "application/json": {
                 "schema": {
@@ -1146,6 +1159,26 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Already on, or the password is missing or wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong passwords; retry later",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1217,6 +1250,140 @@
         "responses": {
           "204": {},
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/users/{id}": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "update_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserChangeJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused, or the password is missing or wrong for a reset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong passwords; retry later",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/security/users/{id}/delete": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "delete_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordConfirmJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Password missing or wrong, or refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong passwords; retry later",
             "content": {
               "application/json": {
                 "schema": {
@@ -1579,6 +1746,65 @@
         }
       }
     },
+    "/api/v1/system/backup": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "SQL dump of the whole database (`pg_dump`). It holds every stored secret, so the\nadmin types the password again.",
+        "operationId": "backup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordConfirmJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The dump, as an attachment",
+            "content": {
+              "application/sql": {}
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Password missing or wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong passwords; retry later",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "pg_dump failed"
+          }
+        }
+      }
+    },
     "/api/v1/system/fleet/resume": {
       "post": {
         "tags": [
@@ -1931,6 +2157,116 @@
         "responses": {
           "204": {},
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/commands": {
+      "post": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "send_command",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Vehicle id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResultJson"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Viewer access or API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`no_key`, `not_connected`, `key_not_paired`, `vehicle_unavailable`, `busy`, `failed` or `refused: <reason>`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/controls": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "controls",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Vehicle id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlsJson"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2492,6 +2828,47 @@
         "responses": {
           "204": {},
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/location": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "location",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Vehicle id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown vehicle, or no known position",
             "content": {
               "application/json": {
                 "schema": {
@@ -3684,6 +4061,66 @@
           }
         }
       },
+      "CommandJson": {
+        "type": "object",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "$ref": "#/components/schemas/CommandName"
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Temperature (°C) or charge limit (%), for the commands that take one."
+          }
+        }
+      },
+      "CommandName": {
+        "type": "string",
+        "description": "A remote control. `set_temperature` takes `value` in °C (15–28), `set_charge_limit` in % (50–100).",
+        "enum": [
+          "wake",
+          "lock",
+          "unlock",
+          "climate_on",
+          "climate_off",
+          "set_temperature",
+          "defrost_on",
+          "defrost_off",
+          "steering_heater_on",
+          "steering_heater_off",
+          "sentry_on",
+          "sentry_off",
+          "open_frunk",
+          "actuate_trunk",
+          "open_charge_port",
+          "close_charge_port",
+          "charge_start",
+          "charge_stop",
+          "set_charge_limit",
+          "vent_windows",
+          "close_windows",
+          "honk",
+          "flash_lights"
+        ]
+      },
+      "CommandResultJson": {
+        "type": "object",
+        "required": [
+          "woke"
+        ],
+        "properties": {
+          "woke": {
+            "type": "boolean",
+            "description": "The car was asleep and had to be woken first."
+          }
+        }
+      },
       "ConfirmJson": {
         "type": "object",
         "description": "Typed confirmation for a destructive action.",
@@ -3749,13 +4186,108 @@
             }
           },
           "sudo": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Deprecated: always false. Sudo mode is gone.",
+            "deprecated": true
           },
           "validated": {
             "type": "integer",
             "format": "int32",
             "description": "Required steps done, out of `required`.",
             "minimum": 0
+          }
+        }
+      },
+      "ControlsJson": {
+        "type": "object",
+        "description": "Whether this user can send commands to the car, and why not.",
+        "required": [
+          "available",
+          "charging"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "charge_limit_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "charge_port_open": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "charging": {
+            "type": "boolean"
+          },
+          "climate_on": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "frunk_open": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "inside_temp_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "locked": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "What the car reports for the controls that have a state."
+          },
+          "plugged_in": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "preconditioning": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`read_only` (viewer access or an API token), `no_key` (no virtual key on the server)\nor `not_connected` (no Tesla sign-in); absent when available."
+          },
+          "sentry": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "trunk_open": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "windows_open": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Any window open."
           }
         }
       },
@@ -4572,7 +5104,8 @@
         "required": [
           "key",
           "group",
-          "kind"
+          "kind",
+          "sudo"
         ],
         "properties": {
           "group": {
@@ -4601,6 +5134,11 @@
             ],
             "format": "int64",
             "minimum": 0
+          },
+          "sudo": {
+            "type": "boolean",
+            "description": "Deprecated: always false. Sudo mode is gone.",
+            "deprecated": true
           }
         }
       },
@@ -4987,6 +5525,7 @@
         "type": "object",
         "description": "What the car reports now, beyond its status.",
         "required": [
+          "update_available",
           "charge_unknown",
           "data_source"
         ],
@@ -5009,6 +5548,12 @@
             ],
             "format": "double",
             "description": "While charging."
+          },
+          "climate_on": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "data_source": {
             "$ref": "#/components/schemas/DataSource"
@@ -5074,6 +5619,88 @@
             ],
             "format": "int64",
             "description": "Time to reach the charge limit, while charging."
+          },
+          "tyres_bar": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TyresJson",
+                "description": "Tyre pressures in bar, when the car reports them."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tyres_detail": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TyresDetailJson",
+                "description": "Per-wheel last measurement and TPMS warnings, and the recommended pressures, when the\ncar has reported any. Absent (null) from an older logger or before the first report."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "update_available": {
+            "type": "boolean",
+            "description": "A software update is available, downloading or ready to install."
+          }
+        }
+      },
+      "LocationJson": {
+        "type": "object",
+        "description": "Where the car is: its last known position and the place there.",
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Full address from the reverse-geocoding cache, when there is one."
+          },
+          "heading_deg": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "speed_kmh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last time the car reported data."
           }
         }
       },
@@ -5175,7 +5802,8 @@
           },
           "sudo": {
             "type": "boolean",
-            "description": "Elevated (\"sudo\") mode is active for sensitive settings."
+            "description": "Deprecated: always false. Sudo mode is gone; the sensitive actions ask for the\npassword in their own request (`current_password`).",
+            "deprecated": true
           },
           "username": {
             "type": "string"
@@ -5313,6 +5941,13 @@
           "name"
         ],
         "properties": {
+          "current_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your password, required when `scopes` contains `admin`."
+          },
           "expires_days": {
             "type": [
               "integer",
@@ -5855,6 +6490,18 @@
           }
         }
       },
+      "PasswordConfirmJson": {
+        "type": "object",
+        "description": "Your password, typed again for a sensitive action.",
+        "properties": {
+          "current_password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "PasswordJson": {
         "type": "object",
         "required": [
@@ -5877,7 +6524,9 @@
       "PlaceJson": {
         "type": "object",
         "required": [
-          "name"
+          "name",
+          "short",
+          "geofence"
         ],
         "properties": {
           "detail": {
@@ -5886,9 +6535,17 @@
               "null"
             ]
           },
+          "geofence": {
+            "type": "boolean",
+            "description": "`name` is a geofence (Home, Work…)."
+          },
           "name": {
             "type": "string",
             "description": "Geofence name, or the address without its house number."
+          },
+          "short": {
+            "type": "string",
+            "description": "One short line: the geofence name, or the abbreviated street and the town."
           }
         }
       },
@@ -6254,7 +6911,9 @@
             }
           },
           "sudo": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Deprecated: always false. Sudo mode is gone; the sensitive actions ask for the\npassword in their own request (`current_password`).",
+            "deprecated": true
           },
           "tokens": {
             "type": "array",
@@ -6422,7 +7081,9 @@
             "type": "boolean"
           },
           "sudo": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Deprecated: always false. Sudo mode is gone; the sensitive actions ask for the\npassword in their own request (`current_password`).",
+            "deprecated": true
           },
           "totp_enabled": {
             "type": "boolean",
@@ -7038,6 +7699,58 @@
             ],
             "format": "double"
           },
+          "tpms_hard_warning_fl": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tpms_hard_warning_fr": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tpms_hard_warning_rl": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tpms_hard_warning_rr": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tpms_last_seen_fl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "tpms_last_seen_fr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "tpms_last_seen_rl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "tpms_last_seen_rr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
           "tpms_pressure_fl": {
             "type": [
               "number",
@@ -7065,6 +7778,44 @@
               "null"
             ],
             "format": "double"
+          },
+          "tpms_rcp_front_bar": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "tpms_rcp_rear_bar": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "tpms_soft_warning_fl": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tpms_soft_warning_fr": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tpms_soft_warning_rl": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tpms_soft_warning_rr": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "update_status": {
             "type": [
@@ -7168,7 +7919,8 @@
         ],
         "properties": {
           "password": {
-            "type": "string"
+            "type": "string",
+            "description": "Accepted and ignored."
           }
         }
       },
@@ -7177,10 +7929,13 @@
         "description": "Everything the overview and fleet cards show for one vehicle.",
         "required": [
           "id",
+          "vin",
           "status",
           "live",
           "mini_map",
-          "month"
+          "month",
+          "last_30_days",
+          "totals"
         ],
         "properties": {
           "battery_pct": {
@@ -7200,6 +7955,10 @@
               "null"
             ],
             "description": "Same-origin official render, absent when there is none."
+          },
+          "last_30_days": {
+            "$ref": "#/components/schemas/MonthJson",
+            "description": "The last 30 days, ending now."
           },
           "last_charge": {
             "oneOf": [
@@ -7300,6 +8059,10 @@
               }
             ]
           },
+          "totals": {
+            "$ref": "#/components/schemas/TotalsJson",
+            "description": "Everything recorded for the vehicle."
+          },
           "trim": {
             "type": [
               "string",
@@ -7312,6 +8075,9 @@
               "null"
             ],
             "description": "Last time the car reported data."
+          },
+          "vin": {
+            "type": "string"
           }
         }
       },
@@ -7396,7 +8162,9 @@
                 "type": "boolean"
               },
               "sudo": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Deprecated: always false. Sudo mode is gone.",
+                "deprecated": true
               }
             }
           }
@@ -7461,6 +8229,34 @@
           }
         }
       },
+      "TotalsJson": {
+        "type": "object",
+        "description": "Counts over everything recorded for a vehicle.",
+        "required": [
+          "drives",
+          "distance_km",
+          "charges",
+          "energy_added_kwh"
+        ],
+        "properties": {
+          "charges": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "distance_km": {
+            "type": "number",
+            "format": "double"
+          },
+          "drives": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "energy_added_kwh": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "TotpSecretJson": {
         "type": "object",
         "description": "A pending authenticator secret, to scan or type, then confirm with a code.",
@@ -7490,9 +8286,149 @@
       "TotpStartJson": {
         "type": "object",
         "properties": {
+          "current_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your password, required to replace a second factor that is already on."
+          },
           "reset": {
             "type": "boolean",
             "description": "Draw a new secret even if one is pending (or to replace the current one)."
+          }
+        }
+      },
+      "TyreJson": {
+        "type": "object",
+        "description": "What the car says about one wheel, beside its pressure.",
+        "properties": {
+          "hard_warning": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The car flags a pressure severely outside its nominal range."
+          },
+          "last_seen_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the car last measured this wheel."
+          },
+          "soft_warning": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The car flags a pressure slightly outside its nominal range."
+          }
+        }
+      },
+      "TyresDetailJson": {
+        "type": "object",
+        "description": "Tyre detail from the car's TPMS; each field is null until the car has reported it.",
+        "required": [
+          "front_left",
+          "front_right",
+          "rear_left",
+          "rear_right"
+        ],
+        "properties": {
+          "front_left": {
+            "$ref": "#/components/schemas/TyreJson"
+          },
+          "front_right": {
+            "$ref": "#/components/schemas/TyreJson"
+          },
+          "rear_left": {
+            "$ref": "#/components/schemas/TyreJson"
+          },
+          "rear_right": {
+            "$ref": "#/components/schemas/TyreJson"
+          },
+          "recommended_front_bar": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Recommended cold pressure of the front tyres, in bar."
+          },
+          "recommended_rear_bar": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Recommended cold pressure of the rear tyres, in bar."
+          }
+        }
+      },
+      "TyresJson": {
+        "type": "object",
+        "description": "Tyre pressures, in bar.",
+        "properties": {
+          "front_left": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "front_right": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "rear_left": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "rear_right": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "UserChangeJson": {
+        "type": "object",
+        "description": "Fields left out are not changed.",
+        "properties": {
+          "current_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your password, required with `password` or `reset_totp`."
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "New temporary password (12 characters or more); the user changes it at the next sign-in\nand is signed out everywhere."
+          },
+          "reset_totp": {
+            "type": "boolean",
+            "description": "Turn off two-factor authentication: the user sets it up again at the next sign-in."
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`admin` or `user`. Refused for your own account and for the last admin."
           }
         }
       },
@@ -7501,15 +8437,30 @@
         "required": [
           "id",
           "username",
-          "role"
+          "role",
+          "totp_enabled",
+          "must_change_password",
+          "current"
         ],
         "properties": {
+          "current": {
+            "type": "boolean",
+            "description": "The signed-in admin's own account."
+          },
           "id": {
             "type": "integer",
             "format": "int64"
           },
+          "must_change_password": {
+            "type": "boolean",
+            "description": "The user must pick a new password at the next sign-in."
+          },
           "role": {
             "type": "string"
+          },
+          "totp_enabled": {
+            "type": "boolean",
+            "description": "Two-factor authentication is set up."
           },
           "username": {
             "type": "string"
@@ -7756,7 +8707,7 @@
     },
     {
       "name": "admin",
-      "description": "Settings, system and Tesla connection, for a signed-in browser session only, with the console's admin and sudo rules"
+      "description": "Settings, system and Tesla connection, for a signed-in browser session only, with the console's admin rules"
     },
     {
       "name": "setup",

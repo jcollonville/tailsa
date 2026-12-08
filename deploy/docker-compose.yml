@@ -138,7 +138,8 @@ services:
     cap_drop: [ALL]
     ports:
       - "4443:4443"
-    command: ["TCP-LISTEN:4443,fork,reuseaddr", "TCP:tesla-logger:4443"]
+    # max-children bounds the forks; keep it at or above TELEMETRY_MAX_CONNECTIONS.
+    command: ["TCP-LISTEN:4443,fork,reuseaddr,max-children=128", "TCP:tesla-logger:4443,connect-timeout=10"]
 
 volumes:
   caddy-data:

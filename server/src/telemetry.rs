@@ -44,6 +44,7 @@ use crate::units::{miles_to_km, speed_to_kmh};
 /// [`crate::temps::MAX_AGE`], so the drive points between two changes keep them.
 /// `DCChargingEnergyIn` is the battery-side session counter, the telemetry
 /// equivalent of `charge_energy_added`, for AC and DC charging alike.
+/// `Version` is the installed vehicle firmware, re-sent after a reconnect.
 pub(crate) fn subscription(
     hostname: &str,
     port: u16,
@@ -78,6 +79,10 @@ pub(crate) fn subscription(
         .field_with("PackCurrent", pace(10, Some(5.0), None))
         .field_with("InsideTemp", pace(60, Some(0.5), Some(120)))
         .field_with("OutsideTemp", pace(60, Some(0.5), Some(120)))
+        // Installed firmware (`vehicle_state.car_version` on a poll). Re-sent
+        // after a reconnect: an OTA often lands while the car is offline, and
+        // fresh telemetry otherwise suppresses `vehicle_data`.
+        .field_with("Version", pace(300, None, Some(900)))
         .build()
         .map_err(|err| AppError::message(err.to_string()))?;
     let value = config
@@ -149,9 +154,7 @@ pub(crate) async fn run(
             return;
         }
     };
-    let mut server_config =
-        ServerConfig::new(config.telemetry_bind, certificate_pem, private_key_pem);
-    server_config.client_ca = ClientCa::TeslaProd;
+    let server_config = listener_config(config, certificate_pem, private_key_pem);
     let mut server = match TelemetryServer::bind(server_config).await {
         Ok(server) => server,
         Err(err) => {
@@ -706,9 +709,52 @@ fn charging_mode_label(value: &DatumValue) -> Option<String> {
     Some(mode.to_owned())
 }
 
+/// Listener settings: Tesla's production client CAs and the configured limits.
+fn listener_config(
+    config: &Config,
+    certificate_pem: String,
+    private_key_pem: String,
+) -> ServerConfig {
+    let mut listener = ServerConfig::new(config.telemetry_bind, certificate_pem, private_key_pem);
+    listener.client_ca = ClientCa::TeslaProd;
+    listener.handshake_timeout = config.telemetry_handshake_timeout;
+    listener.idle_timeout = config.telemetry_idle_timeout;
+    listener.max_connections = config.telemetry_max_connections;
+    listener
+}
+
 #[cfg(test)]
 mod tests {
     use super::{fold_vehicle_data, subscription};
+
+    #[test]
+    fn the_listener_takes_its_limits_from_the_config() {
+        let mut map = std::collections::BTreeMap::new();
+        for (key, value) in [
+            ("TESLA_CLIENT_ID", "id"),
+            ("TESLA_CLIENT_SECRET", "secret"),
+            (
+                "TESLA_FLEET_AUDIENCE",
+                "https://fleet-api.prd.eu.vn.cloud.tesla.com",
+            ),
+            ("TESLA_DOMAIN", "logger.example"),
+            ("DATABASE_URL", "postgres://localhost/tesla"),
+            ("TESLA_PRIVATE_KEY_PATH", "/keys/key.pem"),
+            ("TESLA_TOKEN_STORE_PATH", "/data/tokens.json"),
+            ("TESLA_LOGGER_UI_PASSWORD", "password-value"),
+            ("TELEMETRY_HANDSHAKE_TIMEOUT_SECS", "7"),
+            ("TELEMETRY_IDLE_TIMEOUT_SECS", "90"),
+            ("TELEMETRY_MAX_CONNECTIONS", "12"),
+        ] {
+            map.insert(key.to_owned(), value.to_owned());
+        }
+        let config = crate::config::Config::from_map(&map).unwrap();
+        let listener = super::listener_config(&config, String::new(), String::new());
+        assert_eq!(listener.bind, config.telemetry_bind);
+        assert_eq!(listener.handshake_timeout.as_secs(), 7);
+        assert_eq!(listener.idle_timeout.as_secs(), 90);
+        assert_eq!(listener.max_connections, 12);
+    }
 
     #[test]
     fn telemetry_subscription_includes_charge_gear_and_location_deltas() {
@@ -741,6 +787,18 @@ mod tests {
         // Drive power is pack voltage times pack current.
         assert!(fields.contains_key("PackVoltage"));
         assert!(fields.contains_key("PackCurrent"));
+        // Version is the installed firmware, not SoftwareUpdateVersion (the
+        // pending update). It is re-sent so a reconnect after an OTA still
+        // fills software_version: vehicle_data is skipped while telemetry is fresh.
+        assert!(
+            fields.contains_key("Version"),
+            "the subscription must ask for the installed software version"
+        );
+        assert!(
+            fields["Version"].resend_interval_seconds.is_some(),
+            "Version must be re-sent after a reconnect"
+        );
+        assert!(!fields.contains_key("SoftwareUpdateVersion"));
         assert!(fields.contains_key("FastChargerType"));
         assert_eq!(fields["FastChargerType"].interval_seconds, 60);
         assert_eq!(fields["FastChargerType"].minimum_delta, None);
@@ -783,6 +841,37 @@ mod tests {
     use crate::state::{Observation, Presence};
     use chrono::Utc;
     use tesla_fleet_telemetry::DecodeOptions;
+
+    #[test]
+    fn telemetry_version_is_the_installed_firmware_not_a_pending_update() {
+        use super::{DecodedDatum, fold_datums};
+        use tesla_fleet_telemetry::proto::vehicle_data::Field;
+        use tesla_fleet_telemetry::{DatumValue, FieldKey};
+
+        let datum = |field: Field, text: &str| DecodedDatum {
+            field: FieldKey::Known(field),
+            value: DatumValue::String(text.to_owned()),
+        };
+        let mut obs = Observation::at(Utc::now(), Presence::Online);
+        fold_datums(
+            &mut obs,
+            &[datum(Field::Version, "2026.38.6 1a2b3c4d")],
+            true,
+        );
+        assert_eq!(obs.software_version.as_deref(), Some("2026.38.6 1a2b3c4d"));
+        fold_datums(
+            &mut obs,
+            &[datum(Field::SoftwareUpdateVersion, "2026.44.3.2")],
+            true,
+        );
+        assert_eq!(
+            obs.software_version.as_deref(),
+            Some("2026.38.6 1a2b3c4d"),
+            "a pending update must not replace the installed version"
+        );
+        fold_datums(&mut obs, &[datum(Field::Version, "2026.44.3.2")], true);
+        assert_eq!(obs.software_version.as_deref(), Some("2026.44.3.2"));
+    }
 
     #[test]
     fn folds_a_reference_vehicle_payload() {

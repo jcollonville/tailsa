@@ -82,5 +82,6 @@ pub use record::{
 
 #[cfg(feature = "server")]
 pub use server::{
-    ClientCa, IncomingRecord, ServerConfig, TelemetryServer, tls_handshake_rejections,
+    ClientCa, DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_CONNECTIONS,
+    IncomingRecord, ServerConfig, TelemetryServer, tls_handshake_rejections,
 };

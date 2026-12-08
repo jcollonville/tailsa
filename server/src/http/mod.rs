@@ -5,9 +5,12 @@ mod account;
 #[cfg(test)]
 mod account_tests;
 mod admin;
+#[cfg(test)]
+mod admin_tests;
 pub(crate) mod api;
 mod auth;
 mod car;
+mod commands;
 pub(crate) mod contract;
 #[cfg(test)]
 mod contract_tests;
@@ -63,6 +66,7 @@ pub(crate) fn router(state: AppState) -> Router {
         .route("/api/v1/ws", get(api::ws))
         .route("/api/v1/info", get(contract::info))
         .route("/api/v1/vehicles/{id}/summary", get(contract::summary))
+        .route("/api/v1/vehicles/{id}/location", get(contract::location))
         .route("/api/v1/vehicles/{id}/drives", get(trips::api_drives))
         .route(
             "/api/v1/vehicles/{id}/drives/split-candidates",
@@ -74,6 +78,7 @@ pub(crate) fn router(state: AppState) -> Router {
             get(stats::api_quality),
         )
         .merge(writes::routes())
+        .merge(commands::routes())
         .merge(wheels::routes())
         .merge(admin::routes())
         .route_layer(from_fn_with_state(state.clone(), require_bearer));
@@ -326,6 +331,7 @@ async fn require_bearer(
         user_id: record.user_id,
         vehicles,
         session: None,
+        credential: crate::identity::Credential::Token { id: record.id },
     };
     Ok(API_GRANT.scope(grant, next.run(request)).await)
 }
@@ -377,8 +383,10 @@ async fn session_grant(
         session: Some(SessionGrant {
             user_id: principal.user_id,
             admin: principal.is_admin(),
-            sudo: principal.sudo_active(),
         }),
+        credential: crate::identity::Credential::Session {
+            id_hash: crate::crypto::sha256_hex(&principal.raw_id),
+        },
     })
 }
 
@@ -432,18 +440,24 @@ struct ApiGrant {
     /// Set when the caller is a signed-in browser session (CSRF already checked
     /// for writes); API tokens stay read-only.
     session: Option<SessionGrant>,
+    /// Checked again while a WebSocket stays open.
+    credential: crate::identity::Credential,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct SessionGrant {
     pub(crate) user_id: i64,
     pub(crate) admin: bool,
-    pub(crate) sudo: bool,
 }
 
 /// The browser session behind this API call, if any.
 pub(crate) fn api_session() -> Option<SessionGrant> {
     API_GRANT.try_with(|grant| grant.session).ok().flatten()
+}
+
+/// The session or token behind this API call.
+pub(crate) fn api_credential() -> Option<crate::identity::Credential> {
+    API_GRANT.try_with(|grant| grant.credential.clone()).ok()
 }
 
 pub(crate) fn api_user_id() -> Option<i64> {
@@ -486,6 +500,8 @@ pub(crate) enum ApiError {
     BadRequest(&'static str),
     /// A write the domain rules refused; the text is a validation message.
     Rejected(String),
+    /// Too many failed password checks: the sign-in throttle applies.
+    TooManyRequests,
     Internal,
 }
 
@@ -497,9 +513,36 @@ impl IntoResponse for ApiError {
             Self::NotFound => (StatusCode::NOT_FOUND, "not found".into()),
             Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message.into()),
             Self::Rejected(message) => (StatusCode::UNPROCESSABLE_ENTITY, message.into()),
+            Self::TooManyRequests => (StatusCode::TOO_MANY_REQUESTS, "too many attempts".into()),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal".into()),
         };
         (status, Json(ErrorBody { error })).into_response()
+    }
+}
+
+/// Password typed again for a sensitive action (`action` names it in the audit log):
+/// missing or wrong is a 422, too many failures a 429, as for a sign-in.
+pub(super) async fn confirm_password(
+    app: &AppState,
+    headers: &HeaderMap,
+    user_id: i64,
+    password: Option<&str>,
+    action: &str,
+) -> Result<(), ApiError> {
+    let Some(password) = password.filter(|password| !password.is_empty()) else {
+        return Err(ApiError::Rejected("confirm your password".to_owned()));
+    };
+    let ip = crate::identity::client_ip(headers);
+    match crate::identity::reauthenticate(&app.inner.db, user_id, password, &ip, action).await {
+        Ok(crate::identity::Reauth::Confirmed) => Ok(()),
+        Ok(crate::identity::Reauth::Wrong) => {
+            Err(ApiError::Rejected("incorrect password".to_owned()))
+        }
+        Ok(crate::identity::Reauth::Locked) => Err(ApiError::TooManyRequests),
+        Err(err) => {
+            tracing::warn!(error = %redact_secrets(&err.to_string()), "password check failed");
+            Err(ApiError::Internal)
+        }
     }
 }
 

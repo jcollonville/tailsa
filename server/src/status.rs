@@ -95,6 +95,20 @@ fn copy_present(dest: &mut Observation, src: &Observation) {
         tpms_pressure_fr,
         tpms_pressure_rl,
         tpms_pressure_rr,
+        tpms_last_seen_fl,
+        tpms_last_seen_fr,
+        tpms_last_seen_rl,
+        tpms_last_seen_rr,
+        tpms_soft_warning_fl,
+        tpms_soft_warning_fr,
+        tpms_soft_warning_rl,
+        tpms_soft_warning_rr,
+        tpms_hard_warning_fl,
+        tpms_hard_warning_fr,
+        tpms_hard_warning_rl,
+        tpms_hard_warning_rr,
+        tpms_rcp_front_bar,
+        tpms_rcp_rear_bar,
         df,
         dr,
         pf,
@@ -164,6 +178,20 @@ fn fill_gaps(dest: &mut Observation, src: &Observation) {
         tpms_pressure_fr,
         tpms_pressure_rl,
         tpms_pressure_rr,
+        tpms_last_seen_fl,
+        tpms_last_seen_fr,
+        tpms_last_seen_rl,
+        tpms_last_seen_rr,
+        tpms_soft_warning_fl,
+        tpms_soft_warning_fr,
+        tpms_soft_warning_rl,
+        tpms_soft_warning_rr,
+        tpms_hard_warning_fl,
+        tpms_hard_warning_fr,
+        tpms_hard_warning_rl,
+        tpms_hard_warning_rr,
+        tpms_rcp_front_bar,
+        tpms_rcp_rear_bar,
         df,
         dr,
         pf,
@@ -232,6 +260,26 @@ mod tests {
         assert_eq!(merged.plugged_in, Some(true));
         assert_eq!(merged.latitude, Some(48.1));
         assert_eq!(merged.speed_kmh, Some(0.0));
+    }
+
+    #[test]
+    fn a_poll_without_the_tyre_detail_keeps_the_known_one_and_a_newer_one_replaces_it() {
+        let mut poll = poll_at(0);
+        poll.tpms_soft_warning_fl = Some(true);
+        poll.tpms_last_seen_fl = Some(at_secs(-60));
+        poll.tpms_rcp_front_bar = Some(2.9);
+        let sparse = Observation::at(at_secs(10), Presence::Online);
+        let merged = merge_poll(Some(&poll), &sparse);
+        assert_eq!(merged.tpms_soft_warning_fl, Some(true));
+        assert_eq!(merged.tpms_last_seen_fl, Some(at_secs(-60)));
+        assert_eq!(merged.tpms_rcp_front_bar, Some(2.9));
+        let mut newer = Observation::at(at_secs(20), Presence::Online);
+        newer.tpms_soft_warning_fl = Some(false);
+        newer.tpms_last_seen_fl = Some(at_secs(15));
+        let merged = merge_poll(Some(&merged), &newer);
+        assert_eq!(merged.tpms_soft_warning_fl, Some(false));
+        assert_eq!(merged.tpms_last_seen_fl, Some(at_secs(15)));
+        assert_eq!(merged.tpms_rcp_front_bar, Some(2.9));
     }
 
     #[test]

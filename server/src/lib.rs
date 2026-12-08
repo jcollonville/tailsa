@@ -57,3 +57,5 @@ mod db_checks_tests;
 mod itests;
 #[cfg(test)]
 mod test_util;
+#[cfg(test)]
+mod tyre_detail_tests;

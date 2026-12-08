@@ -8,7 +8,7 @@
 //! already checked the `X-CSRF-Token` echo and the same-origin rule for these
 //! non-GET requests. API tokens stay read-only. The vehicle must be one the
 //! session can see, exactly as the console `gate`. Purge also needs an admin
-//! with a fresh sudo and the drive id typed back.
+//! and the drive id typed back.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -355,7 +355,7 @@ pub(crate) async fn purge_drive(
     Json(body): Json<PurgeJson>,
 ) -> Result<StatusCode, ApiError> {
     let session = writer(vehicle)?;
-    if !session.admin || !session.sudo {
+    if !session.admin {
         return Err(ApiError::Forbidden);
     }
     if body.confirm_id != drive {

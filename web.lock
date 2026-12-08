@@ -2,4 +2,4 @@
 # One line: ghcr.io/jcollonville/tailsa-web@sha256:<digest> (published by
 # jcollonville/tailsa-app on main). Read by deploy/Dockerfile.tailsa and CI when
 # building the UI sidecar.
-ghcr.io/jcollonville/tailsa-web@sha256:e52beb1c76c6af41f546adedbb5d4f961d1612446c1e7a03082951ebd781aa6c
+ghcr.io/jcollonville/tailsa-web@sha256:91a333cd2d6f8c15d389afd5787d8cc8b33f470ecfeb16237ef9f617552d0c02

@@ -5,6 +5,71 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### Security
+- Sudo mode is gone: an admin's signed-in session is enough for admin writes (Fleet accounts,
+  outbound settings, vehicle deletion, drive purge, Tesla sign-in, users, access, tokens).
+  Five actions take the password again in the request (`current_password`): creating an API
+  token with the `admin` scope, resetting another account's password or two-factor,
+  deleting an account, replacing your own two-factor, and the database backup, now
+  `POST /api/v1/system/backup` (the `GET /system/backup` link is removed). Wrong passwords
+  count as failed sign-ins (same throttle, `429` when locked) and every check is audited.
+- `POST /api/v1/security/sudo` answers `204` and grants nothing; the `sudo` fields stay in
+  the responses, deprecated and always false. Both go in a later release.
+- Demoting an admin, or resetting an account's password or two-factor, revokes that
+  account's API tokens in the same transaction.
+- Changes that could remove the last admin lock the admin rows and check again that the
+  actor is still an admin.
+
+### Accounts
+- Admins (with sudo) manage other accounts: `POST /api/v1/security/users/{id}` changes the role,
+  sets a temporary password or resets two-factor authentication (the user is signed out
+  everywhere), `POST /api/v1/security/users/{id}/delete` deletes the account. Your own role and
+  the last administrator cannot be changed or deleted.
+- `GET /api/v1/security` lists, per user, whether two-factor is on, whether the password is
+  temporary and which account is yours. Device labels are the raw user agent (empty if none);
+  the app words them.
+
+### Remote controls
+- `POST /api/v1/vehicles/{id}/commands` sends a signed command through the virtual key: lock,
+  unlock, climate on/off, cabin temperature, defrost, steering wheel heater, sentry, frunk,
+  trunk, charge port, charge start/stop and limit, vent/close windows, honk, flash lights, wake.
+  An owner (vehicle access) or an admin only; a sleeping car is woken first (billable). Refusals
+  answer `422` with a code (`key_not_paired`, `busy`, `vehicle_unavailable`, `not_connected`,
+  `failed`, `refused: <reason>`); every command is audited (`vehicle.command`).
+- `GET /api/v1/vehicles/{id}/controls`: whether commands are available (and why not) and the
+  state they act on.
+- `GET /api/v1/vehicles/{id}/location`: position, heading, place and written address.
+- The summary adds `vin`, `last_30_days`, `totals` (drives, distance, charges, energy added),
+  `place.short` (geofence name, or the abbreviated street and town), and in `live`
+  `climate_on`, `tyres_bar` and `update_available`.
+- tesla-vehicle-command: sentry, windows, charge port, defrost, steering wheel heater, rear
+  trunk and frunk.
+- Tyre detail (migration `0023`, 14 nullable columns on `vehicle_state`, read from the
+  `vehicle_data` poll): the summary's `live.tyres_detail` gives, per wheel, `last_seen_at`,
+  `soft_warning` and `hard_warning`, plus `recommended_front_bar` and `recommended_rear_bar`.
+  It is `null` until the car reports one; `live.tyres_bar` is unchanged. `GET
+  /vehicles/{id}/state` carries the same columns. The telemetry subscription is unchanged.
+
+### Fixes
+- The telemetry subscription now includes `Version` (installed firmware, re-sent
+  every 15 minutes). `software_version` was only updated from a `vehicle_data`
+  poll (`vehicle_state.car_version`), and those polls are skipped while telemetry
+  is fresh, so a version installed during sleep never appeared.
+
+### Security
+- Refreshing the Fleet token and resending the telemetry configuration need an admin.
+  Erasing the Fleet tokens (`POST /api/v1/connection/disconnect`) and linking a Tesla
+  account (`/auth/login`) need an admin in sudo mode; an admin without sudo is sent to
+  `/security#sudo`. The connection guide no longer offers these actions to other users.
+- Changing `MQTT_HOST`, `MQTT_PORT` or `NOMINATIM_URL` from the API needs sudo, and the
+  new value is written to the audit log. `GET /api/v1/settings` marks these keys `sudo`.
+- `/api/v1/ws` checks its session or API token again every 30 s and closes (1008) once it
+  is revoked, expired, idle or signed out.
+- The telemetry listener has a handshake deadline (`TELEMETRY_HANDSHAKE_TIMEOUT_SECS`,
+  10 s), an idle close with keepalive pings (`TELEMETRY_IDLE_TIMEOUT_SECS`, 300 s) and a
+  connection limit (`TELEMETRY_MAX_CONNECTIONS`, 128). The compose `telemetry-port`
+  relay is capped with `max-children=128`.
+
 ### Development
 - `dev/up.sh` starts Postgres (Docker or an existing one), the server and the Tailsa
   web app (Vite or a build) with every port and path set at the top of the script;

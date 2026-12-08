@@ -25,7 +25,6 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/v/{id}/car.png", get(super::render::car_png))
         .route("/v/{id}/drives.csv", get(super::trips::drives_csv))
         .route("/v/{id}/charges.csv", get(super::trips::charges_csv))
-        .route("/system/backup", get(backup))
         .route("/auth/login", get(oauth_start))
         .route("/auth/callback", get(oauth_callback))
         .route("/auth/callback/complete", get(oauth_complete))
@@ -42,7 +41,6 @@ pub(crate) struct Page {
     pub(crate) session_id: String,
     pub(crate) vehicles: Vec<VehicleRow>,
     pub(crate) admin: bool,
-    pub(crate) sudo: bool,
 }
 
 /// What the connection guide shows, shared by the console and Tailsa.
@@ -505,19 +503,16 @@ pub(super) async fn resume_core(app: &AppState) -> Result<(), &'static str> {
     Ok(())
 }
 
-async fn backup(State(app): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(principal) = ui_session(&app, &headers).await else {
-        return StatusCode::UNAUTHORIZED.into_response();
-    };
-    if !principal.is_admin() || !principal.sudo_active() {
-        return (StatusCode::FORBIDDEN, "sudo required").into_response();
-    }
+/// `pg_dump` of the database as an `application/sql` attachment. The caller checks
+/// the admin and the password.
+pub(super) async fn database_dump(app: &AppState) -> Response {
+    let failed = || (StatusCode::BAD_GATEWAY, "pg_dump failed").into_response();
     let Ok(mut command) = crate::system::pg_dump_command(&app.inner.config.database_url) else {
-        return (StatusCode::BAD_GATEWAY, "pg_dump failed").into_response();
+        return failed();
     };
-    let output = command.output();
+    let output = tokio::task::spawn_blocking(move || command.output()).await;
     match output {
-        Ok(output) if output.status.success() => {
+        Ok(Ok(output)) if output.status.success() => {
             let mut response = output.stdout.into_response();
             response.headers_mut().insert(
                 header::CONTENT_TYPE,
@@ -528,12 +523,15 @@ async fn backup(State(app): State<AppState>, headers: HeaderMap) -> Response {
                 HeaderValue::from_static("attachment; filename=\"tesla-logger.sql\""),
             );
             response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
         }
-        _ => (StatusCode::BAD_GATEWAY, "pg_dump failed").into_response(),
+        _ => failed(),
     }
 }
 
-/// Add an empty Fleet account row. The caller checks admin and sudo.
+/// Add an empty Fleet account row. The caller checks admin.
 pub(super) async fn add_account_core(app: &AppState, label: &str) -> Result<(), &'static str> {
     let label = label.trim();
     if label.is_empty() {
@@ -554,7 +552,7 @@ pub(super) async fn add_account_core(app: &AppState, label: &str) -> Result<(), 
 }
 
 /// Forget one account's tokens. Returns whether a row changed. The caller
-/// checks admin and sudo.
+/// checks admin.
 pub(super) async fn disconnect_account_core(app: &AppState, id: i64) -> Result<bool, &'static str> {
     sqlx::query(
         "UPDATE tesla_accounts SET tokens = NULL, status = 'disconnected', last_error = NULL WHERE id = $1",
@@ -605,10 +603,17 @@ const OAUTH_PENDING_LIMIT: usize = 32;
 const OAUTH_STATE_MAX: usize = 256;
 const OAUTH_CODE_MAX: usize = 2_048;
 
+/// Linking a Tesla account replaces the Fleet tokens of the whole logger: admins only.
 async fn oauth_start(State(app): State<AppState>, headers: HeaderMap) -> Response {
     let Some(principal) = ui_session(&app, &headers).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
+    if !principal.is_admin() {
+        return oauth_text(
+            StatusCode::FORBIDDEN,
+            "only an admin can link a Tesla account",
+        );
+    }
     let pending = match app
         .inner
         .session
@@ -666,6 +671,14 @@ async fn oauth_complete(State(app): State<AppState>, request: axum::extract::Req
     let Some(principal) = ui_session(&app, &headers).await else {
         return oauth_text(StatusCode::UNAUTHORIZED, "sign in to the logger first");
     };
+    // Sudo was checked when the sign-in started, and the pending login is bound
+    // to this session. The role is checked again: it may have been withdrawn.
+    if !principal.is_admin() {
+        return oauth_text(
+            StatusCode::FORBIDDEN,
+            "only an admin can link a Tesla account",
+        );
+    }
     let query = request.uri().query().unwrap_or("");
     let params = CallbackParams::from_query(query);
     let Some(state) = params.state.clone() else {
@@ -862,7 +875,7 @@ pub(super) enum VehicleDeletion {
 }
 
 /// Delete one vehicle's data once the typed name matches. The caller checks
-/// admin, sudo and visibility.
+/// admin and visibility.
 pub(super) async fn delete_vehicle_core(
     app: &AppState,
     id: i64,
@@ -946,7 +959,6 @@ pub(crate) async fn signed_page(app: &AppState, headers: &HeaderMap) -> Option<P
     let session_id = principal.raw_id.clone();
     let user_id = principal.user_id;
     let admin = principal.is_admin();
-    let sudo = principal.sudo_active();
     let vehicles = match vehicle_rows(app, user_id, admin).await {
         Ok(rows) => rows,
         Err(err) => {
@@ -961,7 +973,6 @@ pub(crate) async fn signed_page(app: &AppState, headers: &HeaderMap) -> Option<P
         session_id,
         vehicles,
         admin,
-        sudo,
     })
 }
 
@@ -1140,6 +1151,7 @@ mod tests {
         session
     }
 
+    /// Starts a Tesla sign-in as an admin.
     async fn start_oauth(app: &AppState, session: &str) -> String {
         let response = get(app, "/auth/login", Some(session)).await;
         let status = response.status();
@@ -1261,6 +1273,10 @@ mod tests {
         };
         let owner = ready_session(&app, "admin").await;
         let other = ready_session(&app, "other").await;
+        sqlx::query("UPDATE users SET role = 'admin' WHERE username = 'other'")
+            .execute(&app.inner.db)
+            .await
+            .unwrap();
         let state = start_oauth(&app, &owner).await;
         let code = "auth-code-value";
         let response = get(
@@ -1417,5 +1433,53 @@ mod tests {
         let response = get(&app, "/auth/login", Some(&session)).await;
         assert!(response.status().is_redirection());
         assert!(!app.inner.pending.lock().await.contains_key(&expired));
+    }
+
+    #[tokio::test]
+    async fn a_user_session_cannot_start_a_tesla_sign_in() {
+        let Some(db) = crate::test_util::TestDb::migrated("oauth-user").await else {
+            return;
+        };
+        let app = test_state(db.pool.clone()).await;
+        ready_session(&app, "admin").await;
+        let session = ready_session(&app, "household").await;
+        let response = get(&app, "/auth/login", Some(&session)).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert!(app.inner.pending.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_admin_starts_a_tesla_sign_in_without_sudo() {
+        let Some((_db, app, _server)) = oauth_app("oauth-nosudo").await else {
+            return;
+        };
+        let session = ready_session(&app, "admin").await;
+        let response = get(&app, "/auth/login", Some(&session)).await;
+        assert!(response.status().is_redirection());
+        let location = response.headers().get(header::LOCATION).unwrap();
+        assert_ne!(location, "/security#sudo");
+        assert_eq!(app.inner.pending.lock().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn completion_by_an_account_no_longer_admin_is_refused() {
+        let Some((_db, app, server)) = oauth_app("oauth-demoted").await else {
+            return;
+        };
+        let session = ready_session(&app, "admin").await;
+        let state = start_oauth(&app, &session).await;
+        sqlx::query("UPDATE users SET role = 'user' WHERE username = 'admin'")
+            .execute(&app.inner.db)
+            .await
+            .unwrap();
+        let response = get(
+            &app,
+            &format!("/auth/callback/complete?code=auth-code-value&state={state}"),
+            Some(&session),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_unlogged(&response);
+        assert!(server.received_requests().await.unwrap().is_empty());
     }
 }

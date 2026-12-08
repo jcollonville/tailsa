@@ -23,6 +23,7 @@ use crate::crypto::{random_token, sha256_hex};
 use crate::error::redact_secrets;
 use crate::identity::{self, Principal};
 
+#[allow(deprecated)] // `sudo` stays routed for one release.
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/session", get(session_state).post(sign_in))
@@ -45,6 +46,8 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/v1/security/tokens", post(create_token))
         .route("/api/v1/security/tokens/{id}/revoke", post(revoke_token))
         .route("/api/v1/security/users", post(create_user))
+        .route("/api/v1/security/users/{id}", post(update_user))
+        .route("/api/v1/security/users/{id}/delete", post(delete_user))
         .route("/api/v1/security/access", post(set_access))
 }
 
@@ -93,6 +96,9 @@ pub(crate) struct SessionJson {
     pub csrf: String,
     pub username: Option<String>,
     pub admin: bool,
+    /// Deprecated: always false. Sudo mode is gone; the sensitive actions ask for the
+    /// password in their own request (`current_password`).
+    #[schema(deprecated)]
     pub sudo: bool,
     /// The password must be changed before anything else.
     pub must_change_password: bool,
@@ -116,7 +122,7 @@ pub(crate) async fn session_state(State(app): State<AppState>, headers: HeaderMa
             signed_in: true,
             csrf: csrf.0,
             admin: p.is_admin(),
-            sudo: p.sudo_active(),
+            sudo: false,
             must_change_password: p.must_change_password,
             totp_enabled: p.totp_enabled,
             totp_required: p.totp_required,
@@ -216,7 +222,7 @@ pub(crate) async fn sign_in(
         signed_in: true,
         csrf,
         admin: principal.is_admin(),
-        sudo: principal.sudo_active(),
+        sudo: false,
         must_change_password: principal.must_change_password,
         totp_enabled: principal.totp_enabled,
         totp_required: principal.totp_required,
@@ -293,6 +299,12 @@ pub(crate) struct UserJson {
     pub id: i64,
     pub username: String,
     pub role: String,
+    /// Two-factor authentication is set up.
+    pub totp_enabled: bool,
+    /// The user must pick a new password at the next sign-in.
+    pub must_change_password: bool,
+    /// The signed-in admin's own account.
+    pub current: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -316,6 +328,9 @@ pub(crate) struct AuditJson {
 pub(crate) struct SecurityJson {
     pub username: String,
     pub admin: bool,
+    /// Deprecated: always false. Sudo mode is gone; the sensitive actions ask for the
+    /// password in their own request (`current_password`).
+    #[schema(deprecated)]
     pub sudo: bool,
     pub totp_enabled: bool,
     /// This user's remembered devices.
@@ -353,11 +368,8 @@ async fn security_body(app: &AppState, p: &Principal) -> Result<SecurityJson, sq
         .into_iter()
         .map(|d| DeviceJson {
             family_id: d.family_id,
-            label: if d.label.is_empty() {
-                "Appareil inconnu".to_owned()
-            } else {
-                d.label
-            },
+            // Empty when the browser sent no user agent; the app words it.
+            label: d.label,
             last_used: d.last_used,
             expires: d.expires,
         })
@@ -365,7 +377,7 @@ async fn security_body(app: &AppState, p: &Principal) -> Result<SecurityJson, sq
     let mut body = SecurityJson {
         username: p.username.clone(),
         admin: p.is_admin(),
-        sudo: p.sudo_active(),
+        sudo: false,
         totp_enabled: p.totp_enabled,
         devices,
         sessions: Vec::new(),
@@ -410,13 +422,20 @@ async fn security_body(app: &AppState, p: &Principal) -> Result<SecurityJson, sq
         expires_at,
     })
     .collect();
-    body.users = sqlx::query_as::<_, (i64, String, String)>(
-        "SELECT id, username, role FROM users ORDER BY username",
+    body.users = sqlx::query_as::<_, (i64, String, String, bool, bool)>(
+        "SELECT id, username, role, totp_enabled, must_change_password FROM users ORDER BY username",
     )
     .fetch_all(pool)
     .await?
     .into_iter()
-    .map(|(id, username, role)| UserJson { id, username, role })
+    .map(|(id, username, role, totp_enabled, must_change_password)| UserJson {
+        current: id == p.user_id,
+        id,
+        username,
+        role,
+        totp_enabled,
+        must_change_password,
+    })
     .collect();
     body.access = sqlx::query_as::<_, (i64, String, i64, String, String)>(
         "SELECT u.id, u.username, v.id, COALESCE(v.name, v.id::text), a.role
@@ -444,7 +463,7 @@ async fn security_body(app: &AppState, p: &Principal) -> Result<SecurityJson, sq
 }
 
 // ---------------------------------------------------------------------------
-// Password, two-factor setup, sudo
+// Password, two-factor setup
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct PasswordJson {
@@ -507,6 +526,9 @@ pub(crate) struct TotpStartJson {
     /// Draw a new secret even if one is pending (or to replace the current one).
     #[serde(default)]
     pub reset: bool,
+    /// Your password, required to replace a second factor that is already on.
+    #[serde(default)]
+    pub current_password: Option<String>,
 }
 
 /// A pending authenticator secret, to scan or type, then confirm with a code.
@@ -522,7 +544,9 @@ pub(crate) struct TotpSecretJson {
 
 #[utoipa::path(post, path = "/api/v1/security/totp", tag = "account", request_body = TotpStartJson,
     security(("session" = [])),
-    responses((status = 200, body = TotpSecretJson), (status = 409, body = super::ErrorBody, description = "Change the password first")))]
+    responses((status = 200, body = TotpSecretJson), (status = 409, body = super::ErrorBody, description = "Change the password first"),
+        (status = 422, body = super::ErrorBody, description = "Already on, or the password is missing or wrong"),
+        (status = 429, body = super::ErrorBody, description = "Too many wrong passwords; retry later")))]
 pub(crate) async fn start_totp(
     State(app): State<AppState>,
     headers: HeaderMap,
@@ -532,11 +556,22 @@ pub(crate) async fn start_totp(
     if p.must_change_password {
         return Err(rejected("change the password first"));
     }
-    let reset = body.is_some_and(|Json(b)| b.reset);
-    if p.totp_enabled && (!reset || !p.sudo_active()) {
-        return Err(rejected(
-            "two-factor authentication is already on; sudo is required to replace it",
-        ));
+    let form = body.map(|Json(form)| form).unwrap_or_default();
+    let reset = form.reset;
+    if p.totp_enabled {
+        if !reset {
+            return Err(rejected(
+                "two-factor authentication is already on; confirm your password to replace it",
+            ));
+        }
+        super::confirm_password(
+            &app,
+            &headers,
+            p.user_id,
+            form.current_password.as_deref(),
+            "totp.replace",
+        )
+        .await?;
     }
     let secret = identity::ensure_pending_totp(&app, &p.raw_id, p.user_id, reset)
         .await
@@ -585,23 +620,24 @@ pub(crate) async fn confirm_totp(
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct SudoJson {
+    /// Accepted and ignored.
+    #[allow(dead_code)]
     pub password: String,
 }
 
+/// Deprecated: sudo mode is gone. Kept for one release so an older app gets a 204;
+/// it checks nothing and grants nothing.
 #[utoipa::path(post, path = "/api/v1/security/sudo", tag = "account", request_body = SudoJson,
     security(("session" = [])),
-    responses((status = 204, description = "Sudo active for a few minutes"), (status = 422, body = super::ErrorBody)))]
+    responses((status = 204, description = "Accepted and ignored")))]
+#[deprecated = "sudo mode is gone: sensitive actions take `current_password`"]
 pub(crate) async fn sudo(
     State(app): State<AppState>,
     headers: HeaderMap,
-    Json(form): Json<SudoJson>,
+    Json(_form): Json<SudoJson>,
 ) -> Result<StatusCode, ApiError> {
-    let p = writer(&app, &headers, true).await?;
-    match identity::grant_sudo(&app.inner.db, &p, &form.password).await {
-        Ok(true) => Ok(StatusCode::NO_CONTENT),
-        Ok(false) => Err(rejected("incorrect password")),
-        Err(_) => Err(ApiError::Internal),
-    }
+    writer(&app, &headers, true).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ---------------------------------------------------------------------------
@@ -674,11 +710,11 @@ pub(crate) async fn revoke_session(
 }
 
 // ---------------------------------------------------------------------------
-// Admin with sudo: API tokens, users, vehicle access
+// Admin: API tokens, users, vehicle access. A few actions also take the password again.
 
-async fn sudo_admin(app: &AppState, headers: &HeaderMap) -> Result<Principal, ApiError> {
+async fn admin_writer(app: &AppState, headers: &HeaderMap) -> Result<Principal, ApiError> {
     let p = writer(app, headers, true).await?;
-    if !p.is_admin() || !p.sudo_active() {
+    if !p.is_admin() {
         return Err(ApiError::Forbidden);
     }
     Ok(p)
@@ -695,6 +731,9 @@ pub(crate) struct NewTokenJson {
     pub vehicle_ids: Vec<i64>,
     #[serde(default)]
     pub expires_days: Option<i64>,
+    /// Your password, required when `scopes` contains `admin`.
+    #[serde(default)]
+    pub current_password: Option<String>,
 }
 
 /// The new token, shown once.
@@ -705,13 +744,15 @@ pub(crate) struct NewTokenSecretJson {
 
 #[utoipa::path(post, path = "/api/v1/security/tokens", tag = "account", request_body = NewTokenJson,
     security(("session" = [])),
-    responses((status = 200, body = NewTokenSecretJson), (status = 403, body = super::ErrorBody, description = "Admin with sudo only")))]
+    responses((status = 200, body = NewTokenSecretJson), (status = 403, body = super::ErrorBody, description = "Admins only"),
+        (status = 422, body = super::ErrorBody, description = "Invalid, or the password is missing or wrong for an `admin` token"),
+        (status = 429, body = super::ErrorBody, description = "Too many wrong passwords; retry later")))]
 pub(crate) async fn create_token(
     State(app): State<AppState>,
     headers: HeaderMap,
     Json(form): Json<NewTokenJson>,
 ) -> Result<Response, ApiError> {
-    let p = sudo_admin(&app, &headers).await?;
+    let p = admin_writer(&app, &headers).await?;
     let name = form.name.trim();
     if name.is_empty() || name.chars().count() > 80 {
         return Err(rejected("token name is required (80 characters at most)"));
@@ -727,6 +768,16 @@ pub(crate) async fn create_token(
     }
     if scopes.is_empty() {
         scopes = vec!["read".to_owned(), "read:live".to_owned()];
+    }
+    if scopes.iter().any(|scope| scope == "admin") {
+        super::confirm_password(
+            &app,
+            &headers,
+            p.user_id,
+            form.current_password.as_deref(),
+            "token.create.admin",
+        )
+        .await?;
     }
     let vehicle_ids = (!form.vehicle_ids.is_empty()).then_some(form.vehicle_ids.clone());
     let expires_days = form.expires_days.filter(|days| (1..=3650).contains(days));
@@ -758,7 +809,7 @@ pub(crate) async fn revoke_token(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    let p = sudo_admin(&app, &headers).await?;
+    let p = admin_writer(&app, &headers).await?;
     sqlx::query("UPDATE api_tokens SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL")
         .bind(id)
         .execute(&app.inner.db)
@@ -791,7 +842,7 @@ pub(crate) async fn create_user(
     headers: HeaderMap,
     Json(form): Json<NewUserJson>,
 ) -> Result<StatusCode, ApiError> {
-    let p = sudo_admin(&app, &headers).await?;
+    let p = admin_writer(&app, &headers).await?;
     if form.password.chars().count() < 12 {
         return Err(rejected("password must have at least 12 characters"));
     }
@@ -811,6 +862,91 @@ pub(crate) async fn create_user(
     .map_err(|err| rejected(&err.to_string()))
 }
 
+/// Fields left out are not changed.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct UserChangeJson {
+    /// `admin` or `user`. Refused for your own account and for the last admin.
+    #[serde(default)]
+    pub role: Option<String>,
+    /// New temporary password (12 characters or more); the user changes it at the next sign-in
+    /// and is signed out everywhere.
+    #[serde(default)]
+    pub password: Option<String>,
+    /// Turn off two-factor authentication: the user sets it up again at the next sign-in.
+    #[serde(default)]
+    pub reset_totp: bool,
+    /// Your password, required with `password` or `reset_totp`.
+    #[serde(default)]
+    pub current_password: Option<String>,
+}
+
+/// Your password, typed again for a sensitive action.
+#[derive(Deserialize, ToSchema, Default)]
+pub(crate) struct PasswordConfirmJson {
+    #[serde(default)]
+    pub current_password: Option<String>,
+}
+
+#[utoipa::path(post, path = "/api/v1/security/users/{id}", tag = "account", request_body = UserChangeJson,
+    params(("id" = i64, Path)), security(("session" = [])),
+    responses((status = 204), (status = 403, body = super::ErrorBody, description = "Admins only"),
+        (status = 422, body = super::ErrorBody, description = "Refused, or the password is missing or wrong for a reset"),
+        (status = 429, body = super::ErrorBody, description = "Too many wrong passwords; retry later")))]
+pub(crate) async fn update_user(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(form): Json<UserChangeJson>,
+) -> Result<StatusCode, ApiError> {
+    let p = admin_writer(&app, &headers).await?;
+    if form.password.is_some() || form.reset_totp {
+        super::confirm_password(
+            &app,
+            &headers,
+            p.user_id,
+            form.current_password.as_deref(),
+            "user.reset",
+        )
+        .await?;
+    }
+    let change = identity::UserChange {
+        role: form.role.as_deref(),
+        password: form.password.as_deref(),
+        reset_totp: form.reset_totp,
+    };
+    identity::update_user(&app.inner.db, p.user_id, id, &change)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(|err| rejected(&err.to_string()))
+}
+
+#[utoipa::path(post, path = "/api/v1/security/users/{id}/delete", tag = "account",
+    params(("id" = i64, Path)), request_body = PasswordConfirmJson, security(("session" = [])),
+    responses((status = 204), (status = 403, body = super::ErrorBody, description = "Admins only"),
+        (status = 422, body = super::ErrorBody, description = "Password missing or wrong, or refused"),
+        (status = 429, body = super::ErrorBody, description = "Too many wrong passwords; retry later")))]
+pub(crate) async fn delete_user(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    body: Option<Json<PasswordConfirmJson>>,
+) -> Result<StatusCode, ApiError> {
+    let p = admin_writer(&app, &headers).await?;
+    let form = body.map(|Json(form)| form).unwrap_or_default();
+    super::confirm_password(
+        &app,
+        &headers,
+        p.user_id,
+        form.current_password.as_deref(),
+        "user.delete",
+    )
+    .await?;
+    identity::delete_user(&app.inner.db, p.user_id, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(|err| rejected(&err.to_string()))
+}
+
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct AccessChangeJson {
     pub user_id: i64,
@@ -826,7 +962,7 @@ pub(crate) async fn set_access(
     headers: HeaderMap,
     Json(form): Json<AccessChangeJson>,
 ) -> Result<StatusCode, ApiError> {
-    let p = sudo_admin(&app, &headers).await?;
+    let p = admin_writer(&app, &headers).await?;
     identity::set_vehicle_access(
         &app.inner.db,
         p.user_id,

@@ -383,10 +383,7 @@ struct LastDrive {
 }
 
 fn place_json(place: Option<Place>) -> Option<PlaceJson> {
-    place.map(|place| PlaceJson {
-        name: place.name,
-        detail: place.detail,
-    })
+    place.map(PlaceJson::from)
 }
 
 /// The newest drive, for the overview.
@@ -521,6 +518,251 @@ pub(super) async fn recent_charge(app: &AppState, id: i64) -> Option<RecentCharg
     })
 }
 
+/// Where the car is: its last known position and the place there.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct LocationJson {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub heading_deg: Option<f64>,
+    pub speed_kmh: Option<f64>,
+    pub place: Option<PlaceJson>,
+    /// Full address from the reverse-geocoding cache, when there is one.
+    pub address: Option<String>,
+    /// Last time the car reported data.
+    pub updated_at: Option<String>,
+}
+
+pub(super) async fn location(app: &AppState, id: i64) -> Option<LocationJson> {
+    let state = live(app, id).await;
+    let (lat, lon) = position(app, id, &state).await?;
+    let place = place_at(app, lat, lon).await;
+    let address = place.as_ref().and_then(|place| {
+        if place.geofence {
+            place.detail.clone()
+        } else {
+            Some(match &place.detail {
+                Some(detail) if !detail.contains(&place.name) => {
+                    format!("{}, {detail}", place.name)
+                }
+                Some(detail) => detail.clone(),
+                None => place.name.clone(),
+            })
+        }
+    });
+    Some(LocationJson {
+        latitude: lat,
+        longitude: lon,
+        heading_deg: state.heading_deg,
+        speed_kmh: state.speed_kmh,
+        place: place.map(PlaceJson::from),
+        address,
+        updated_at: state
+            .last_data_at
+            .or(state.last_poll_at)
+            .map(|at| at.to_rfc3339()),
+    })
+}
+
+/// Tyre pressures, in bar.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TyresJson {
+    pub front_left: Option<f64>,
+    pub front_right: Option<f64>,
+    pub rear_left: Option<f64>,
+    pub rear_right: Option<f64>,
+}
+
+/// Counts over everything recorded for a vehicle.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TotalsJson {
+    pub drives: i64,
+    pub distance_km: f64,
+    pub charges: i64,
+    pub energy_added_kwh: f64,
+}
+
+/// What the car says about one wheel, beside its pressure.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TyreJson {
+    /// When the car last measured this wheel.
+    pub last_seen_at: Option<DateTime<Utc>>,
+    /// The car flags a pressure slightly outside its nominal range.
+    pub soft_warning: Option<bool>,
+    /// The car flags a pressure severely outside its nominal range.
+    pub hard_warning: Option<bool>,
+}
+
+/// Tyre detail from the car's TPMS; each field is null until the car has reported it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TyresDetailJson {
+    pub front_left: TyreJson,
+    pub front_right: TyreJson,
+    pub rear_left: TyreJson,
+    pub rear_right: TyreJson,
+    /// Recommended cold pressure of the front tyres, in bar.
+    pub recommended_front_bar: Option<f64>,
+    /// Recommended cold pressure of the rear tyres, in bar.
+    pub recommended_rear_bar: Option<f64>,
+}
+
+pub(super) struct Extra {
+    pub climate_on: Option<bool>,
+    pub tyres: Option<TyresJson>,
+    pub tyres_detail: Option<TyresDetailJson>,
+    pub update_available: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct ExtraRow {
+    climate_on: Option<bool>,
+    tpms_pressure_fl: Option<f64>,
+    tpms_pressure_fr: Option<f64>,
+    tpms_pressure_rl: Option<f64>,
+    tpms_pressure_rr: Option<f64>,
+    tpms_last_seen_fl: Option<DateTime<Utc>>,
+    tpms_last_seen_fr: Option<DateTime<Utc>>,
+    tpms_last_seen_rl: Option<DateTime<Utc>>,
+    tpms_last_seen_rr: Option<DateTime<Utc>>,
+    tpms_soft_warning_fl: Option<bool>,
+    tpms_soft_warning_fr: Option<bool>,
+    tpms_soft_warning_rl: Option<bool>,
+    tpms_soft_warning_rr: Option<bool>,
+    tpms_hard_warning_fl: Option<bool>,
+    tpms_hard_warning_fr: Option<bool>,
+    tpms_hard_warning_rl: Option<bool>,
+    tpms_hard_warning_rr: Option<bool>,
+    tpms_rcp_front_bar: Option<f64>,
+    tpms_rcp_rear_bar: Option<f64>,
+    update_status: Option<String>,
+}
+
+impl ExtraRow {
+    fn tyres(&self) -> Option<TyresJson> {
+        [
+            self.tpms_pressure_fl,
+            self.tpms_pressure_fr,
+            self.tpms_pressure_rl,
+            self.tpms_pressure_rr,
+        ]
+        .iter()
+        .any(Option::is_some)
+        .then_some(TyresJson {
+            front_left: self.tpms_pressure_fl,
+            front_right: self.tpms_pressure_fr,
+            rear_left: self.tpms_pressure_rl,
+            rear_right: self.tpms_pressure_rr,
+        })
+    }
+
+    /// `None` while the car has reported none of the detail, so a client can tell an older
+    /// state from a car whose detail is all unknown.
+    fn tyres_detail(&self) -> Option<TyresDetailJson> {
+        let wheel = |last_seen_at, soft_warning, hard_warning| TyreJson {
+            last_seen_at,
+            soft_warning,
+            hard_warning,
+        };
+        let detail = TyresDetailJson {
+            front_left: wheel(
+                self.tpms_last_seen_fl,
+                self.tpms_soft_warning_fl,
+                self.tpms_hard_warning_fl,
+            ),
+            front_right: wheel(
+                self.tpms_last_seen_fr,
+                self.tpms_soft_warning_fr,
+                self.tpms_hard_warning_fr,
+            ),
+            rear_left: wheel(
+                self.tpms_last_seen_rl,
+                self.tpms_soft_warning_rl,
+                self.tpms_hard_warning_rl,
+            ),
+            rear_right: wheel(
+                self.tpms_last_seen_rr,
+                self.tpms_soft_warning_rr,
+                self.tpms_hard_warning_rr,
+            ),
+            recommended_front_bar: self.tpms_rcp_front_bar,
+            recommended_rear_bar: self.tpms_rcp_rear_bar,
+        };
+        let wheels = [
+            &detail.front_left,
+            &detail.front_right,
+            &detail.rear_left,
+            &detail.rear_right,
+        ];
+        let any = wheels.iter().any(|tyre| {
+            tyre.last_seen_at.is_some()
+                || tyre.soft_warning.is_some()
+                || tyre.hard_warning.is_some()
+        }) || detail.recommended_front_bar.is_some()
+            || detail.recommended_rear_bar.is_some();
+        any.then_some(detail)
+    }
+}
+
+/// State fields the car card adds to the summary.
+pub(super) async fn extra(app: &AppState, id: i64) -> Extra {
+    let row: Option<ExtraRow> = sqlx::query_as(
+        "SELECT climate_on, tpms_pressure_fl, tpms_pressure_fr, tpms_pressure_rl, tpms_pressure_rr,
+                tpms_last_seen_fl, tpms_last_seen_fr, tpms_last_seen_rl, tpms_last_seen_rr,
+                tpms_soft_warning_fl, tpms_soft_warning_fr, tpms_soft_warning_rl, tpms_soft_warning_rr,
+                tpms_hard_warning_fl, tpms_hard_warning_fr, tpms_hard_warning_rl, tpms_hard_warning_rr,
+                tpms_rcp_front_bar, tpms_rcp_rear_bar, update_status
+         FROM vehicle_state WHERE vehicle_id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&app.inner.db)
+    .await
+    .ok()
+    .flatten();
+    let Some(row) = row else {
+        return Extra {
+            climate_on: None,
+            tyres: None,
+            tyres_detail: None,
+            update_available: false,
+        };
+    };
+    let update_available = row.update_status.as_deref().is_some_and(|status| {
+        matches!(
+            status,
+            "available" | "downloading" | "downloading_wifi_wait" | "scheduled" | "installing"
+        )
+    });
+    Extra {
+        climate_on: row.climate_on,
+        tyres: row.tyres(),
+        tyres_detail: row.tyres_detail(),
+        update_available,
+    }
+}
+
+/// Drives, distance, charges and energy added over the whole history.
+pub(super) async fn totals(app: &AppState, id: i64) -> TotalsJson {
+    let drives: (i64, Option<f64>) = sqlx::query_as(
+        "SELECT COUNT(*), SUM(distance_km) FROM drives WHERE vehicle_id = $1 AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .fetch_one(&app.inner.db)
+    .await
+    .unwrap_or((0, None));
+    let charges: (i64, Option<f64>) = sqlx::query_as(
+        "SELECT COUNT(*), SUM(energy_added_kwh) FROM charges WHERE vehicle_id = $1 AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .fetch_one(&app.inner.db)
+    .await
+    .unwrap_or((0, None));
+    TotalsJson {
+        drives: drives.0,
+        distance_km: drives.1.unwrap_or(0.0),
+        charges: charges.0,
+        energy_added_kwh: charges.1.unwrap_or(0.0),
+    }
+}
+
 /// Distance, drive count, efficiency and charged energy since the first of the month.
 pub(super) async fn month(app: &AppState, id: i64, tz: Tz) -> MonthJson {
     let local = Utc::now().with_timezone(&tz);
@@ -528,6 +770,11 @@ pub(super) async fn month(app: &AppState, id: i64, tz: Tz) -> MonthJson {
         .with_ymd_and_hms(local.year(), local.month(), 1, 0, 0, 0)
         .earliest()
         .map_or_else(Utc::now, |start| start.with_timezone(&Utc));
+    since(app, id, start).await
+}
+
+/// Distance, drive count, efficiency, charged energy and cost since `start`.
+pub(super) async fn since(app: &AppState, id: i64, start: DateTime<Utc>) -> MonthJson {
     let energy = super::stats::drive_energy_sql("d", "v");
     let drives: Option<(i64, Option<f64>, Option<f64>)> = sqlx::query_as(&format!(
         "SELECT COUNT(*), SUM(d.distance_km), SUM({energy})

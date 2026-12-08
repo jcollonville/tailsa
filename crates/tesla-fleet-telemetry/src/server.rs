@@ -17,7 +17,7 @@
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::{SinkExt, StreamExt};
 use prost::Message;
@@ -26,7 +26,7 @@ use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -77,10 +77,25 @@ pub struct ServerConfig {
     pub client_ca: ClientCa,
     /// Bound on the decoded-record channel. Zero is rejected.
     pub channel_capacity: usize,
+    /// Time allowed for the TLS and websocket handshakes. Zero is rejected.
+    pub handshake_timeout: Duration,
+    /// A connection with no frame for this long is closed. The listener pings
+    /// at half this interval, so a live vehicle answers with a pong. Zero is rejected.
+    pub idle_timeout: Duration,
+    /// Open connections, handshakes included. Extra connections are closed
+    /// at once. Zero is rejected.
+    pub max_connections: usize,
 }
 
+/// Default [`ServerConfig::handshake_timeout`].
+pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Default [`ServerConfig::idle_timeout`].
+pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+/// Default [`ServerConfig::max_connections`].
+pub const DEFAULT_MAX_CONNECTIONS: usize = 128;
+
 impl ServerConfig {
-    /// Prod Tesla client CAs and a channel capacity of 256.
+    /// Prod Tesla client CAs, a channel capacity of 256 and the default limits.
     #[must_use]
     pub fn new(
         bind: SocketAddr,
@@ -93,6 +108,9 @@ impl ServerConfig {
             private_key_pem: private_key_pem.into(),
             client_ca: ClientCa::TeslaProd,
             channel_capacity: 256,
+            handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
+            idle_timeout: DEFAULT_IDLE_TIMEOUT,
+            max_connections: DEFAULT_MAX_CONNECTIONS,
         }
     }
 }
@@ -206,6 +224,7 @@ impl TelemetryServer {
                 "channel capacity must be non-zero",
             ));
         }
+        let limits = Limits::from_config(&config)?;
         let tls = tls_acceptor(&config)?;
         let listener = TcpListener::bind(config.bind)
             .await
@@ -214,7 +233,7 @@ impl TelemetryServer {
         let (tx, rx) = mpsc::channel(config.channel_capacity);
         let (shutdown, notify) = watch::channel(false);
         let task = tokio::spawn(async move {
-            accept_loop(listener, tls, tx, notify).await;
+            accept_loop(listener, tls, tx, notify, limits).await;
         });
         Ok(Self {
             local_addr,
@@ -307,12 +326,40 @@ fn load_key(pem: &str) -> Result<PrivateKeyDer<'static>, TelemetryError> {
     PrivateKeyDer::from_pem_slice(pem.as_bytes()).map_err(TelemetryError::tls)
 }
 
+/// Resource bounds of one listener, checked at bind time.
+#[derive(Clone, Copy)]
+struct Limits {
+    handshake: Duration,
+    idle: Duration,
+    connections: usize,
+}
+
+impl Limits {
+    fn from_config(config: &ServerConfig) -> Result<Self, TelemetryError> {
+        if config.handshake_timeout.is_zero() || config.idle_timeout.is_zero() {
+            return Err(TelemetryError::InvalidConfig("timeouts must be non-zero"));
+        }
+        if config.max_connections == 0 {
+            return Err(TelemetryError::InvalidConfig(
+                "connection limit must be non-zero",
+            ));
+        }
+        Ok(Self {
+            handshake: config.handshake_timeout,
+            idle: config.idle_timeout,
+            connections: config.max_connections,
+        })
+    }
+}
+
 async fn accept_loop(
     listener: TcpListener,
     tls: TlsAcceptor,
     tx: mpsc::Sender<IncomingRecord>,
     mut shutdown: watch::Receiver<bool>,
+    limits: Limits,
 ) {
+    let slots = Arc::new(Semaphore::new(limits.connections));
     let mut connections = tokio::task::JoinSet::new();
     loop {
         tokio::select! {
@@ -321,12 +368,19 @@ async fn accept_loop(
                     break;
                 }
             }
+            Some(_) = connections.join_next(), if !connections.is_empty() => {}
             accepted = listener.accept() => {
                 let Ok((stream, peer)) = accepted else { break };
+                let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
+                    tracing::warn!("telemetry connection limit reached, connection closed");
+                    drop(stream);
+                    continue;
+                };
                 let tls = tls.clone();
                 let tx = tx.clone();
                 connections.spawn(async move {
-                    if let Err(error) = handle_connection(stream, peer, tls, tx).await {
+                    let _slot = slot;
+                    if let Err(error) = handle_connection(stream, peer, tls, tx, limits).await {
                         note_connection_error(&error);
                     }
                 });
@@ -354,21 +408,28 @@ async fn handle_connection(
     peer: SocketAddr,
     tls: TlsAcceptor,
     tx: mpsc::Sender<IncomingRecord>,
+    limits: Limits,
 ) -> Result<(), TelemetryError> {
-    let tls_stream = tls.accept(stream).await.map_err(TelemetryError::tls)?;
-    let leaf = tls_stream
-        .get_ref()
-        .1
-        .peer_certificates()
-        .and_then(|chain| chain.first())
-        .map(|certificate| certificate.as_ref().to_vec())
-        .ok_or(TelemetryError::Certificate)?;
-    let identity = Identity::from_der(&leaf)?;
     let headers = Arc::new(Mutex::new(HandshakeHeaders::default()));
-    let mut socket =
-        tokio_tungstenite::accept_hdr_async(tls_stream, CaptureHeaders(Arc::clone(&headers)))
-            .await
-            .map_err(TelemetryError::socket)?;
+    let handshake = async {
+        let tls_stream = tls.accept(stream).await.map_err(TelemetryError::tls)?;
+        let leaf = tls_stream
+            .get_ref()
+            .1
+            .peer_certificates()
+            .and_then(|chain| chain.first())
+            .map(|certificate| certificate.as_ref().to_vec())
+            .ok_or(TelemetryError::Certificate)?;
+        let identity = Identity::from_der(&leaf)?;
+        let socket =
+            tokio_tungstenite::accept_hdr_async(tls_stream, CaptureHeaders(Arc::clone(&headers)))
+                .await
+                .map_err(TelemetryError::socket)?;
+        Ok::<_, TelemetryError>((identity, socket))
+    };
+    let (identity, mut socket) = tokio::time::timeout(limits.handshake, handshake)
+        .await
+        .map_err(|_| TelemetryError::Timeout("handshake"))??;
     let headers = headers
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -382,7 +443,15 @@ async fn handle_connection(
         ConnectivityEvent::Connected,
     )
     .await;
-    let result = read_frames(&mut socket, &identity, &headers, &connection_id, &tx).await;
+    let result = read_frames(
+        &mut socket,
+        &identity,
+        &headers,
+        &connection_id,
+        &tx,
+        limits.idle,
+    )
+    .await;
     emit_connectivity(
         &tx,
         &identity,
@@ -400,13 +469,33 @@ async fn read_frames<S>(
     headers: &HandshakeHeaders,
     connection_id: &str,
     tx: &mpsc::Sender<IncomingRecord>,
+    idle: Duration,
 ) -> Result<(), TelemetryError>
 where
     S: StreamExt<Item = Result<WsMessage, tokio_tungstenite::tungstenite::Error>>
         + SinkExt<WsMessage, Error = tokio_tungstenite::tungstenite::Error>
         + Unpin,
 {
-    while let Some(message) = socket.next().await {
+    let half = idle / 2;
+    let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + half, half);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut last_frame = tokio::time::Instant::now();
+    loop {
+        let message = tokio::select! {
+            message = socket.next() => message,
+            _ = ping.tick() => {
+                if last_frame.elapsed() >= idle {
+                    return Err(TelemetryError::Timeout("idle connection"));
+                }
+                socket
+                    .send(WsMessage::Ping(Vec::new().into()))
+                    .await
+                    .map_err(TelemetryError::socket)?;
+                continue;
+            }
+        };
+        let Some(message) = message else { break };
+        last_frame = tokio::time::Instant::now();
         let message = message.map_err(TelemetryError::socket)?;
         match message {
             WsMessage::Binary(bytes) => {
@@ -665,6 +754,137 @@ mod tests {
             client_cert: client.pem(),
             client_key: client_key.serialize_pem(),
         }
+    }
+
+    fn listener_config(material: &Material) -> ServerConfig {
+        let mut config = ServerConfig::new(
+            "127.0.0.1:0".parse().unwrap(),
+            material.server_cert.clone(),
+            material.server_key.clone(),
+        );
+        config.client_ca = ClientCa::Pem(material.ca_pem.clone());
+        config
+    }
+
+    type VehicleSocket =
+        tokio_tungstenite::WebSocketStream<tokio_rustls::client::TlsStream<TcpStream>>;
+
+    async fn vehicle_socket(material: &Material, address: std::net::SocketAddr) -> VehicleSocket {
+        let mut roots = RootCertStore::empty();
+        roots
+            .add(CertificateDer::from_pem_slice(material.ca_pem.as_bytes()).unwrap())
+            .unwrap();
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let client_config = rustls::ClientConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_client_auth_cert(
+                CertificateDer::pem_slice_iter(material.client_cert.as_bytes())
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap(),
+                PrivateKeyDer::from_pem_slice(material.client_key.as_bytes()).unwrap(),
+            )
+            .unwrap();
+        let tcp = TcpStream::connect(address).await.unwrap();
+        let tls = TlsConnector::from(Arc::new(client_config))
+            .connect(ServerName::try_from("localhost").unwrap(), tcp)
+            .await
+            .unwrap();
+        tokio_tungstenite::client_async("ws://localhost/", tls)
+            .await
+            .unwrap()
+            .0
+    }
+
+    /// The peer closed the TCP connection within `within`.
+    async fn closed_by_server(tcp: &mut TcpStream, within: Duration) -> bool {
+        use tokio::io::AsyncReadExt;
+        let mut buffer = [0_u8; 512];
+        tokio::time::timeout(within, async {
+            loop {
+                match tcp.read(&mut buffer).await {
+                    Ok(0) | Err(_) => return,
+                    Ok(_) => {}
+                }
+            }
+        })
+        .await
+        .is_ok()
+    }
+
+    /// The websocket ended within `within`; reading answers pings meanwhile.
+    async fn socket_ends(socket: &mut VehicleSocket, within: Duration) -> bool {
+        use futures_util::StreamExt;
+        tokio::time::timeout(within, async {
+            loop {
+                match socket.next().await {
+                    Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_)) | Err(_)) | None => {
+                        return;
+                    }
+                    Some(Ok(_)) => {}
+                }
+            }
+        })
+        .await
+        .is_ok()
+    }
+
+    #[tokio::test]
+    async fn a_peer_that_never_says_hello_is_dropped_after_the_handshake_timeout() {
+        let material = material();
+        let mut config = listener_config(&material);
+        config.handshake_timeout = Duration::from_millis(200);
+        let server = TelemetryServer::bind(config).await.unwrap();
+        let mut tcp = TcpStream::connect(server.local_addr()).await.unwrap();
+        assert!(closed_by_server(&mut tcp, Duration::from_secs(3)).await);
+    }
+
+    #[tokio::test]
+    async fn connections_beyond_the_limit_are_closed_at_once() {
+        let material = material();
+        let mut config = listener_config(&material);
+        config.max_connections = 1;
+        let server = TelemetryServer::bind(config).await.unwrap();
+        let address = server.local_addr();
+        let held = TcpStream::connect(address).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut extra = TcpStream::connect(address).await.unwrap();
+        assert!(closed_by_server(&mut extra, Duration::from_secs(2)).await);
+        drop(held);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let mut freed = vehicle_socket(&material, address).await;
+        assert!(!socket_ends(&mut freed, Duration::from_millis(300)).await);
+    }
+
+    #[tokio::test]
+    async fn a_silent_vehicle_is_dropped_but_one_that_answers_pings_stays() {
+        let material = material();
+        let mut config = listener_config(&material);
+        config.idle_timeout = Duration::from_millis(400);
+        let server = TelemetryServer::bind(config).await.unwrap();
+        let address = server.local_addr();
+
+        let mut live = vehicle_socket(&material, address).await;
+        assert!(!socket_ends(&mut live, Duration::from_millis(1_500)).await);
+
+        let mut silent = vehicle_socket(&material, address).await;
+        tokio::time::sleep(Duration::from_millis(1_000)).await;
+        assert!(socket_ends(&mut silent, Duration::from_secs(2)).await);
+    }
+
+    #[tokio::test]
+    async fn zero_limits_are_rejected() {
+        let material = material();
+        let mut config = listener_config(&material);
+        config.max_connections = 0;
+        assert!(TelemetryServer::bind(config).await.is_err());
+        let mut config = listener_config(&material);
+        config.handshake_timeout = Duration::ZERO;
+        assert!(TelemetryServer::bind(config).await.is_err());
+        let mut config = listener_config(&material);
+        config.idle_timeout = Duration::ZERO;
+        assert!(TelemetryServer::bind(config).await.is_err());
     }
 
     #[test]

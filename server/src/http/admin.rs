@@ -6,9 +6,9 @@
 //!
 //! Every route needs a signed-in browser session (API tokens get 403), and
 //! the rules are the console's: reading is open to any signed-in user,
-//! changing settings or resuming Fleet needs an admin, and adding or
-//! disconnecting accounts or deleting a vehicle needs an admin with a fresh
-//! sudo. `require_bearer` has already checked CSRF and origin for non-GET.
+//! every change needs an admin, and the database backup also needs the admin's
+//! password in the request. `require_bearer` has already checked CSRF and origin
+//! for non-GET.
 //! The actions call the same functions as the console forms in `ui.rs`.
 
 use axum::extract::{Path, Query, State};
@@ -29,6 +29,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/v1/settings", get(settings))
         .route("/api/v1/settings/{key}", put(save_setting))
         .route("/api/v1/system", get(system))
+        .route("/api/v1/system/backup", post(backup))
         .route("/api/v1/system/fleet/resume", post(resume_fleet))
         .route("/api/v1/accounts", post(add_account))
         .route("/api/v1/accounts/{id}/disconnect", post(disconnect_account))
@@ -72,16 +73,6 @@ fn admin() -> Result<SessionGrant, ApiError> {
     })
 }
 
-fn sudo() -> Result<SessionGrant, ApiError> {
-    admin().and_then(|grant| {
-        if grant.sudo {
-            Ok(grant)
-        } else {
-            Err(ApiError::Forbidden)
-        }
-    })
-}
-
 fn rejected(message: &str) -> ApiError {
     ApiError::Rejected(message.to_owned())
 }
@@ -116,6 +107,9 @@ pub(crate) struct EditableSettingJson {
     pub kind: &'static str,
     pub min: Option<u64>,
     pub max: Option<u64>,
+    /// Deprecated: always false. Sudo mode is gone.
+    #[schema(deprecated)]
+    pub sudo: bool,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -154,6 +148,7 @@ pub(crate) async fn settings(State(app): State<AppState>) -> Result<Json<Setting
                     kind,
                     min,
                     max,
+                    sudo: false,
                 }
             })
             .collect()
@@ -186,6 +181,8 @@ pub(crate) async fn save_setting(
     if !REGISTRY.iter().any(|spec| spec.key == key) {
         return Err(ApiError::NotFound);
     }
+    // A destination for vehicle data is audited with its value.
+    let outbound = crate::settings::is_outbound(&key);
     if body.value.chars().count() > 2000 || body.value.chars().any(char::is_control) {
         return Err(ApiError::BadRequest("value too long or invalid"));
     }
@@ -214,7 +211,12 @@ pub(crate) async fn save_setting(
         Some(grant.user_id),
         "settings.change",
         "ok",
-        &serde_json::json!({ "key": key }).to_string(),
+        &if outbound {
+            serde_json::json!({ "key": key, "value": body.value, "vehicle_id": body.vehicle_id })
+        } else {
+            serde_json::json!({ "key": key })
+        }
+        .to_string(),
     )
     .await;
     Ok(StatusCode::NO_CONTENT)
@@ -226,6 +228,8 @@ pub(crate) struct SystemJson {
     #[serde(flatten)]
     pub facts: SystemFacts,
     pub admin: bool,
+    /// Deprecated: always false. Sudo mode is gone.
+    #[schema(deprecated)]
     pub sudo: bool,
 }
 
@@ -236,8 +240,33 @@ pub(crate) async fn system(State(app): State<AppState>) -> Result<Json<SystemJso
     Ok(Json(SystemJson {
         facts: ui::system_facts(&app).await,
         admin: grant.admin,
-        sudo: grant.admin && grant.sudo,
+        sudo: false,
     }))
+}
+
+/// SQL dump of the whole database (`pg_dump`). It holds every stored secret, so the
+/// admin types the password again.
+#[utoipa::path(post, path = "/api/v1/system/backup", tag = "admin", request_body = super::account::PasswordConfirmJson,
+    responses((status = 200, content_type = "application/sql", description = "The dump, as an attachment"),
+        (status = 403, body = super::ErrorBody),
+        (status = 422, body = super::ErrorBody, description = "Password missing or wrong"),
+        (status = 429, body = super::ErrorBody, description = "Too many wrong passwords; retry later"),
+        (status = 502, description = "pg_dump failed")))]
+pub(crate) async fn backup(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<super::account::PasswordConfirmJson>,
+) -> Result<Response, ApiError> {
+    let grant = admin()?;
+    super::confirm_password(
+        &app,
+        &headers,
+        grant.user_id,
+        body.current_password.as_deref(),
+        "backup",
+    )
+    .await?;
+    Ok(ui::database_dump(&app).await)
 }
 
 #[utoipa::path(post, path = "/api/v1/system/fleet/resume", tag = "admin",
@@ -259,7 +288,7 @@ pub(crate) async fn add_account(
     State(app): State<AppState>,
     Json(body): Json<AccountJson>,
 ) -> Result<StatusCode, ApiError> {
-    sudo()?;
+    admin()?;
     if body.label.chars().any(char::is_control) {
         return Err(ApiError::BadRequest("label invalid"));
     }
@@ -276,7 +305,7 @@ pub(crate) async fn disconnect_account(
     State(app): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    sudo()?;
+    admin()?;
     if ui::disconnect_account_core(&app, id)
         .await
         .map_err(rejected)?
@@ -363,6 +392,8 @@ pub(crate) struct DeletableVehicleJson {
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct ConnectionJson {
     pub admin: bool,
+    /// Deprecated: always false. Sudo mode is gone.
+    #[schema(deprecated)]
     pub sudo: bool,
     /// Required steps done, out of `required`.
     pub validated: u8,
@@ -402,7 +433,7 @@ pub(crate) async fn connection(
     let report = model.report;
     Ok(Json(ConnectionJson {
         admin: page.admin,
-        sudo: page.admin && page.sudo,
+        sudo: false,
         validated: report.validated,
         required: report.required,
         steps: report.steps.into_iter().map(step_json).collect(),
@@ -495,7 +526,7 @@ pub(crate) async fn register_partner(State(app): State<AppState>) -> Result<Stat
 #[utoipa::path(post, path = "/api/v1/connection/telemetry", tag = "admin",
     responses((status = 204), (status = 403, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
 pub(crate) async fn resend_telemetry(State(app): State<AppState>) -> Result<StatusCode, ApiError> {
-    session()?;
+    admin()?;
     ui::telemetry_core(&app).await.map_err(rejected)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -503,7 +534,7 @@ pub(crate) async fn resend_telemetry(State(app): State<AppState>) -> Result<Stat
 #[utoipa::path(post, path = "/api/v1/connection/refresh", tag = "admin",
     responses((status = 204), (status = 403, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
 pub(crate) async fn refresh_fleet(State(app): State<AppState>) -> Result<StatusCode, ApiError> {
-    session()?;
+    admin()?;
     ui::refresh_core(&app).await.map_err(rejected)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -522,7 +553,7 @@ pub(crate) async fn disconnect_fleet(
     State(app): State<AppState>,
     Json(body): Json<ConfirmJson>,
 ) -> Result<StatusCode, ApiError> {
-    session()?;
+    admin()?;
     ui::disconnect_core(&app, &body.confirm)
         .await
         .map_err(rejected)?;
@@ -538,7 +569,7 @@ pub(crate) async fn delete_vehicle(
     Path(id): Path<i64>,
     Json(body): Json<ConfirmJson>,
 ) -> Result<Response, ApiError> {
-    sudo()?;
+    admin()?;
     if id <= 0 || !vehicle_visible(id) {
         return Err(ApiError::NotFound);
     }

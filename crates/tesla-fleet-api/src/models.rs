@@ -684,6 +684,48 @@ pub struct VehicleState {
     /// Rear-right tire pressure, bar.
     #[serde(default)]
     pub tpms_pressure_rr: Option<f64>,
+    /// When the car last measured the FL tyre pressure, Unix seconds.
+    #[serde(default)]
+    pub tpms_last_seen_pressure_time_fl: Option<i64>,
+    /// When the car last measured the FR tyre pressure, Unix seconds.
+    #[serde(default)]
+    pub tpms_last_seen_pressure_time_fr: Option<i64>,
+    /// When the car last measured the RL tyre pressure, Unix seconds.
+    #[serde(default)]
+    pub tpms_last_seen_pressure_time_rl: Option<i64>,
+    /// When the car last measured the RR tyre pressure, Unix seconds.
+    #[serde(default)]
+    pub tpms_last_seen_pressure_time_rr: Option<i64>,
+    /// The FL pressure is slightly outside the nominal range.
+    #[serde(default)]
+    pub tpms_soft_warning_fl: Option<bool>,
+    /// The FR pressure is slightly outside the nominal range.
+    #[serde(default)]
+    pub tpms_soft_warning_fr: Option<bool>,
+    /// The RL pressure is slightly outside the nominal range.
+    #[serde(default)]
+    pub tpms_soft_warning_rl: Option<bool>,
+    /// The RR pressure is slightly outside the nominal range.
+    #[serde(default)]
+    pub tpms_soft_warning_rr: Option<bool>,
+    /// The FL pressure is severely outside the nominal range.
+    #[serde(default)]
+    pub tpms_hard_warning_fl: Option<bool>,
+    /// The FR pressure is severely outside the nominal range.
+    #[serde(default)]
+    pub tpms_hard_warning_fr: Option<bool>,
+    /// The RL pressure is severely outside the nominal range.
+    #[serde(default)]
+    pub tpms_hard_warning_rl: Option<bool>,
+    /// The RR pressure is severely outside the nominal range.
+    #[serde(default)]
+    pub tpms_hard_warning_rr: Option<bool>,
+    /// Recommended cold pressure of the front tyres, bar.
+    #[serde(default)]
+    pub tpms_rcp_front_value: Option<f64>,
+    /// Recommended cold pressure of the rear tyres, bar.
+    #[serde(default)]
+    pub tpms_rcp_rear_value: Option<f64>,
     /// Center display state.
     #[serde(default)]
     pub center_display_state: Option<i64>,
@@ -1202,6 +1244,54 @@ mod tests {
         assert_eq!(state.fd_window, Some(0));
         assert_eq!(state.df, Some(1));
         assert_eq!(state.tpms_pressure_fl, Some(2.9));
+    }
+
+    #[test]
+    fn vehicle_state_decodes_the_tyre_detail() {
+        let data: VehicleData = serde_json::from_str(
+            r#"{
+                "id": 1,
+                "vin": "TEST00000000VIN01",
+                "vehicle_state": {
+                    "tpms_pressure_fl": 2.9,
+                    "tpms_last_seen_pressure_time_fl": 1700000000,
+                    "tpms_last_seen_pressure_time_fr": 1700000001,
+                    "tpms_last_seen_pressure_time_rl": 1700000002,
+                    "tpms_last_seen_pressure_time_rr": 1700000003,
+                    "tpms_soft_warning_fl": true,
+                    "tpms_soft_warning_fr": false,
+                    "tpms_soft_warning_rl": false,
+                    "tpms_soft_warning_rr": false,
+                    "tpms_hard_warning_fl": false,
+                    "tpms_hard_warning_fr": false,
+                    "tpms_hard_warning_rl": true,
+                    "tpms_hard_warning_rr": false,
+                    "tpms_rcp_front_value": 2.9,
+                    "tpms_rcp_rear_value": 3.1
+                }
+            }"#,
+        )
+        .unwrap();
+        let state = data.vehicle_state.unwrap();
+        assert_eq!(state.tpms_last_seen_pressure_time_fl, Some(1_700_000_000));
+        assert_eq!(state.tpms_last_seen_pressure_time_rr, Some(1_700_000_003));
+        assert_eq!(state.tpms_soft_warning_fl, Some(true));
+        assert_eq!(state.tpms_soft_warning_fr, Some(false));
+        assert_eq!(state.tpms_hard_warning_rl, Some(true));
+        assert_eq!(state.tpms_rcp_front_value, Some(2.9));
+        assert_eq!(state.tpms_rcp_rear_value, Some(3.1));
+        assert!(state.additional.is_empty());
+    }
+
+    #[test]
+    fn vehicle_state_without_the_tyre_detail_leaves_it_empty() {
+        let data: VehicleData =
+            serde_json::from_str(r#"{"id":1,"vin":"V","vehicle_state":{"tpms_pressure_fl":2.9}}"#)
+                .unwrap();
+        let state = data.vehicle_state.unwrap();
+        assert_eq!(state.tpms_last_seen_pressure_time_fl, None);
+        assert_eq!(state.tpms_soft_warning_fl, None);
+        assert_eq!(state.tpms_rcp_front_value, None);
     }
 
     #[test]

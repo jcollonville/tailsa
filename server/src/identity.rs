@@ -36,7 +36,6 @@ pub(crate) struct Principal {
     pub totp_enabled: bool,
     /// From `TOTP_REQUIRED`. When false, setup ignores missing TOTP.
     pub totp_required: bool,
-    pub sudo_until: Option<DateTime<Utc>>,
     pub last_vehicle: Option<i64>,
 }
 
@@ -47,10 +46,6 @@ impl Principal {
 
     pub(crate) fn needs_setup(&self) -> bool {
         self.must_change_password || (self.totp_required && !self.totp_enabled)
-    }
-
-    pub(crate) fn sudo_active(&self) -> bool {
-        self.sudo_until.is_some_and(|until| until > Utc::now())
     }
 }
 
@@ -241,7 +236,7 @@ pub(crate) async fn load_session(
     let hash = sha256_hex(raw_id);
     let row = sqlx::query_as::<_, SessionRow>(
         "SELECT s.user_id, u.username, u.role, u.must_change_password, u.totp_enabled,
-                s.sudo_until, s.last_vehicle_id, s.last_seen_at, s.expires_at, s.revoked_at
+                s.last_vehicle_id, s.last_seen_at, s.expires_at, s.revoked_at
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.id_hash = $1",
@@ -274,7 +269,6 @@ pub(crate) async fn load_session(
         must_change_password: row.must_change_password,
         totp_enabled: row.totp_enabled,
         totp_required,
-        sudo_until: row.sudo_until,
         last_vehicle: row.last_vehicle_id,
     }))
 }
@@ -286,7 +280,6 @@ struct SessionRow {
     role: String,
     must_change_password: bool,
     totp_enabled: bool,
-    sudo_until: Option<DateTime<Utc>>,
     last_vehicle_id: Option<i64>,
     last_seen_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
@@ -321,25 +314,47 @@ pub(crate) async fn revoke_session(
     Ok(())
 }
 
-pub(crate) async fn grant_sudo(
+/// Outcome of typing the password again before a sensitive action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reauth {
+    Confirmed,
+    Wrong,
+    /// Too many failures from this address or for this account: retry later.
+    Locked,
+}
+
+/// Checks the signed-in user's password again before a sensitive action (`action`
+/// names it in the audit log). Failures go through the sign-in throttle with the same
+/// subjects, so they count as failed sign-ins. The password is never logged.
+pub(crate) async fn reauthenticate(
     pool: &PgPool,
-    principal: &Principal,
+    user_id: i64,
     password: &str,
-) -> Result<bool, AppError> {
-    let hash: (String,) = sqlx::query_as("SELECT password_hash FROM users WHERE id = $1")
-        .bind(principal.user_id)
-        .fetch_one(pool)
-        .await?;
-    if !verify_password(&hash.0, password) {
-        audit(pool, Some(principal.user_id), "sudo", "failure", "{}").await;
-        return Ok(false);
+    ip: &str,
+    action: &str,
+) -> Result<Reauth, AppError> {
+    let (username, hash): (String, String) =
+        sqlx::query_as("SELECT username, password_hash FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(pool)
+            .await?;
+    let ip_key = format!("ip:{ip}");
+    let user_key = format!("acct:{username}");
+    let detail = serde_json::json!({ "action": action }).to_string();
+    if throttle_blocked(pool, &ip_key).await? || throttle_blocked(pool, &user_key).await? {
+        audit(pool, Some(user_id), "reauth", "locked", &detail).await;
+        return Ok(Reauth::Locked);
     }
-    sqlx::query("UPDATE sessions SET sudo_until = now() + interval '5 minutes' WHERE id_hash = $1")
-        .bind(sha256_hex(&principal.raw_id))
-        .execute(pool)
-        .await?;
-    audit(pool, Some(principal.user_id), "sudo", "ok", "{}").await;
-    Ok(true)
+    if password.len() > 1024 || !verify_password(&hash, password) {
+        throttle_fail(pool, &ip_key, Lockout::Hard).await?;
+        throttle_fail(pool, &user_key, Lockout::Soft).await?;
+        audit(pool, Some(user_id), "reauth", "failure", &detail).await;
+        return Ok(Reauth::Wrong);
+    }
+    throttle_clear(pool, &ip_key).await?;
+    throttle_clear(pool, &user_key).await?;
+    audit(pool, Some(user_id), "reauth", "ok", &detail).await;
+    Ok(Reauth::Confirmed)
 }
 
 pub(crate) async fn change_password(
@@ -601,6 +616,183 @@ pub(crate) async fn set_vehicle_access(
     Ok(())
 }
 
+/// Change asked by an admin for another account (or their own role, which is refused).
+#[derive(Debug, Default)]
+pub(crate) struct UserChange<'a> {
+    /// `admin` or `user`.
+    pub role: Option<&'a str>,
+    /// New temporary password; the user must change it at the next sign-in.
+    pub password: Option<&'a str>,
+    /// Turn off two-factor authentication and drop the recovery codes: the user enrolls again.
+    pub reset_totp: bool,
+}
+
+/// Locks every admin row until the transaction ends and returns their ids, so two
+/// changes that could remove the last admin run one after the other.
+async fn lock_admins(tx: &mut sqlx::PgConnection) -> Result<Vec<i64>, AppError> {
+    Ok(
+        sqlx::query_scalar("SELECT id FROM users WHERE role = 'admin' ORDER BY id FOR UPDATE")
+            .fetch_all(&mut *tx)
+            .await?,
+    )
+}
+
+/// The actor must still be an admin once the admin rows are locked: the HTTP check ran
+/// before, and another admin may have demoted or deleted them since.
+fn still_admin(admins: &[i64], actor: i64) -> Result<(), AppError> {
+    if admins.contains(&actor) {
+        Ok(())
+    } else {
+        Err(AppError::message("only an administrator can do this"))
+    }
+}
+
+/// Signs the account out everywhere: browser sessions and remembered devices.
+async fn sign_out_everywhere(pool: &PgPool, user_id: i64, reason: &str) -> Result<(), AppError> {
+    sqlx::query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    crate::devices::revoke_user(pool, user_id, reason, None).await
+}
+
+pub(crate) async fn update_user(
+    pool: &PgPool,
+    actor: i64,
+    user_id: i64,
+    change: &UserChange<'_>,
+) -> Result<(), AppError> {
+    if let Some(role) = change.role
+        && !matches!(role, "admin" | "user")
+    {
+        return Err(AppError::message("role must be admin or user"));
+    }
+    if (change.password.is_some() || change.reset_totp) && user_id == actor {
+        return Err(AppError::message(
+            "change your own password and two-factor authentication from your profile",
+        ));
+    }
+    // Hashed before the locks: argon2 is slow on purpose.
+    let hash = match change.password {
+        Some(password) if password.chars().count() < 12 => {
+            return Err(AppError::message(
+                "password must have at least 12 characters",
+            ));
+        }
+        Some(password) => Some(hash_password(password)?),
+        None => None,
+    };
+    let mut tx = pool.begin().await?;
+    let admins = lock_admins(&mut tx).await?;
+    still_admin(&admins, actor)?;
+    let current: Option<String> =
+        sqlx::query_scalar("SELECT role FROM users WHERE id = $1 FOR UPDATE")
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(current) = current else {
+        return Err(AppError::message("unknown user"));
+    };
+    let demoted = current == "admin" && change.role == Some("user");
+    if let Some(role) = change.role
+        && role != current
+    {
+        if user_id == actor {
+            return Err(AppError::message("you cannot change your own role"));
+        }
+        if demoted && !admins.iter().any(|&id| id != user_id) {
+            return Err(AppError::message("the last administrator must stay one"));
+        }
+        sqlx::query("UPDATE users SET role = $2 WHERE id = $1")
+            .bind(user_id)
+            .bind(role)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(hash) = &hash {
+        sqlx::query(
+            "UPDATE users SET password_hash = $2, must_change_password = true WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(hash)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if change.reset_totp {
+        sqlx::query("UPDATE users SET totp_enabled = false, totp_secret = NULL WHERE id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM recovery_codes WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    let reset = hash.is_some() || change.reset_totp;
+    // API tokens keep their scopes whatever the role: a demoted or reset account loses them.
+    let revoke_tokens = demoted || reset;
+    if revoke_tokens {
+        sqlx::query(
+            "UPDATE api_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if reset {
+        sqlx::query(
+            "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    if reset {
+        sign_out_everywhere(pool, user_id, "admin.reset").await?;
+    }
+    let detail = serde_json::json!({
+        "user_id": user_id,
+        "role": change.role,
+        "password_reset": hash.is_some(),
+        "totp_reset": change.reset_totp,
+        "tokens_revoked": revoke_tokens,
+    });
+    audit(pool, Some(actor), "user.update", "ok", &detail.to_string()).await;
+    Ok(())
+}
+
+pub(crate) async fn delete_user(pool: &PgPool, actor: i64, user_id: i64) -> Result<(), AppError> {
+    if user_id == actor {
+        return Err(AppError::message("you cannot delete your own account"));
+    }
+    let mut tx = pool.begin().await?;
+    let admins = lock_admins(&mut tx).await?;
+    still_admin(&admins, actor)?;
+    let row: Option<(String, String)> =
+        sqlx::query_as("SELECT role, username FROM users WHERE id = $1 FOR UPDATE")
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((role, username)) = row else {
+        return Err(AppError::message("unknown user"));
+    };
+    if role == "admin" && !admins.iter().any(|&id| id != user_id) {
+        return Err(AppError::message(
+            "the last administrator cannot be deleted",
+        ));
+    }
+    // Sessions, devices, passkeys, tokens and vehicle access go with the row (ON DELETE CASCADE).
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let detail = serde_json::json!({ "user_id": user_id, "username": username });
+    audit(pool, Some(actor), "user.delete", "ok", &detail.to_string()).await;
+    Ok(())
+}
+
 pub(crate) async fn accessible_vehicles(pool: &PgPool, user_id: i64) -> Result<Vec<i64>, AppError> {
     let rows: Vec<(i64,)> = sqlx::query_as(
         "SELECT vehicle_id FROM vehicle_access WHERE user_id = $1 ORDER BY vehicle_id",
@@ -640,6 +832,44 @@ pub(crate) async fn authenticate_token(
             .await;
     }
     Ok(row)
+}
+
+/// What authorized a long-lived connection, kept to check it again later.
+#[derive(Clone, Debug)]
+pub(crate) enum Credential {
+    /// Browser session, by the SHA-256 of its cookie value.
+    Session { id_hash: String },
+    /// API token, by id.
+    Token { id: i64 },
+}
+
+/// The credential still opens the API: not revoked, not expired, and for a
+/// session not idle. Read-only: it does not extend the session.
+pub(crate) async fn credential_active(
+    pool: &PgPool,
+    credential: &Credential,
+) -> Result<bool, AppError> {
+    match credential {
+        Credential::Session { id_hash } => {
+            let row = sqlx::query_as::<_, (DateTime<Utc>, DateTime<Utc>, Option<DateTime<Utc>>)>(
+                "SELECT last_seen_at, expires_at, revoked_at FROM sessions WHERE id_hash = $1",
+            )
+            .bind(id_hash)
+            .fetch_optional(pool)
+            .await?;
+            let now = Utc::now();
+            Ok(row.is_some_and(|(last_seen, expires, revoked)| {
+                revoked.is_none() && expires > now && last_seen + IDLE > now
+            }))
+        }
+        Credential::Token { id } => Ok(sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM api_tokens WHERE id = $1 AND revoked_at IS NULL
+                            AND (expires_at IS NULL OR expires_at > now()))",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await?),
+    }
 }
 
 pub(crate) async fn audit(
@@ -747,6 +977,12 @@ fn hash_password(password: &str) -> Result<String, AppError> {
         .hash_password(password.as_bytes(), &salt)
         .map(|hash| hash.to_string())
         .map_err(|_| AppError::message("password hash failed"))
+}
+
+/// An argon2 hash for test accounts.
+#[cfg(test)]
+pub(crate) fn test_password_hash(password: &str) -> String {
+    hash_password(password).expect("argon2 hash")
 }
 
 fn verify_password(hash: &str, password: &str) -> bool {
@@ -1057,7 +1293,6 @@ mod tests {
             must_change_password: false,
             totp_enabled: false,
             totp_required: false,
-            sudo_until: None,
             last_vehicle: None,
         };
         assert!(!principal.needs_setup());

@@ -560,10 +560,20 @@ pub(crate) async fn geofences(
     Ok(Json(rows))
 }
 
+/// How often an open WebSocket checks that its session or token still holds.
+const WS_RECHECK: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_millis(200)
+} else {
+    std::time::Duration::from_secs(30)
+};
+
 pub(crate) async fn ws(
     State(app): State<AppState>,
     upgrade: WebSocketUpgrade,
-) -> impl IntoResponse {
+) -> axum::response::Response {
+    let Some(credential) = super::api_credential() else {
+        return ApiError::Unauthorized.into_response();
+    };
     let allowed = super::api_vehicle_ids();
     let events = app.inner.events.subscribe();
     let live = LiveSocket {
@@ -573,6 +583,7 @@ pub(crate) async fn ws(
             .await
             .blocks_vehicle_data(),
         allowed,
+        credential,
     };
     upgrade.on_upgrade(move |socket| handle_socket(socket, events, live))
 }
@@ -582,6 +593,31 @@ struct LiveSocket {
     archive: std::sync::Arc<crate::ingest::Archive>,
     budget_blocked: bool,
     allowed: Option<Vec<i64>>,
+    credential: crate::identity::Credential,
+}
+
+/// Closes the socket once its credential is revoked, expired or signed out.
+async fn still_allowed(
+    socket: &mut WebSocket,
+    db: &sqlx::PgPool,
+    credential: &crate::identity::Credential,
+) -> bool {
+    use axum::extract::ws::{CloseFrame, close_code};
+    let (code, reason) = match crate::identity::credential_active(db, credential).await {
+        Ok(true) => return true,
+        Ok(false) => (close_code::POLICY, "credential no longer valid"),
+        Err(err) => {
+            tracing::warn!(error = %redact_secrets(&err.to_string()), "websocket credential check failed");
+            (close_code::ERROR, "credential check failed")
+        }
+    };
+    let _ = socket
+        .send(Message::Close(Some(CloseFrame {
+            code,
+            reason: reason.into(),
+        })))
+        .await;
+    false
 }
 
 async fn handle_socket(
@@ -594,6 +630,7 @@ async fn handle_socket(
         archive,
         budget_blocked,
         allowed,
+        credential,
     } = live;
     let snapshot = format!(
         "SELECT v.vin, v.name, v.model, v.id AS vehicle_id,
@@ -658,8 +695,16 @@ async fn handle_socket(
             }
         }
     }
+    let mut recheck =
+        tokio::time::interval_at(tokio::time::Instant::now() + WS_RECHECK, WS_RECHECK);
+    recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
+            _ = recheck.tick() => {
+                if !still_allowed(&mut socket, &db, &credential).await {
+                    break;
+                }
+            }
             incoming = socket.recv() => {
                 match incoming {
                     Some(Ok(Message::Close(_))) | None => break,
@@ -899,6 +944,20 @@ const STATE_FIELDS: &[&str] = &[
     "tpms_pressure_fr",
     "tpms_pressure_rl",
     "tpms_pressure_rr",
+    "tpms_last_seen_fl",
+    "tpms_last_seen_fr",
+    "tpms_last_seen_rl",
+    "tpms_last_seen_rr",
+    "tpms_soft_warning_fl",
+    "tpms_soft_warning_fr",
+    "tpms_soft_warning_rl",
+    "tpms_soft_warning_rr",
+    "tpms_hard_warning_fl",
+    "tpms_hard_warning_fr",
+    "tpms_hard_warning_rl",
+    "tpms_hard_warning_rr",
+    "tpms_rcp_front_bar",
+    "tpms_rcp_rear_bar",
     "df",
     "dr",
     "pf",
@@ -992,6 +1051,20 @@ pub(crate) struct StateJson {
     pub tpms_pressure_fr: Option<f64>,
     pub tpms_pressure_rl: Option<f64>,
     pub tpms_pressure_rr: Option<f64>,
+    pub tpms_last_seen_fl: Option<DateTime<Utc>>,
+    pub tpms_last_seen_fr: Option<DateTime<Utc>>,
+    pub tpms_last_seen_rl: Option<DateTime<Utc>>,
+    pub tpms_last_seen_rr: Option<DateTime<Utc>>,
+    pub tpms_soft_warning_fl: Option<bool>,
+    pub tpms_soft_warning_fr: Option<bool>,
+    pub tpms_soft_warning_rl: Option<bool>,
+    pub tpms_soft_warning_rr: Option<bool>,
+    pub tpms_hard_warning_fl: Option<bool>,
+    pub tpms_hard_warning_fr: Option<bool>,
+    pub tpms_hard_warning_rl: Option<bool>,
+    pub tpms_hard_warning_rr: Option<bool>,
+    pub tpms_rcp_front_bar: Option<f64>,
+    pub tpms_rcp_rear_bar: Option<f64>,
     pub df: Option<i32>,
     pub dr: Option<i32>,
     pub pf: Option<i32>,
@@ -1112,6 +1185,20 @@ impl StateJson {
             tpms_pressure_fr: None,
             tpms_pressure_rl: None,
             tpms_pressure_rr: None,
+            tpms_last_seen_fl: None,
+            tpms_last_seen_fr: None,
+            tpms_last_seen_rl: None,
+            tpms_last_seen_rr: None,
+            tpms_soft_warning_fl: None,
+            tpms_soft_warning_fr: None,
+            tpms_soft_warning_rl: None,
+            tpms_soft_warning_rr: None,
+            tpms_hard_warning_fl: None,
+            tpms_hard_warning_fr: None,
+            tpms_hard_warning_rl: None,
+            tpms_hard_warning_rr: None,
+            tpms_rcp_front_bar: None,
+            tpms_rcp_rear_bar: None,
             df: None,
             dr: None,
             pf: None,

@@ -69,7 +69,11 @@ describe("overview", () => {
     expect(buttons[0]?.disabled).toBe(false);
     buttons[0]?.click();
     await settle(el);
-    expect(sent).toHaveLength(1);
+    // The car is locked: the button unlocks, a critical command that asks first.
+    expect(sent).toHaveLength(0);
+    root.querySelector<HTMLFormElement>("dialog#confirm form")?.requestSubmit();
+    await settle(el);
+    expect(sent).toEqual(["unlock"]);
   });
 
   it("reports a missing session to the shell", async () => {
@@ -128,7 +132,11 @@ describe("controls", () => {
     expect(cards.length).toBe(8);
     root.querySelector<HTMLButtonElement>(".grid button")?.click();
     await settle(el);
-    expect(sent).toHaveLength(1);
+    // The first card is the doors, locked: unlocking asks for a confirmation.
+    expect(sent).toHaveLength(0);
+    root.querySelector<HTMLFormElement>("dialog#confirm form")?.requestSubmit();
+    await settle(el);
+    expect(sent).toEqual(["unlock"]);
     expect(a11yProblems(root)).toEqual([]);
   });
 

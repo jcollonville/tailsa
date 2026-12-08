@@ -15,6 +15,8 @@ export interface Confirmation {
   typed?: { label: string; expected: string };
   password?: boolean;
   error?: string;
+  /** Give the initial focus to Annuler instead of the action (critical car commands). */
+  focusCancel?: boolean;
   run: (password: string) => Promise<void>;
 }
 
@@ -54,10 +56,13 @@ export function confirmDialog(host: ConfirmHost, busy: boolean): TemplateResult 
     void pending.run(password);
   };
   const cancel = () => {
+    // Close first so the "close" listener gives the focus back to the opener.
+    host.shadowRoot?.querySelector<HTMLDialogElement>("dialog#confirm")?.close();
     host.confirmation = null;
     host.requestUpdate();
   };
-  return html`<dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-message" @cancel=${cancel}>
+  return html`<dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-message"
+    data-focus-cancel=${pending.focusCancel === true ? "true" : nothing} @cancel=${cancel}>
     <form method="dialog" @submit=${submit}>
       <h2 id="confirm-title">${pending.title}</h2>
       <p id="confirm-message">${pending.message}</p>
@@ -78,7 +83,7 @@ export function confirmDialog(host: ConfirmHost, busy: boolean): TemplateResult 
         : nothing}
       <div class="actions">
         <button type="submit" class=${pending.danger ? "danger" : "primary"} ?disabled=${busy}>${pending.confirmLabel}</button>
-        <button type="button" @click=${cancel}>${t("confirm.cancel")}</button>
+        <button type="button" class="cancel" @click=${cancel}>${t("confirm.cancel")}</button>
       </div>
     </form>
   </dialog>`;
@@ -91,7 +96,11 @@ export function openDialog(root: ShadowRoot | null, opener: HTMLElement | null):
   if (typeof dialog.showModal === "function") dialog.showModal();
   else dialog.setAttribute("open", "");
   dialog.addEventListener("close", () => opener?.focus(), { once: true });
-  (dialog.querySelector<HTMLElement>("#confirm-typed, #confirm-password") ?? dialog.querySelector<HTMLElement>("button.danger, button.primary"))?.focus();
+  const initial =
+    dialog.querySelector<HTMLElement>("#confirm-typed, #confirm-password") ??
+    (dialog.dataset["focusCancel"] === "true" ? dialog.querySelector<HTMLElement>("button.cancel") : null) ??
+    dialog.querySelector<HTMLElement>("button.danger, button.primary");
+  initial?.focus();
 }
 
 /**

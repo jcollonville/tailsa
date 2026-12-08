@@ -9,7 +9,7 @@
 //! public (it is printed by `keytool -list -v` and readable in any APK), so it
 //! lives here: a new signing key is a pull request, not a server setting.
 
-/// Android package of the Tailsa app (`android/twa-manifest.json` in tailsa-app).
+/// Android package of the Tailsa app (`web/android/twa-manifest.json`).
 pub(crate) const PACKAGE: &str = "fr.b612.tailsa";
 
 /// SHA-256 fingerprints of the Tailsa signing certificates, upper-case `AA:BB:…`
@@ -45,7 +45,7 @@ pub(crate) fn assetlinks() -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{FINGERPRINTS, assetlinks, is_fingerprint};
+    use super::{FINGERPRINTS, PACKAGE, assetlinks, is_fingerprint};
 
     const A: &str = "E6:C5:0B:97:E5:24:4F:EF:CB:1B:E5:78:E7:A5:E4:00:BD:80:70:C9:B6:DB:54:21:0D:92:FD:7E:45:53:0B:B8";
 
@@ -74,6 +74,26 @@ mod tests {
         ] {
             assert!(!is_fingerprint(bad), "{bad}");
         }
+    }
+
+    /// The app and the server live in one repository: the package and the certificates
+    /// the Android build is checked against must be the ones served here.
+    #[test]
+    fn matches_the_android_app_manifest() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../web/android/twa-manifest.json"
+        );
+        let text = std::fs::read_to_string(path).expect("web/android/twa-manifest.json");
+        let manifest: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
+        assert_eq!(manifest["packageId"], PACKAGE);
+        let listed: Vec<&str> = manifest["fingerprints"]
+            .as_array()
+            .expect("fingerprints")
+            .iter()
+            .map(|entry| entry["value"].as_str().expect("fingerprint value"))
+            .collect();
+        assert_eq!(listed, FINGERPRINTS);
     }
 
     #[test]

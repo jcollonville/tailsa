@@ -3,11 +3,24 @@ name: image
 # Multi-arch server image (linux/amd64 and linux/arm64, each built natively), with
 # SBOM and provenance attestations and a keyless cosign signature. Version tags
 # (v1.2.3) also publish a GitHub release with the deploy files attached.
+#
+# On main, only commits that touch the logger publish it (paths below): a web/ change
+# publishes tailsa-web (web-image.yml) and no logger image, so `sha-<sha>` exists only
+# for those commits. Path filters do not apply to tags: a v* tag always publishes.
 
 on:
   push:
     branches: [main]
     tags: ["v*"]
+    paths:
+      - "server/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".dockerignore"
+      - ".github/workflows/image.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read

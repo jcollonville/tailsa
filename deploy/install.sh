@@ -33,18 +33,12 @@ docker compose version >/dev/null 2>&1 || die "the Docker Compose plugin is miss
 mkdir -p "$DIR"
 cd "$DIR"
 
-ROOT_RAW="${TESLA_LOGGER_ROOT_RAW:-https://raw.githubusercontent.com/jcollonville/tesla-rs/main}"
 for f in docker-compose.yml Caddyfile; do
     if [ ! -f "$f" ]; then
         say "downloading $f"
         curl -fsSL "$REPO_RAW/$f" -o "$f" || die "could not download $f"
     fi
 done
-pin=$(curl -fsSL "$ROOT_RAW/web.lock" | grep -v '^#' | tr -d '[:space:]') || die "could not download web.lock"
-case $pin in
-    ghcr.io/jcollonville/tailsa-web@sha256:*) ;;
-    *) die "web.lock has no Tailsa image pinned by digest" ;;
-esac
 
 if [ -f .env ]; then
     say ".env already exists: keeping it."
@@ -65,8 +59,9 @@ POSTGRES_PASSWORD=$(random_hex 24)
 # Required: the logger image, e.g. sha-<full commit sha> (see the image workflow) or sha256:<digest>.
 # No default: an unpinned `latest` is never chosen for you.
 TESLA_LOGGER_VERSION=
-# The Tailsa UI image, pinned by digest. A front release changes only this line.
-TAILSA_WEB_IMAGE=$pin
+# Required: the Tailsa UI image pinned by digest, ghcr.io/jcollonville/tailsa-web@sha256:<64 hex>
+# (the "web image" workflow writes it in its run summary). A front release changes only this line.
+TAILSA_WEB_IMAGE=
 BACKUP_KEEP_DAYS=14
 ENV
 fi
@@ -75,7 +70,8 @@ mkdir -p backups
 chmod 700 backups
 
 grep -Eq '^TESLA_LOGGER_VERSION=.+' .env || die "set TESLA_LOGGER_VERSION in .env (e.g. sha-<full commit sha>); there is no default"
-grep -q '^TAILSA_WEB_IMAGE=' .env || die "add TAILSA_WEB_IMAGE=$pin to .env (the UI is no longer built locally)"
+grep -Eq '^TAILSA_WEB_IMAGE=ghcr\.io/jcollonville/tailsa-web@sha256:[0-9a-f]{64}$' .env \
+    || die "set TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest> in .env (digest from the web image workflow summary, or: docker buildx imagetools inspect ghcr.io/jcollonville/tailsa-web:main); there is no default"
 
 say "starting tesla-logger…"
 docker compose pull

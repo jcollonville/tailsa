@@ -1,0 +1,53 @@
+{
+  "packageId": "fr.b612.tailsa",
+  "host": "tsla.b-612.fr",
+  "name": "Tailsa",
+  "launcherName": "Tailsa",
+  "display": "standalone",
+  "themeColor": "#FFFFFF",
+  "themeColorDark": "#16181d",
+  "navigationColor": "#FFFFFF",
+  "navigationColorDark": "#16181d",
+  "navigationDividerColor": "#E3E4E6",
+  "navigationDividerColorDark": "#2A2E35",
+  "backgroundColor": "#f2f3f5",
+  "enableNotifications": false,
+  "startUrl": "/",
+  "iconUrl": "https://tsla.b-612.fr/icons/icon-512.png",
+  "maskableIconUrl": "https://tsla.b-612.fr/icons/maskable-512.png",
+  "monochromeIconUrl": "https://tsla.b-612.fr/icons/monochrome-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "tailsa"
+  },
+  "appVersionName": "1",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-core-1.28.0",
+  "webManifestUrl": "https://tsla.b-612.fr/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://tsla.b-612.fr/",
+  "minSdkVersion": 24,
+  "orientation": "default",
+  "fingerprints": [
+    {
+      "name": "tailsa-release",
+      "value": "E6:C5:0B:97:E5:24:4F:EF:CB:1B:E5:78:E7:A5:E4:00:BD:80:70:C9:B6:DB:54:21:0D:92:FD:7E:45:53:0B:B8"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "protocolHandlers": [],
+  "fileHandlers": [],
+  "launchHandlerClientMode": "",
+  "displayOverride": [],
+  "appVersion": "1"
+}

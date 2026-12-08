@@ -38,7 +38,7 @@ RUST_LOG="${RUST_LOG:-info,tesla_logger=debug}"
 # server; FRONT_MODE=dist builds Tailsa and lets the server serve it; FRONT_MODE=none
 # starts the server only.
 FRONT_MODE="${FRONT_MODE:-vite}"
-TAILSA_DIR="${TAILSA_DIR:-${ROOT}/../tailsa-app}"
+TAILSA_DIR="${TAILSA_DIR:-${ROOT}/web}"
 # Use "localhost": browsers accept the server's Secure cookies there over plain HTTP.
 WEB_HOST="${WEB_HOST:-localhost}"
 WEB_PORT="${WEB_PORT:-5173}"
@@ -75,7 +75,7 @@ case "$DB_MODE" in
   *) die "DB_MODE must be docker or external" ;;
 esac
 if [ "$FRONT_MODE" != none ] && [ ! -f "${TAILSA_DIR}/package.json" ]; then
-  die "Tailsa not found in ${TAILSA_DIR} (clone jcollonville/tailsa-app there or set TAILSA_DIR)"
+  die "Tailsa not found in ${TAILSA_DIR} (web/ of this repository, or set TAILSA_DIR)"
 fi
 
 mkdir -p "${DATA_DIR}/logs" "${DATA_DIR}/data"

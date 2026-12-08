@@ -1,0 +1,94 @@
+import { defineConfig, type Plugin } from "vite";
+import { readFileSync } from "node:fs";
+import { tokensCss } from "./src/theme/tokens.ts";
+import { versionInfo } from "./scripts/version.ts";
+
+const TOKENS_ID = "virtual:tailsa-tokens.css";
+
+/** Emits the colour tokens from `src/theme/tokens.ts` as a CSS file. */
+function tokens(): Plugin {
+  return {
+    name: "tailsa-tokens",
+    resolveId(id) {
+      return id === TOKENS_ID ? `\0${TOKENS_ID}` : undefined;
+    },
+    load(id) {
+      return id === `\0${TOKENS_ID}` ? tokensCss() : undefined;
+    },
+  };
+}
+
+/** Writes dist/version.json, which the server reports in /api/v1/info. */
+function version(): Plugin {
+  return {
+    name: "tailsa-version",
+    apply: "build",
+    generateBundle() {
+      const pkg = JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8")) as { version: string };
+      this.emitFile({
+        type: "asset",
+        fileName: "version.json",
+        source: `${JSON.stringify(versionInfo(pkg.version, process.env["TAILSA_REVISION"]))}\n`,
+      });
+    },
+  };
+}
+
+/**
+ * Emits dist/sw.js from sw/service-worker.js. The cache name carries the package
+ * version and the revision, so every release replaces the previous cache.
+ */
+function serviceWorker(): Plugin {
+  return {
+    name: "tailsa-service-worker",
+    apply: "build",
+    generateBundle() {
+      const pkg = JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8")) as { version: string };
+      const revision = (process.env["TAILSA_REVISION"] ?? "dev").slice(0, 12).replace(/[^0-9A-Za-z.-]/g, "");
+      const stamp = revision === "dev" ? String(Date.now()) : revision;
+      const source = readFileSync(new URL("sw/service-worker.js", import.meta.url), "utf8").replace(
+        "__TAILSA_CACHE__",
+        `tailsa-${pkg.version}-${stamp}`,
+      );
+      this.emitFile({ type: "asset", fileName: "sw.js", source });
+    },
+  };
+}
+
+const devServer = process.env["TAILSA_DEV_SERVER"] ?? "http://127.0.0.1:4000";
+
+// Served by the tesla-rs server at the root. The build must not need any inline
+// script or style: the server CSP is `script-src 'self' 'nonce-…'; style-src 'self'`.
+export default defineConfig({
+  base: "/",
+  plugins: [tokens(), version(), serviceWorker()],
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    target: "es2022",
+    sourcemap: false,
+    // MapLibre (≈1.1 MB) is loaded on demand by the drive and charge maps only.
+    chunkSizeWarningLimit: 1200,
+    assetsInlineLimit: 0,
+    modulePreload: { polyfill: false },
+  },
+  // Same Host-preserving proxy for `npm run dev` and `npm run prod` (preview).
+  server: {
+    proxy: {
+      // Keep the browser Host (e.g. localhost:5174). A string target would set
+      // changeOrigin: true, rewrite Host to the backend, and tesla-rs would reject
+      // POSTs as cross-origin (Origin still points at the Vite page).
+      "/api": { target: devServer, changeOrigin: false },
+      "/tiles": { target: devServer, changeOrigin: false },
+      // Install wizard polls this until the logger leaves setup mode.
+      "/healthz": { target: devServer, changeOrigin: false },
+    },
+  },
+  preview: {
+    proxy: {
+      "/api": { target: devServer, changeOrigin: false },
+      "/tiles": { target: devServer, changeOrigin: false },
+      "/healthz": { target: devServer, changeOrigin: false },
+    },
+  },
+});

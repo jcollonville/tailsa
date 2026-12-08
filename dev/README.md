@@ -1,13 +1,12 @@
 # Local development stack
 
-Ubuntu setup, daily workflow, `web.lock` and image publishing: [CONTRIBUTING.md](../CONTRIBUTING.md).
+Ubuntu setup, daily workflow, CI path filters and image publishing: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 Two scripts run the whole project on one machine, with test data. They need
-Rust, Node.js 22 or newer, curl and Docker (or a Postgres you already run), and
-the Tailsa repository next to this one (`../tailsa-app`, or set `TAILSA_DIR`).
+Rust, Node.js 22 or newer, curl and Docker (or a Postgres you already run).
+Tailsa is `web/` in this repository.
 
 ```bash
-git clone https://github.com/jcollonville/tailsa-app.git ../tailsa-app
 dev/up.sh       # Postgres + tesla-logger + Tailsa (Vite); Ctrl-C stops them
 dev/seed.sh     # in another terminal: test data and two users
 ```
@@ -33,7 +32,7 @@ environment.
 | `CARGO_PROFILE` | `dev` | `dev` or `release` build |
 | `RUST_LOG` | `info,tesla_logger=debug` | Server log filter |
 | `FRONT_MODE` | `vite` | `vite` (hot reload, proxied to the server), `dist` (built and served by the server) or `none` |
-| `TAILSA_DIR` | `../tailsa-app` | Tailsa checkout |
+| `TAILSA_DIR` | `web` | Tailsa sources |
 | `WEB_HOST`, `WEB_PORT` | `localhost`, `5173` | Vite address |
 | `DATA_DIR` | `.dev` | Database volume, keys, logs (`.dev/logs/server.log`, `web.log`) |
 | `ADMIN_PASSWORD` | `tailsa-dev-password` | First admin's password on an empty database |

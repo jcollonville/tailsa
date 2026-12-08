@@ -1,0 +1,108 @@
+/*
+ * Layout and type tokens (colours are generated from tokens.ts).
+ * Mobile first: the base sizes are the phone sizes; clamp() grows them a little
+ * on wide screens. Sizes are in rem so the user's text size setting scales everything.
+ */
+:root {
+  --ts-font: "Geist Variable", Geist, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --ts-font-num: var(--ts-font);
+
+  --ts-text-xs: 0.75rem;
+  --ts-text-sm: 0.875rem;
+  --ts-text-base: 1rem;
+  --ts-text-lg: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
+  --ts-text-xl: clamp(1.1875rem, 1.1rem + 0.4vw, 1.5rem);
+  --ts-text-2xl: clamp(1.5rem, 1.3rem + 1vw, 2.25rem);
+  --ts-text-figure: clamp(1.375rem, 1.2rem + 0.9vw, 2rem);
+  --ts-text-hero: clamp(3rem, 2.4rem + 3.5vw, 5rem);
+
+  --ts-space-1: 4px;
+  --ts-space-2: 8px;
+  --ts-space-3: 12px;
+  --ts-space-4: 16px;
+  --ts-space-5: 24px;
+  --ts-space-6: 32px;
+  --ts-space-7: 48px;
+
+  --ts-radius-sm: 10px;
+  --ts-radius: 18px;
+  --ts-radius-lg: 26px;
+  --ts-radius-pill: 999px;
+
+  --ts-shadow-1: 0 1px 2px rgb(16 18 27 / 5%), 0 2px 8px rgb(16 18 27 / 4%);
+  --ts-shadow-2: 0 12px 32px rgb(16 18 27 / 12%), 0 2px 8px rgb(16 18 27 / 6%);
+  --ts-hairline: color-mix(in srgb, var(--ts-text) 9%, transparent);
+
+  --ts-content: 1120px;
+  --ts-narrow: 720px;
+  --ts-gutter: clamp(14px, 4vw, 40px);
+  /* Gap between the blocks of a page, and the padding inside a card. */
+  --ts-gap: 16px;
+  --ts-pad: 16px;
+  --ts-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ts-spring: cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+/* Dark surfaces separate by their hairline; shadows would only muddy them. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ts-shadow-1: none;
+    --ts-shadow-2: 0 16px 40px rgb(0 0 0 / 55%);
+    --ts-hairline: color-mix(in srgb, var(--ts-text) 11%, transparent);
+  }
+}
+:root[data-theme="dark"] {
+  --ts-shadow-1: none;
+  --ts-shadow-2: 0 16px 40px rgb(0 0 0 / 55%);
+  --ts-hairline: color-mix(in srgb, var(--ts-text) 11%, transparent);
+}
+
+/* Phones: tighter blocks and slightly smaller small-text tokens, so a screen holds more. */
+@media (max-width: 639.98px) {
+  :root {
+    --ts-text-xs: 0.6875rem;
+    --ts-text-sm: 0.8125rem;
+    --ts-text-lg: 1.0625rem;
+    --ts-gap: 10px;
+    --ts-pad: 14px;
+    --ts-radius: 16px;
+    --ts-radius-lg: 22px;
+  }
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--ts-bg);
+  color: var(--ts-text);
+  font-family: var(--ts-font);
+  line-height: 1.5;
+  font-feature-settings: "ss01";
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  text-rendering: optimizeLegibility;
+}
+
+/*
+ * Text size chosen in Settings (`data-text-size` on <html>, applied before the first paint by
+ * /text-size.js). One root font-size: every rem follows. Percentages of the browser's default,
+ * so the browser or OS text size and zoom still apply. Moyen (the default) is one step
+ * (6.25 % = 1 px) below the former 16 px root; Grand is that former size.
+ */
+:root {
+  --ts-root-font-size: 93.75%;
+}
+:root[data-text-size="xsmall"] {
+  --ts-root-font-size: 81.25%;
+}
+:root[data-text-size="small"] {
+  --ts-root-font-size: 87.5%;
+}
+:root[data-text-size="large"] {
+  --ts-root-font-size: 100%;
+}
+html {
+  font-size: var(--ts-root-font-size);
+}

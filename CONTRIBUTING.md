@@ -29,8 +29,7 @@ cargo install cargo-deny cargo-audit --locked
 MSRV du workspace : 1.88 (`rust-version` dans `Cargo.toml`). La CI et `rust-toolchain.toml` pinent 1.99.1.
 
 ```bash
-git clone https://github.com/jcollonville/tesla-rs.git
-git clone https://github.com/jcollonville/tailsa-app.git   # à côté : ../tailsa-app
+git clone https://github.com/jcollonville/tesla-rs.git   # serveur (server/, crates/) et Tailsa (web/)
 cd tesla-rs
 ```
 
@@ -78,9 +77,9 @@ Ne pas pousser sur `main`. Deux push directs récents (`wip`, `611c329`) ont cas
 
 1. Partir de `main` à jour, branche courte, un sujet : `feat/…`, `fix/…`, `docs/…`.
 2. TDD : un test qui échoue, le minimum pour le faire passer, puis refactor. Les tests ne contactent pas Tesla (serveur mock).
-3. Commits descriptifs, dans le style du journal existant (`fix(ci): …`, `web.lock : Tailsa <sha>`, `Télémétrie : …`). Pas de `wip` sur une branche destinée à la revue.
+3. Commits descriptifs, dans le style du journal existant (`fix(ci): …`, `web: …`, `Télémétrie : …`). Pas de `wip` sur une branche destinée à la revue.
 4. Avant chaque push : `dev/check.sh` (mêmes jobs que `.github/workflows/ci.yml`).
-5. PR vers `main`, description en français, CI verte, **squash merge**.
+5. PR vers `main`, description en français, CI verte (check `ci-ok`), **squash merge** (exception : une PR qui importe un historique avec `git subtree` se fusionne par **merge commit**, sinon l'historique importé est perdu).
 
 Hook pre-push optionnel :
 
@@ -100,9 +99,10 @@ Enchaîne, dans l'ordre de la CI :
 - `cargo +1.88.0 check --workspace --all-targets --locked`
 - dans `ui/` : `npm ci`, `npm test`, `npm run build`, puis `git diff --exit-code -- ui/dist`
 - `cargo deny check` et `cargo audit`
-- build local des images logger + sidecar Tailsa (`push: false`), comme le job `docker` de la CI
+- dans `web/` : `npm ci`, `npm run api:check` (types et contrat depuis `server/openapi.json`), `lint`, `typecheck`, `test`, `build`
+- build local de l'image logger et contrôle du compose (`push: false`), comme le job `docker` de la CI ; puis l'image `tailsa-web` et `docker/check-sidecar.sh`, comme le job `web-image`
 
-Options : `--skip-docker`, `--skip-msrv`, `--skip-ui`.
+Options : `--skip-docker`, `--skip-msrv`, `--skip-ui`, `--skip-web`.
 
 ### Migrations sqlx
 
@@ -112,32 +112,48 @@ En tête du fichier : objet, impact sur les données, et un rollback exécutable
 
 Toute migration passe par le DBA (salle Tailsa) **avant** le merge.
 
-## Tailsa : déploiement indépendant, `web.lock` et version d'API
+## Tailsa (`web/`) : déploiement indépendant et version d'API
 
-tesla-logger ne sert plus l'UI. Le front de production est l'image `ghcr.io/jcollonville/tailsa-web` (serveur statique autonome et durci, publié par `tailsa-app`), déployée telle quelle par le service Compose `tailsa`, **épinglée par digest** dans `TAILSA_WEB_IMAGE` (`.env` de l'hôte). Aucun build tesla-rs n'intervient : une release front = changer ce digest et `docker compose up -d tailsa` ; retour arrière = le digest précédent. En local, `dev/up.sh` (mode `vite`) sert le checkout `../tailsa-app`.
+Tailsa vit dans `web/` (importé de `jcollonville/tailsa-app` avec son historique, `git subtree`) : SPA Lit + TypeScript, `web/Dockerfile`, `web/docker/` (Caddyfile, entrypoint, `check-sidecar.sh`), application Android TWA dans `web/android/`. `ui/` reste le paquet npm des composants Home Assistant.
 
-`web.lock` (une ligne non commentée, digest d'index multi-arch) n'est plus qu'une **référence « testé ensemble »** pour les releases groupées, et le premier pin d'une nouvelle installation (`deploy/install.sh`). La CI vérifie seulement que l'image existe.
+tesla-logger ne sert pas l'UI. Le front de production est l'image `ghcr.io/jcollonville/tailsa-web` (serveur statique autonome et durci, publiée par [`.github/workflows/web-image.yml`](.github/workflows/web-image.yml)), déployée telle quelle par le service Compose `tailsa`, **épinglée par digest** dans `TAILSA_WEB_IMAGE` (`.env` de l'hôte, sans valeur par défaut). Une release front = changer ce digest et `docker compose up -d tailsa` ; retour arrière = le digest précédent. En local, `dev/up.sh` (mode `vite`) sert `web/`.
+
+Contrat : `web/` n'a pas de copie de l'OpenAPI. `npm run api:check` régénère `web/src/api/schema.d.ts` depuis `server/openapi.json` **du même commit** (aucune différence admise) et vérifie majeur et mineur contre `web/src/api/version.ts`. Un changement d'API côté serveur doit donc régénérer `schema.d.ts` dans la même PR (`cd web && npm run api:generate`), et la CI web tourne dès que `server/openapi.json` change.
 
 Version d'API (`server/src/http/contract.rs`, publiée par `GET /api/v1/info` et dans `info.version` de `server/openapi.json`) :
 
 - changement **additif** (route, champ de réponse, paramètre ou champ d'entrée optionnel, valeur d'enum en entrée ; en sortie seulement si Tailsa la tolère) : incrémenter `API_MINOR`, puis `UPDATE_OPENAPI=1 cargo test -p tesla-logger committed_openapi_json` ;
 - changement **incompatible** (suppression ou renommage, champ requis ajouté en entrée, type ou sémantique modifiés, route restreinte) : incrémenter `API_VERSION` et remettre `API_MINOR` à 0 ; à éviter, préférer ajouter puis déprécier ;
-- ordre : une modification qui touche le back et le front se déploie **back d'abord** (rétrocompatible), puis le front (voir `docs/ARCHITECTURE.md`, « Déploiement découplé du front »).
+- ordre : une modification qui touche le back et le front se fait dans **une seule PR**, mais se déploie **back d'abord** (rétrocompatible), puis le front : un navigateur peut garder l'ancien front et un front peut précéder un logger pas encore redéployé.
 
-## Images tesla-logger
+## CI et filtres de chemins
 
-Workflow [`.github/workflows/image.yml`](.github/workflows/image.yml), déclenché uniquement par :
+Un seul workflow, [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Le job `changes` (`dorny/paths-filter`, épinglé par SHA) classe le diff :
 
-- un **push sur `main`** (après merge) ;
-- un tag `v*`.
+| Filtre | Chemins | Jobs |
+| --- | --- | --- |
+| `server` | `server/**`, `crates/**`, `examples/**`, `Cargo.*`, `rust-toolchain.toml`, `deny.toml`, `.cargo/**`, `deploy/**`, `.dockerignore`, `web/android/twa-manifest.json`, `ci.yml` | `test`, `msrv`, `supply-chain`, `docker` |
+| `ui` | `ui/**`, `ci.yml` | `ui` |
+| `web` | `web/**`, **`server/openapi.json`**, `ci.yml`, `android.yml` | `web`, `web-image` |
 
-Un push de branche ou une PR ne publie pas d'image. La CI de PR construit l'image (`push: false`) pour valider le Dockerfile du logger, le compose et l'existence du digest de `web.lock`. Pas de filtre de chemins : tout push sur `main` publie, y compris un changement de documentation.
+Les autres jobs sont sautés. Le job **`ci-ok`** tourne toujours : rouge si un job a échoué ou a été annulé, vert si tout est vert ou sauté. C'est **le seul check à rendre obligatoire** dans la protection de `main` (nom : `ci-ok`). `android.yml` est filtré au niveau du workflow (`web/android/**`…) : jamais obligatoire.
+
+## Images publiées
+
+Un push de branche ou une PR ne publie rien. Sur `main`, chaque image n'est publiée que par les commits qui la touchent (filtres `paths` du workflow ; les tags `v*` publient toujours les deux) :
+
+- [`image.yml`](.github/workflows/image.yml) → `ghcr.io/jcollonville/tesla-logger` (`server/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `.dockerignore`) ;
+- [`web-image.yml`](.github/workflows/web-image.yml) → `ghcr.io/jcollonville/tailsa-web` (`web/**` sauf `web/android/**`, `web/e2e/**`, `web/docs/**`, `*.md`) ; tags `main`, `<sha complet>` sans préfixe, `X.Y.Z` sur `v*` ; digest d'index dans le résumé du run.
+
+Conséquence : `tesla-logger:sha-<sha>` n'existe que pour un commit qui change le serveur, `tailsa-web:<sha>` que pour un commit qui change le front.
+
+### tesla-logger
 
 Build natif `linux/amd64` et `linux/arm64`, manifest multi-arch, attestations SBOM/provenance, signature cosign keyless. Un échec d'architecture annule le lot (`fail-fast`).
 
 | Tag | Quand |
 | --- | --- |
-| `main` | push sur `main` |
+| `main` | push sur `main` qui touche le serveur |
 | `sha-<sha complet>` | chaque publication |
 | `latest`, semver (`1.2.3`, `1.2`, `1`) | uniquement les tags `v*` |
 | Release GitHub (fichiers `deploy/`) | tags `v*` |
@@ -149,6 +165,9 @@ gh run list -R jcollonville/tesla-rs --workflow=image --branch=main --limit 5
 gh run view <id> -R jcollonville/tesla-rs
 # digest d'index multi-arch (celui à épingler au déploiement) :
 docker buildx imagetools inspect ghcr.io/jcollonville/tesla-logger:sha-$(git rev-parse HEAD)
+# front :
+gh run list -R jcollonville/tesla-rs --workflow=web-image --branch=main --limit 5
+docker buildx imagetools inspect ghcr.io/jcollonville/tailsa-web:$(git rev-parse HEAD)
 ```
 
 Rien n'est déployé automatiquement. Le déploiement est du ressort de sysadmin, après un go.

@@ -659,9 +659,22 @@ async fn oauth_callback(request: axum::extract::Request) -> Response {
     let Some(target) = hop_target(query) else {
         return oauth_text(StatusCode::BAD_REQUEST, "missing oauth state");
     };
-    // Same-origin hop so the Strict session cookie is sent (it was not on the
-    // cross-site return from auth.tesla.com). A 302 is enough; no HTML page.
-    let mut response = Redirect::to(&target).into_response();
+    let target = escape_attr(&target);
+    let html = format!(
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\"><meta http-equiv=\"refresh\" content=\"0; url={target}\"><title>Continue</title></head><body><p><a href=\"{target}\">Continue</a></p></body></html>"
+    );
+    // A 200 page rather than a 3xx: a redirect keeps the cross-site context of the
+    // return from auth.tesla.com, so the SameSite=Strict session cookie would not be
+    // sent. The meta refresh starts a new same-origin navigation. No script or style.
+    let mut response = (
+        StatusCode::OK,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/html; charset=utf-8"),
+        )],
+        html,
+    )
+        .into_response();
     stamp_oauth(&mut response);
     response
 }
@@ -803,6 +816,15 @@ fn oauth_text(status: StatusCode, message: &'static str) -> Response {
     let mut response = (status, message).into_response();
     stamp_oauth(&mut response);
     response
+}
+
+fn escape_attr(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 /// Forget the Fleet tokens and stop telemetry; vehicle data stays.
@@ -1207,22 +1229,29 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(response.status(), StatusCode::OK);
         assert_unlogged(&response);
-        let location = response
+        // A 200 page, not a 3xx: the browser starts a fresh same-origin navigation
+        // from the page, so the SameSite=Strict session cookie goes with it.
+        assert!(!response.headers().contains_key(header::LOCATION));
+        let content_type = response
             .headers()
-            .get(header::LOCATION)
+            .get(header::CONTENT_TYPE)
             .unwrap()
             .to_str()
             .unwrap();
-        assert!(location.starts_with("/auth/callback/complete?"), "{location}");
-        assert!(location.contains("state=state-value"), "{location}");
+        assert!(content_type.starts_with("text/html"), "{content_type}");
+        let body = body_string(response).await;
+        assert!(body.contains("http-equiv=\"refresh\""), "{body}");
+        assert!(body.contains("/auth/callback/complete?"), "{body}");
+        assert!(body.contains("state=state-value"), "{body}");
         assert!(
-            location.contains("%3Cscript") || location.contains("%3cscript"),
-            "{location}"
+            body.contains("%3Cscript") || body.contains("%3cscript"),
+            "{body}"
         );
-        assert!(!location.contains("<script"), "{location}");
-        assert!(!location.contains("https://evil.example"), "{location}");
+        assert!(!body.contains("<script"), "{body}");
+        assert!(!body.contains("https://evil.example"), "{body}");
+        assert!(!body.contains("sign in to the logger first"), "{body}");
     }
 
     #[tokio::test]

@@ -159,7 +159,6 @@ pub(crate) fn valid_domain(domain: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
 }
 
-
 pub(crate) struct Wizard {
     pool: PgPool,
     key: EncryptionKey,
@@ -292,6 +291,8 @@ pub(crate) async fn setup_submit(
     if !crypto::constant_time_eq(normalized_code(&form.code).as_bytes(), expected.as_bytes()) {
         *attempts += 1;
         tracing::warn!(attempts = *attempts, "setup: wrong setup code");
+        // Free the lock before the delay: it must not queue the administrator.
+        drop(attempts);
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         return json_error(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -308,7 +309,13 @@ pub(crate) async fn setup_submit(
 }
 
 fn json_error(status: StatusCode, error: &'static str) -> Response {
-    (status, Json(ErrorBody { error: error.into() })).into_response()
+    (
+        status,
+        Json(ErrorBody {
+            error: error.into(),
+        }),
+    )
+        .into_response()
 }
 
 fn setup_code() -> Result<String, AppError> {
@@ -647,6 +654,36 @@ mod tests {
         assert_eq!(map["TESLA_CLIENT_ID"], "client-from-test");
         assert_eq!(map["TESLA_CLIENT_SECRET"], "secret-from-test");
         assert!(map["TESLA_FLEET_AUDIENCE"].contains("eu"));
+    }
+
+    #[tokio::test]
+    async fn a_wrong_code_does_not_hold_the_lock_while_it_waits() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://localhost/unused")
+            .unwrap();
+        let wizard = test_wizard(
+            pool,
+            Needs {
+                tesla: false,
+                admin: true,
+                domain: None,
+            },
+            "AAAA-BBBB-CCCC-DDDD-EEEE",
+        );
+        let form = SetupForm {
+            code: "wrong".into(),
+            ..SetupForm::default()
+        };
+        let pending = tokio::spawn(setup_submit(State(Arc::clone(&wizard)), Json(form)));
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        // The failed attempt is counted and is still being delayed, but a later
+        // submission (the legitimate administrator) is not queued behind it.
+        let attempts = wizard
+            .attempts
+            .try_lock()
+            .expect("lock must be free during the delay");
+        assert_eq!(*attempts, 1);
+        assert!(!pending.is_finished());
     }
 
     #[tokio::test]

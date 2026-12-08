@@ -132,3 +132,9 @@ jobs:
       - if: steps.web.outputs.image != 'scratch'
         name: Tailsa sidecar serves index.html
         run: docker run --rm --entrypoint /bin/sh tesla-logger-tailsa:ci -c 'test -f /srv/index.html && cat /srv/version.json'
+      - if: steps.web.outputs.image != 'scratch'
+        name: Tailsa sidecar security headers and routes
+        run: |
+          docker run -d --name tailsa-ci -p 8080:80 -e TESLA_DOMAIN=tesla.example.com tesla-logger-tailsa:ci
+          for _ in $(seq 1 20); do curl -fs -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+          deploy/check-sidecar.sh http://127.0.0.1:8080 tesla.example.com || { docker logs tailsa-ci; exit 1; }

@@ -6,6 +6,13 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 ## Unreleased
 
 ### Security
+- The Tailsa sidecar (`deploy/tailsa.Caddyfile`) sets the security headers the logger used to
+  put on the UI (CSP with no inline script or style, `X-Frame-Options`, `nosniff`,
+  `Referrer-Policy`, HSTS) and serves hashed assets as immutable and everything else with
+  `no-cache`; `deploy/check-sidecar.sh` checks them in CI. The sidecar needs `TESLA_DOMAIN`.
+- `/auth/callback` is a 200 page with a meta refresh again, not a redirect, so the
+  `SameSite=Strict` session cookie is sent on `/auth/callback/complete`.
+- A wrong setup code no longer holds the setup lock during its delay.
 - Sudo mode is gone: an admin's signed-in session is enough for admin writes (Fleet accounts,
   outbound settings, vehicle deletion, drive purge, Tesla sign-in, users, access, tokens).
   Five actions take the password again in the request (`current_password`): creating an API

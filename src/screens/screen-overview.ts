@@ -1,9 +1,11 @@
 import { css, html, nothing, type PropertyValues } from "lit";
-import { ApiError, type CommandName, type Summary } from "../api/client.js";
+import { ApiError, type CommandName, type Location, type Summary } from "../api/client.js";
 import { href, listRoute } from "../app/routes.js";
 import "../components/ts-battery.js";
 import "../components/ts-car-image.js";
 import "../components/ts-mini-map.js";
+import "../components/ts-overview-map.js";
+import { centreShift, markerTarget, type CarBox, type Size } from "../lib/map-offset.js";
 import { t } from "../i18n/i18n.js";
 import { duration, fmt, number, unit } from "../lib/format.js";
 import { tyreSummary } from "../lib/tyres.js";
@@ -72,22 +74,58 @@ export class ScreenOverview extends Screen {
         padding: var(--ts-pad);
         border-radius: var(--ts-radius-lg);
       }
-      /* Map and car side by side, the place on the whole width below: one link to the map page. */
+      /* The basemap fills the area behind the car, fading out to the right into the card; the car
+         (3/4 of the width, bottom-aligned) is drawn over it. The place is on the whole width below.
+         One link to the map page. */
       a.where {
         display: grid;
-        grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-        gap: var(--ts-space-2) var(--ts-space-3);
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--ts-space-2) 0;
         color: var(--ts-text);
         text-decoration: none;
       }
-      a.where ts-mini-map {
+      a.where .scene {
+        position: relative;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
         min-height: 128px;
+      }
+      a.where .map-layer {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        overflow: hidden;
+        /* Two gradients, one to the right and one to the bottom, kept only where both are opaque. */
+        -webkit-mask-image:
+          linear-gradient(to right, #000 0%, #000 22%, rgb(0 0 0 / 0.55) 55%, transparent 88%),
+          linear-gradient(to bottom, #000 0%, #000 45%, rgb(0 0 0 / 0.55) 70%, transparent 95%);
+        -webkit-mask-composite: source-in;
+        mask-image:
+          linear-gradient(to right, #000 0%, #000 22%, rgb(0 0 0 / 0.55) 55%, transparent 88%),
+          linear-gradient(to bottom, #000 0%, #000 45%, rgb(0 0 0 / 0.55) 70%, transparent 95%);
+        mask-composite: intersect;
+      }
+      a.where .map-layer > * {
         height: 100%;
         --mini-map-height: 100%;
         --mini-map-radius: 0;
       }
+      .side {
+        position: relative;
+        z-index: 1;
+        grid-column: 1;
+        grid-row: 1;
+        display: grid;
+        align-content: end;
+        justify-items: end;
+        justify-self: end;
+        width: 75%;
+        min-height: 128px;
+      }
+      .side ts-car-image {
+        width: 100%;
+      }
       a.where .label {
-        grid-column: 1 / -1;
         font-size: var(--ts-text-sm);
         font-weight: 600;
         line-height: 1.3;
@@ -97,17 +135,6 @@ export class ScreenOverview extends Screen {
       }
       a.where:focus-visible {
         outline-offset: 4px;
-      }
-      .side {
-        display: grid;
-        align-content: end;
-        justify-items: end;
-        min-height: 128px;
-      }
-      .side ts-car-image {
-        width: 112%;
-        max-width: 22rem;
-        margin-right: -4%;
       }
       .side .refresh {
         position: absolute;
@@ -127,8 +154,18 @@ export class ScreenOverview extends Screen {
           transform: rotate(360deg);
         }
       }
+      .caption {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--ts-space-3);
+      }
+      .caption .label {
+        min-width: 0;
+      }
       .odo {
         display: block;
+        flex: none;
         margin: 0;
         font-size: var(--ts-text-xs);
         color: var(--ts-muted);
@@ -477,10 +514,7 @@ export class ScreenOverview extends Screen {
           text-overflow: ellipsis;
           white-space: nowrap;
         }
-        a.where {
-          grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-        }
-        a.where ts-mini-map,
+        a.where .scene,
         .side {
           min-height: 168px;
         }
@@ -503,6 +537,10 @@ export class ScreenOverview extends Screen {
     sending: { state: true },
     confirmation: { state: true },
     toast: { state: true },
+    where: { state: true },
+    mapFailed: { state: true },
+    carBox: { state: true },
+    sceneSize: { state: true },
   };
 
   declare vehicle: number;
@@ -519,6 +557,15 @@ export class ScreenOverview extends Screen {
   private opener: HTMLElement | null = null;
   /** Small floating message about the last quick command (pending, sent or failed). */
   declare toast: Toast | null;
+  /** Last known position of the car, for the basemap; null when unknown (404) or not read yet. */
+  declare where: Location | null;
+  /** The basemap could not load (tiles off or unreachable): the drawn mini-map is shown instead. */
+  declare mapFailed: boolean;
+  /** Top-left corner of the car image inside the map area, measured after layout. */
+  declare carBox: CarBox | null;
+  /** Size of the map area, measured after layout. */
+  declare sceneSize: Size | null;
+  private sceneResize: ResizeObserver | null = null;
 
   private ptrStartY: number | null = null;
   private ptrDelta = 0;
@@ -538,10 +585,22 @@ export class ScreenOverview extends Screen {
     this.sending = "";
     this.confirmation = null;
     this.toast = null;
+    this.where = null;
+    this.mapFailed = false;
+    this.carBox = null;
+    this.sceneSize = null;
   }
 
   override updated() {
     if (this.confirmation !== null) openDialog(this.shadowRoot, this.opener);
+    this.measureCar();
+    const scene = this.shadowRoot?.querySelector(".scene") ?? null;
+    if (scene !== null && typeof ResizeObserver === "function" && this.sceneResize === null) {
+      this.sceneResize = new ResizeObserver(() => {
+        this.measureCar();
+      });
+      this.sceneResize.observe(scene);
+    }
   }
 
   override connectedCallback() {
@@ -555,6 +614,8 @@ export class ScreenOverview extends Screen {
     super.disconnectedCallback();
     for (const timer of this.followUps) clearTimeout(timer);
     this.followUps = [];
+    this.sceneResize?.disconnect();
+    this.sceneResize = null;
     this.removeEventListener("touchstart", this.onTouchStart);
     this.removeEventListener("touchmove", this.onTouchMove);
     this.removeEventListener("touchend", this.onTouchEnd);
@@ -567,7 +628,7 @@ export class ScreenOverview extends Screen {
   async refresh(options: RefreshOptions = {}) {
     const quiet = options.quiet === true;
     const vehicle = this.vehicle;
-    const load = await this.fetch((api) => api.summary(vehicle));
+    const [load] = await Promise.all([this.fetch((api) => api.summary(vehicle)), this.loadWhere(vehicle)]);
     if (vehicle !== this.vehicle) return;
     if (!quiet) void this.checkControls(vehicle);
     this.load = this.settle(this.load, load, quiet);
@@ -658,6 +719,71 @@ export class ScreenOverview extends Screen {
     }
   }
 
+  /**
+   * The trips' basemap behind the car when the car's position is known and the tiles load;
+   * otherwise the mini-map drawn by the server (no tiles, no coordinates).
+   */
+  private basemap(car: Summary) {
+    const where = this.where;
+    if (where === null || this.mapFailed) {
+      return html`<ts-mini-map
+        .model=${car.mini_map}
+        place=${car.place?.name ?? ""}
+        style=${this.fallbackShift(car)}
+        aria-hidden="true"
+      ></ts-mini-map>`;
+    }
+    return html`<ts-overview-map
+      .point=${[where.longitude, where.latitude] satisfies [number, number]}
+      .heading=${where.heading_deg ?? null}
+      .car=${car.image_url ? this.carBox : null}
+      @ts-map-failed=${() => {
+        this.mapFailed = true;
+      }}
+    ></ts-overview-map>`;
+  }
+
+  /**
+   * The drawn mini-map is centred on the car; when the car image covers that centre, shift the
+   * drawing to the same target point as the basemap marker.
+   */
+  private fallbackShift(car: Summary): string {
+    if (!car.image_url || this.carBox === null || this.sceneSize === null) return "";
+    const shift = centreShift(this.sceneSize, markerTarget(this.sceneSize, this.carBox));
+    return `translate: ${shift.x.toFixed(1)}px ${shift.y.toFixed(1)}px`;
+  }
+
+  /** Reads the car's position for the basemap. Unknown position (404) keeps the drawn mini-map. */
+  private async loadWhere(vehicle: number) {
+    const api = this.api;
+    if (api === null) return;
+    try {
+      const where = await api.location(vehicle);
+      if (vehicle === this.vehicle) this.where = where;
+    } catch {
+      // Unknown position (404) or a failed read: the drawn mini-map is shown. A signed-out
+      // session is reported by the summary read.
+      if (vehicle === this.vehicle) this.where = null;
+    }
+  }
+
+  /** Measures where the car image starts over the map, so the position marker is kept out of it. */
+  private measureCar() {
+    const root = this.shadowRoot;
+    const scene = root?.querySelector(".scene");
+    const image = root?.querySelector(".side ts-car-image");
+    if (!scene || !image) {
+      if (this.carBox !== null) this.carBox = null;
+      return;
+    }
+    const box = scene.getBoundingClientRect();
+    const car = image.getBoundingClientRect();
+    const next = { left: Math.round(car.left - box.left), top: Math.round(car.top - box.top) };
+    if (this.carBox === null || this.carBox.left !== next.left || this.carBox.top !== next.top) this.carBox = next;
+    const size = { width: Math.round(box.width), height: Math.round(box.height) };
+    if (this.sceneSize === null || this.sceneSize.width !== size.width || this.sceneSize.height !== size.height) this.sceneSize = size;
+  }
+
   override render() {
     return this.show(this.load, t("overview.title"), (car) => {
       const v = this.vehicle;
@@ -676,12 +802,16 @@ export class ScreenOverview extends Screen {
             <section class="card car" aria-label=${carName(car)}>
               <a class="where" href=${href({ name: "location", vehicle: v })}
                 aria-label=${[t("overview.location"), car.place?.short ?? t("overview.unknownPosition"), typeof live.odometer_km === "number" ? fmt.distance(live.odometer_km) : ""].filter((part) => part !== "").join(" · ")}>
-                <ts-mini-map .model=${car.mini_map} place=${car.place?.name ?? ""} aria-hidden="true"></ts-mini-map>
-                <span class="side" aria-hidden="true">
-                  ${car.image_url ? html`<ts-car-image src=${car.image_url} alt=""></ts-car-image>` : nothing}
+                <span class="scene" aria-hidden="true">
+                  <span class="map-layer">${this.basemap(car)}</span>
+                  <span class="side">
+                    ${car.image_url ? html`<ts-car-image src=${car.image_url} alt=""></ts-car-image>` : nothing}
+                  </span>
+                </span>
+                <span class="caption" aria-hidden="true">
+                  <span class="label">${car.place?.short ?? t("overview.unknownPosition")}</span>
                   ${typeof live.odometer_km === "number" ? html`<span class="odo">${fmt.distance(live.odometer_km)}</span>` : nothing}
                 </span>
-                <span class="label" aria-hidden="true">${car.place?.short ?? t("overview.unknownPosition")}</span>
               </a>
               <div class=${`status ${car.status === "parked" ? "online" : car.status}`}>
                 <span class="sig" aria-hidden="true">${icon(STATUS_ICON[car.status])}</span>

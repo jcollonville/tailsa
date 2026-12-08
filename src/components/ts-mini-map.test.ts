@@ -49,3 +49,23 @@ describe("overview mini-map container", () => {
     expect(where).not.toMatch(/border-radius:/);
   });
 });
+
+describe("overview: car over the basemap", () => {
+  it("draws the car at 3/4 of the width, on the right and at the bottom, above the map", async () => {
+    const css = await cssOf("screen-overview");
+    const side = ruleBody(css, ".side");
+    expect(side).toMatch(/width:\s*75%/);
+    expect(side).toMatch(/justify-self:\s*end/);
+    expect(side).toMatch(/align-content:\s*end/);
+    expect(side).toMatch(/z-index:\s*1/);
+    expect(ruleBody(css, "a.where .map-layer")).toMatch(/z-index:\s*0/);
+  });
+
+  it("fades the basemap out to the right and to the bottom, with two intersected masks", async () => {
+    const css = await cssOf("screen-overview");
+    const layer = ruleBody(css, "a.where .map-layer");
+    // happy-dom drops the -webkit- prefixed duplicates; the standard properties carry the same gradients.
+    expect(layer).toMatch(/(?<!-)mask-image:\s*linear-gradient\(to right,[^;]*\),\s*linear-gradient\(to bottom,/);
+    expect(layer).toMatch(/(?<!-)mask-composite:\s*intersect/);
+  });
+});

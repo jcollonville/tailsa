@@ -5,6 +5,21 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### Security
+- Sudo mode is gone: an admin's signed-in session is enough for admin writes (Fleet accounts,
+  outbound settings, vehicle deletion, drive purge, Tesla sign-in, users, access, tokens).
+  Five actions take the password again in the request (`current_password`): creating an API
+  token with the `admin` scope, resetting another account's password or two-factor,
+  deleting an account, replacing your own two-factor, and the database backup, now
+  `POST /api/v1/system/backup` (the `GET /system/backup` link is removed). Wrong passwords
+  count as failed sign-ins (same throttle, `429` when locked) and every check is audited.
+- `POST /api/v1/security/sudo` answers `204` and grants nothing; the `sudo` fields stay in
+  the responses, deprecated and always false. Both go in a later release.
+- Demoting an admin, or resetting an account's password or two-factor, revokes that
+  account's API tokens in the same transaction.
+- Changes that could remove the last admin lock the admin rows and check again that the
+  actor is still an admin.
+
 ### Accounts
 - Admins (with sudo) manage other accounts: `POST /api/v1/security/users/{id}` changes the role,
   sets a temporary password or resets two-factor authentication (the user is signed out

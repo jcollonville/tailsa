@@ -61,10 +61,13 @@
    screen holds more; the user's text size setting still scales everything. */
 @media (max-width: 639.98px) {
   html {
-    font-size: 93.75%;
+    font-size: 87.5%;
   }
   :root {
-    --ts-gap: 12px;
+    --ts-text-xs: 0.6875rem;
+    --ts-text-sm: 0.8125rem;
+    --ts-text-lg: 1.0625rem;
+    --ts-gap: 10px;
     --ts-pad: 14px;
     --ts-radius: 16px;
     --ts-radius-lg: 22px;

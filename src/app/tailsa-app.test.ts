@@ -303,30 +303,27 @@ describe("<tailsa-app> on a phone", () => {
   const css = () => [TailsaApp.styles].flat(3).map((sheet) => ("cssText" in sheet ? sheet.cssText : "")).join("\n");
   const mobile = () => css().split("@media (max-width: 639.98px)")[1] ?? "";
 
-  it("puts the four sections of the car in the bottom bar and the account in the top bar", async () => {
+  it("leaves navigation to the overview cards: no bottom bar, the account in the top bar", async () => {
     const el = await start("/v/2/drives");
     const root = el.shadowRoot;
-    const nav = root?.querySelector("nav.tabbar");
-    expect(nav?.getAttribute("aria-label")).toBe("Sections");
-    const links = [...(nav?.querySelectorAll("a") ?? [])];
-    expect(links.map((a) => a.getAttribute("aria-label"))).toEqual(["Vue d'ensemble", "Trajets", "Charges", "Statistiques"]);
-    expect(links.map((a) => a.getAttribute("aria-current"))).toEqual([null, "page", null, null]);
-    for (const svg of nav?.querySelectorAll("svg") ?? []) expect(svg.getAttribute("aria-hidden")).toBe("true");
-    expect(nav?.querySelectorAll("svg")).toHaveLength(4);
+    expect(root?.querySelector("nav.tabbar")).toBeNull();
     const account = root?.querySelector(".mobilebar a.avatar");
     expect(account?.getAttribute("href")).toBe("/profile");
     expect(account?.getAttribute("aria-label")).toBe("Compte demo");
     expect(a11yProblems(root as ShadowRoot)).toEqual([]);
   });
 
-  it("marks the account current on the fleet page and keeps car section links", async () => {
+  it("marks the account current on the fleet page", async () => {
     const el = await start("/");
-    const root = el.shadowRoot;
-    const links = [...(root?.querySelectorAll("nav.tabbar a") ?? [])];
-    expect(links).toHaveLength(4);
-    expect(links.some((a) => a.getAttribute("aria-current") === "page")).toBe(false);
-    expect(links[0]?.getAttribute("href")).toMatch(/^\/v\/\d+$/);
-    expect(root?.querySelector(".mobilebar a.avatar")?.getAttribute("aria-current")).toBe("page");
+    expect(el.shadowRoot?.querySelector(".mobilebar a.avatar")?.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("opens the location and controls pages of the car", async () => {
+    for (const [path, tag] of [["/v/1/location", "screen-location"], ["/v/1/controls", "screen-controls"]] as const) {
+      const el = await start(path);
+      expect(el.shadowRoot?.querySelector(tag)).not.toBeNull();
+      el.remove();
+    }
   });
 
   it("opens the profile hub from the account button", async () => {
@@ -358,7 +355,6 @@ describe("<tailsa-app> on a phone", () => {
     input.dispatchEvent(new FocusEvent("focusout", { bubbles: true, composed: true }));
     await el.updateComplete;
     expect(el.hasAttribute("typing")).toBe(false);
-    expect(mobile()).toMatch(/:host\(\[typing\]\) \.tabbar\s*\{\s*display: none;/);
   });
 
   it("tells text fields, which bring up the keyboard, from other controls", () => {
@@ -377,17 +373,10 @@ describe("<tailsa-app> on a phone", () => {
     expect(isTextEntry(null)).toBe(false);
   });
 
-  it("swaps the header for the bar below 640 px only, above the gesture area, without hiding content", () => {
-    const all = css();
-    expect(all).toMatch(/\.tabbar\s*\{\s*display: none;/);
+  it("swaps the header for the bar below 640 px only, keeping content clear of the gesture area", () => {
     const small = mobile();
     expect(small).toMatch(/header,\s*\.back\s*\{\s*display: none;/);
-    expect(small).toContain("env(safe-area-inset-bottom)");
-    expect(small).toMatch(/main\s*\{[^}]*padding-bottom: calc\(var\(--bar-height\) \+ env\(safe-area-inset-bottom\)/);
-    expect(small).toContain("min-height: 48px");
-    // Active section: its icon on a tinted capsule, in the matching ink colour.
-    expect(small).toMatch(/\[aria-current="page"\] \.pill\s*\{[^}]*background: var\(--ts-nav-active\);[^}]*color: var\(--ts-nav-ink\);/);
-    // No motion on tab change (the shared sheet only cuts motion under prefers-reduced-motion).
+    expect(small).toMatch(/main\s*\{[^}]*padding-bottom: calc\(env\(safe-area-inset-bottom\)/);
     const own = [TailsaApp.styles].flat(3).at(-1);
     expect(own && "cssText" in own ? own.cssText : "").not.toMatch(/transition|animation/);
   });

@@ -45,9 +45,13 @@ no longer looks like production.
   and their `-soft` tints) are used as accents, never alone to carry meaning.
 - Inline styles: never a `style` attribute (blocked by `style-src 'self'`, Lit's `styleMap` included);
   use `cssom()` from `src/lib/cssom.ts`, which sets properties through the CSSOM.
-- Layout is mobile first (15 px base text on phones): a top bar (back, the car's name and model
-  with a switcher when there are several, or the page title away from a car; account) and a
-  bottom bar with the four sections of the car; from 640 px the header with tabs.
+- Layout is mobile first (14 px base text on phones): a top bar (back, the car's name and model
+  with a switcher when there are several, or the page title away from a car; account), no bottom
+  bar: the overview cards open each page (controls, charges, trips, statistics) and the mini-map
+  opens the location page; from 640 px the header with tabs.
+- Remote controls (`/v/{id}/controls`, `src/lib/controls.ts`): the catalogue maps each card to
+  the server's `POST /api/v1/vehicles/{id}/commands`; the cards shown are chosen per device
+  (localStorage `tailsa.controls`), defaulting to the most common ones.
 - Account pages: `/profile` holds the user's own security (password, two-factor, passkeys,
   devices); `/users` (admins) manages the other accounts, API tokens, sessions and the audit log.
 - `api/openapi.json` is the server's `server/openapi.json` plus the install wizard's

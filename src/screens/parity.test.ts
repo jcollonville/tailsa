@@ -77,7 +77,7 @@ describe("live refresh in place", () => {
     await settleEl(el);
     const alert = root.querySelector("[role=alert]");
     expect(alert?.textContent).toContain("La mise à jour automatique a échoué");
-    expect(root.querySelector(".hero")).not.toBeNull();
+    expect(root.querySelector("section.car")).not.toBeNull();
     const text = alert?.textContent;
     await el.refresh({ quiet: true });
     await settleEl(el);

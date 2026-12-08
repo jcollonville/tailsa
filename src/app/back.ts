@@ -28,6 +28,8 @@ export function parentOf(route: Route, vehicleCount: number, lastList: ReadonlyM
     case "drives":
     case "charges":
     case "stats":
+    case "location":
+    case "controls":
       return { href: href({ name: "overview", vehicle: route.vehicle }), label: "nav.overview" };
     case "connection":
     case "settings":

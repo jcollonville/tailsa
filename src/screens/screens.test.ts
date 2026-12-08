@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { AuthRequiredError } from "../api/client.js";
 import { NNBSP } from "../lib/format.js";
-import { a11yProblems, driveDetail, fakeApi, settle, summary } from "../test/fixtures.js";
+import { a11yProblems, controls, driveDetail, fakeApi, settle, summary } from "../test/fixtures.js";
 import "./screen-charge.js";
 import "./screen-drive.js";
 import "./screen-fleet.js";
 import "./screen-list.js";
 import "./screen-overview.js";
-import { ScreenOverview } from "./screen-overview.js";
+import "./screen-location.js";
+import "./screen-controls.js";
 import "./screen-stats.js";
 import { bucketLabel, statsCharts } from "./stats-model.js";
 import { listRoute } from "../app/routes.js";
@@ -27,16 +28,48 @@ afterEach(() => {
 });
 
 describe("overview", () => {
-  it("shows the car, its last drive and the month totals", async () => {
+  it("follows the mockup: car card, VIN and cabin, then cards that open each page", async () => {
     const { root } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
-    expect(root.querySelector(".hero")).not.toBeNull();
-    expect(root.querySelector(".soc")).not.toBeNull();
-    const rows = [...root.querySelectorAll("a.row")];
-    expect(rows.some((row) => row.getAttribute("href") === "/v/1/drives/41")).toBe(true);
-    expect(root.querySelector("dl.stats.month dt")).not.toBeNull();
-    expect(root.querySelector(".hero-top ul.state")).not.toBeNull();
+    const car = root.querySelector("section.car");
+    expect(car).not.toBeNull();
+    expect(car?.querySelector("a.where")?.getAttribute("href")).toBe("/v/1/location");
+    expect(car?.querySelector("a.where .label")?.textContent.trim()).toBe(summary(1).place?.short);
+    expect(car?.querySelector(".odo")?.textContent).toMatch(/21\s?370/);
+    expect(car?.querySelector(".status strong")).not.toBeNull();
+    expect(car?.querySelector(".battery strong")?.textContent).toMatch(/%/);
+    expect(car?.querySelector("ts-battery")).not.toBeNull();
+    expect(root.querySelector(".meta .vin")?.textContent).toContain(summary(1).vin);
+    expect(root.querySelector(".meta .temp")).not.toBeNull();
+    const links = [...root.querySelectorAll(".tiles a.tile-card")].map((a) => a.getAttribute("href"));
+    expect(links).toEqual(["/v/1/controls", "/v/1/charges", "/v/1/drives", expect.stringMatching(/^\/v\/1\/stats/)]);
+    const cards = root.querySelectorAll(".tiles .tile-card");
+    expect(cards).toHaveLength(6);
+    expect(cards[1]?.querySelector(".value")?.textContent.trim()).toBe(String(summary(1).totals.charges));
     expect(root.querySelector("h1.visually-hidden")).not.toBeNull();
     expect(a11yProblems(root)).toEqual([]);
+  });
+
+  it("marks a pending software update with a dot", async () => {
+    const { root } = await mount("screen-overview", {
+      api: fakeApi({ summary: (id) => Promise.resolve({ ...summary(id), live: { ...summary(id).live, update_available: true } }) }),
+      vehicle: 1,
+    });
+    expect(root.querySelector(".tile-card .badge")).not.toBeNull();
+  });
+
+  it("sends lock and sentry from the car card when controls are available", async () => {
+    const sent: string[] = [];
+    const { el, root } = await mount("screen-overview", {
+      api: fakeApi({ command: (_v, command) => (sent.push(command), Promise.resolve({ woke: false })) }),
+      vehicle: 1,
+    });
+    await settle(el);
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>(".quick button")];
+    expect(buttons.length).toBeGreaterThan(0);
+    expect(buttons[0]?.disabled).toBe(false);
+    buttons[0]?.click();
+    await settle(el);
+    expect(sent).toHaveLength(1);
   });
 
   it("reports a missing session to the shell", async () => {
@@ -46,27 +79,17 @@ describe("overview", () => {
     expect(events).toEqual(["auth"]);
   });
 
-  it("shows the car render in the hero, decorative and without intercepting taps", async () => {
-    const { el, root } = await mount("screen-overview", {
-      api: fakeApi({
-        summary: (id) => Promise.resolve({ ...summary(id), image_url: "/renders/test-car.svg" }),
-      }),
+  it("shows the car render, decorative", async () => {
+    const { root } = await mount("screen-overview", {
+      api: fakeApi({ summary: (id) => Promise.resolve({ ...summary(id), image_url: "/renders/test-car.svg" }) }),
       vehicle: 1,
     });
-    const image = root.querySelector("section.hero ts-car-image.hero-car");
-    expect(image).not.toBeNull();
-    expect((image as HTMLElement & { src: string }).src).toBe("/renders/test-car.svg");
+    const image = root.querySelector("section.car ts-car-image");
+    expect((image as HTMLElement & { src: string } | null)?.src).toBe("/renders/test-car.svg");
     expect(image?.getAttribute("aria-hidden")).toBe("true");
-    expect(root.querySelector(".hero-charge ts-battery")).not.toBeNull();
-    const css = [ScreenOverview.styles]
-      .flat(3)
-      .map((sheet) => ("cssText" in sheet ? sheet.cssText : ""))
-      .join("\n");
-    expect(css).toMatch(/\.hero-car\s*\{[^}]*pointer-events:\s*none/);
-    expect(el.shadowRoot && a11yProblems(el.shadowRoot)).toEqual([]);
   });
 
-  it("omits the overlay when the server has no car render", async () => {
+  it("omits the render when the server has none", async () => {
     const { root } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
     expect(root.querySelector("ts-car-image")).toBeNull();
   });
@@ -75,12 +98,62 @@ describe("overview", () => {
     const subtitles: string[] = [];
     const { root, el } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
     el.addEventListener("ts-subtitle", (event) => subtitles.push(String((event as CustomEvent).detail)));
-    // The first load already happened during mount; listen then refresh again.
     subtitles.length = 0;
     await el.refresh();
     expect(subtitles).toHaveLength(1);
     expect(subtitles[0]).toMatch(/^Mis à jour /);
-    expect(root.querySelector(".hero-updated")?.textContent).toMatch(/^Mis à jour /);
+    expect(root.querySelector(".status small")?.textContent).toMatch(/^Mis à jour /);
+  });
+});
+
+describe("location", () => {
+  it("shows the map, the place and the written address", async () => {
+    const { root } = await mount("screen-location", { api: fakeApi(), vehicle: 1 });
+    expect(root.querySelector("ts-route-map")).not.toBeNull();
+    expect(root.textContent).toContain("Adresse");
+    expect(root.querySelector('a[href^="https://www.openstreetmap.org"]')).not.toBeNull();
+    expect(a11yProblems(root)).toEqual([]);
+  });
+});
+
+describe("controls", () => {
+  it("shows the default controls and sends a command", async () => {
+    localStorage.removeItem("tailsa.controls");
+    const sent: string[] = [];
+    const { el, root } = await mount("screen-controls", {
+      api: fakeApi({ command: (_v, command) => (sent.push(command), Promise.resolve({ woke: false })) }),
+      vehicle: 1,
+    });
+    const cards = root.querySelectorAll(".grid > li");
+    expect(cards.length).toBe(8);
+    root.querySelector<HTMLButtonElement>(".grid button")?.click();
+    await settle(el);
+    expect(sent).toHaveLength(1);
+    expect(a11yProblems(root)).toEqual([]);
+  });
+
+  it("lets the user choose which controls are shown, and remembers it", async () => {
+    localStorage.removeItem("tailsa.controls");
+    const { el, root } = await mount("screen-controls", { api: fakeApi(), vehicle: 1 });
+    root.querySelector<HTMLButtonElement>(".title-row button")?.click();
+    await settle(el);
+    const boxes = [...root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(boxes.length).toBeGreaterThan(8);
+    const extra = boxes.find((box) => !box.checked);
+    extra?.click();
+    await settle(el);
+    root.querySelector<HTMLButtonElement>(".title-row button")?.click();
+    await settle(el);
+    expect(root.querySelectorAll(".grid > li")).toHaveLength(9);
+    expect(JSON.parse(localStorage.getItem("tailsa.controls") ?? "[]")).toHaveLength(9);
+  });
+
+  it("explains why controls are unavailable", async () => {
+    const { root } = await mount("screen-controls", {
+      api: fakeApi({ controls: () => Promise.resolve({ ...controls, available: false, reason: "no_key" }) }),
+      vehicle: 1,
+    });
+    expect(root.querySelector(".notice")).not.toBeNull();
   });
 });
 

@@ -2168,6 +2168,116 @@
         }
       }
     },
+    "/api/v1/vehicles/{id}/commands": {
+      "post": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "send_command",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Vehicle id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResultJson"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Viewer access or API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`no_key`, `not_connected`, `key_not_paired`, `vehicle_unavailable`, `busy`, `failed` or `refused: <reason>`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/controls": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "controls",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Vehicle id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlsJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/{id}/delete": {
       "post": {
         "tags": [
@@ -2718,6 +2828,47 @@
         "responses": {
           "204": {},
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/location": {
+      "get": {
+        "tags": [
+          "read"
+        ],
+        "operationId": "location",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Vehicle id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown vehicle, or no known position",
             "content": {
               "application/json": {
                 "schema": {
@@ -3962,6 +4113,66 @@
           }
         }
       },
+      "CommandJson": {
+        "type": "object",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "$ref": "#/components/schemas/CommandName"
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Temperature (°C) or charge limit (%), for the commands that take one."
+          }
+        }
+      },
+      "CommandName": {
+        "type": "string",
+        "description": "A remote control. `set_temperature` takes `value` in °C (15–28), `set_charge_limit` in % (50–100).",
+        "enum": [
+          "wake",
+          "lock",
+          "unlock",
+          "climate_on",
+          "climate_off",
+          "set_temperature",
+          "defrost_on",
+          "defrost_off",
+          "steering_heater_on",
+          "steering_heater_off",
+          "sentry_on",
+          "sentry_off",
+          "open_frunk",
+          "actuate_trunk",
+          "open_charge_port",
+          "close_charge_port",
+          "charge_start",
+          "charge_stop",
+          "set_charge_limit",
+          "vent_windows",
+          "close_windows",
+          "honk",
+          "flash_lights"
+        ]
+      },
+      "CommandResultJson": {
+        "type": "object",
+        "required": [
+          "woke"
+        ],
+        "properties": {
+          "woke": {
+            "type": "boolean",
+            "description": "The car was asleep and had to be woken first."
+          }
+        }
+      },
       "ConfirmJson": {
         "type": "object",
         "description": "Typed confirmation for a destructive action.",
@@ -4036,6 +4247,99 @@
             "format": "int32",
             "description": "Required steps done, out of `required`.",
             "minimum": 0
+          }
+        }
+      },
+      "ControlsJson": {
+        "type": "object",
+        "description": "Whether this user can send commands to the car, and why not.",
+        "required": [
+          "available",
+          "charging"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "charge_limit_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "charge_port_open": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "charging": {
+            "type": "boolean"
+          },
+          "climate_on": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "frunk_open": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "inside_temp_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "locked": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "What the car reports for the controls that have a state."
+          },
+          "plugged_in": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "preconditioning": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`read_only` (viewer access or an API token), `no_key` (no virtual key on the server)\nor `not_connected` (no Tesla sign-in); absent when available."
+          },
+          "sentry": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "trunk_open": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "windows_open": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Any window open."
           }
         }
       },
@@ -5284,6 +5588,7 @@
         "type": "object",
         "description": "What the car reports now, beyond its status.",
         "required": [
+          "update_available",
           "charge_unknown",
           "data_source"
         ],
@@ -5306,6 +5611,12 @@
             ],
             "format": "double",
             "description": "While charging."
+          },
+          "climate_on": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "data_source": {
             "$ref": "#/components/schemas/DataSource"
@@ -5371,6 +5682,77 @@
             ],
             "format": "int64",
             "description": "Time to reach the charge limit, while charging."
+          },
+          "tyres_bar": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TyresJson",
+                "description": "Tyre pressures in bar, when the car reports them."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "update_available": {
+            "type": "boolean",
+            "description": "A software update is available, downloading or ready to install."
+          }
+        }
+      },
+      "LocationJson": {
+        "type": "object",
+        "description": "Where the car is: its last known position and the place there.",
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Full address from the reverse-geocoding cache, when there is one."
+          },
+          "heading_deg": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "speed_kmh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last time the car reported data."
           }
         }
       },
@@ -6171,7 +6553,9 @@
       "PlaceJson": {
         "type": "object",
         "required": [
-          "name"
+          "name",
+          "short",
+          "geofence"
         ],
         "properties": {
           "detail": {
@@ -6180,9 +6564,17 @@
               "null"
             ]
           },
+          "geofence": {
+            "type": "boolean",
+            "description": "`name` is a geofence (Home, Work…)."
+          },
           "name": {
             "type": "string",
             "description": "Geofence name, or the address without its house number."
+          },
+          "short": {
+            "type": "string",
+            "description": "One short line: the geofence name, or the abbreviated street and the town."
           }
         }
       },
@@ -7447,10 +7839,13 @@
         "description": "Everything the overview and fleet cards show for one vehicle.",
         "required": [
           "id",
+          "vin",
           "status",
           "live",
           "mini_map",
-          "month"
+          "month",
+          "last_30_days",
+          "totals"
         ],
         "properties": {
           "battery_pct": {
@@ -7470,6 +7865,10 @@
               "null"
             ],
             "description": "Same-origin official render, absent when there is none."
+          },
+          "last_30_days": {
+            "$ref": "#/components/schemas/MonthJson",
+            "description": "The last 30 days, ending now."
           },
           "last_charge": {
             "oneOf": [
@@ -7570,6 +7969,10 @@
               }
             ]
           },
+          "totals": {
+            "$ref": "#/components/schemas/TotalsJson",
+            "description": "Everything recorded for the vehicle."
+          },
           "trim": {
             "type": [
               "string",
@@ -7582,6 +7985,9 @@
               "null"
             ],
             "description": "Last time the car reported data."
+          },
+          "vin": {
+            "type": "string"
           }
         }
       },
@@ -7733,6 +8139,34 @@
           }
         }
       },
+      "TotalsJson": {
+        "type": "object",
+        "description": "Counts over everything recorded for a vehicle.",
+        "required": [
+          "drives",
+          "distance_km",
+          "charges",
+          "energy_added_kwh"
+        ],
+        "properties": {
+          "charges": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "distance_km": {
+            "type": "number",
+            "format": "double"
+          },
+          "drives": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "energy_added_kwh": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "TotpSecretJson": {
         "type": "object",
         "description": "A pending authenticator secret, to scan or type, then confirm with a code.",
@@ -7772,6 +8206,40 @@
           "reset": {
             "type": "boolean",
             "description": "Draw a new secret even if one is pending (or to replace the current one)."
+          }
+        }
+      },
+      "TyresJson": {
+        "type": "object",
+        "description": "Tyre pressures, in bar.",
+        "properties": {
+          "front_left": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "front_right": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "rear_left": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "rear_right": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
           }
         }
       },

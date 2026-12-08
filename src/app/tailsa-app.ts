@@ -12,6 +12,8 @@ import "../screens/screen-list.js";
 import "../screens/screen-install.js";
 import "../screens/screen-login.js";
 import "../screens/screen-users.js";
+import "../screens/screen-location.js";
+import "../screens/screen-controls.js";
 import "../screens/screen-setup.js";
 import "../screens/screen-overview.js";
 import "../screens/screen-profile.js";
@@ -83,7 +85,6 @@ export class TailsaApp extends LitElement {
         min-height: 100vh;
         min-height: 100dvh;
         background: var(--ts-bg);
-        --bar-height: 64px;
       }
       .skip-link {
         position: absolute;
@@ -306,8 +307,7 @@ export class TailsaApp extends LitElement {
         color: var(--ts-text);
         font-weight: 500;
       }
-      .mobilebar,
-      .tabbar {
+      .mobilebar {
         display: none;
       }
       .link-banner {
@@ -442,87 +442,10 @@ export class TailsaApp extends LitElement {
         }
         main {
           padding-top: var(--ts-space-2);
-          padding-bottom: calc(var(--bar-height) + env(safe-area-inset-bottom) + 24px);
-        }
-        .tabbar {
-          display: block;
-          position: fixed;
-          left: 0;
-          right: 0;
-          bottom: 0;
-          z-index: 20;
-          padding-bottom: env(safe-area-inset-bottom);
-          background: color-mix(in srgb, var(--ts-surface) 86%, transparent);
-          -webkit-backdrop-filter: saturate(180%) blur(20px);
-          backdrop-filter: saturate(180%) blur(20px);
-          border-top: 1px solid var(--ts-hairline);
-        }
-        :host([typing]) .tabbar {
-          display: none;
-        }
-        :host([typing]) main {
-          padding-bottom: 16px;
-        }
-        .tabbar ul {
-          display: flex;
-          align-items: stretch;
-          height: var(--bar-height);
-          margin: 0 auto;
-          max-width: 520px;
-          padding: 6px 6px 4px;
-          list-style: none;
-        }
-        .tabbar li {
-          flex: 1;
-          display: flex;
-          justify-content: center;
-          min-width: 0;
-        }
-        .tabbar a {
-          display: inline-flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          gap: 3px;
-          min-height: 48px;
-          width: 100%;
-          padding: 0;
-          border-radius: 14px;
-          color: var(--ts-muted);
-          font-size: 0.6875rem;
-          font-weight: 550;
-          text-decoration: none;
-        }
-        .tabbar .label {
-          max-width: 100%;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-        .pill {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          width: 56px;
-          height: 30px;
-          border-radius: var(--ts-radius-pill);
-        }
-        .pill svg {
-          width: 22px;
-          height: 22px;
-        }
-        .tabbar a[aria-current="page"] {
-          color: var(--ts-text);
-        }
-        .tabbar a[aria-current="page"] .pill {
-          background: var(--ts-nav-active);
-          color: var(--ts-nav-ink);
+          padding-bottom: calc(env(safe-area-inset-bottom) + 32px);
         }
       }
       @media (max-width: 359.98px) {
-        .tabbar .label {
-          display: none;
-        }
       }
       .center {
         max-width: 560px;
@@ -906,7 +829,6 @@ export class TailsaApp extends LitElement {
       <main id="contenu" tabindex="-1">
         ${this.crumb()}${this.flash === "" ? nothing : html`<p class="flash notice" role="status">${this.flash}</p>`}${this.body()}
       </main>
-      ${this.tabbar()}
       <p class="visually-hidden" role="status" aria-live="polite">${this.announce}</p>
     `;
   }
@@ -927,15 +849,6 @@ export class TailsaApp extends LitElement {
 
   private vehicleOf(route: Route): number | null {
     return "vehicle" in route ? route.vehicle : null;
-  }
-
-  /** Car used for section tabs when the route has none (profile / settings / fleet). */
-  private navVehicle(state: Extract<BootState, { kind: "ready" }>): number | null {
-    const fromRoute = this.vehicleOf(this.route);
-    if (fromRoute !== null) return fromRoute;
-    const last = state.me.last_vehicle;
-    if (typeof last === "number" && state.vehicles.some((car) => car.id === last)) return last;
-    return state.vehicles[0]?.id ?? null;
   }
 
   private profileCurrent(): boolean {
@@ -959,7 +872,7 @@ export class TailsaApp extends LitElement {
     }
     const name = this.route.name;
     const items: Section[] = [
-      { label: t("nav.overview"), short: t("nav.overviewShort"), icon: "gauge", href: href({ name: "overview", vehicle }), current: name === "overview" },
+      { label: t("nav.overview"), short: t("nav.overviewShort"), icon: "gauge", href: href({ name: "overview", vehicle }), current: name === "overview" || name === "location" || name === "controls" },
       {
         label: t("nav.drives"),
         icon: "route",
@@ -1085,27 +998,6 @@ export class TailsaApp extends LitElement {
     </div>`;
   }
 
-  /** Phones: the four sections of the shown car (the account sits in the top bar). */
-  private tabbar(): TemplateResult | typeof nothing {
-    const state = this.state;
-    if (state.kind !== "ready") return nothing;
-    const vehicle = this.navVehicle(state);
-    const items = this.sections(vehicle);
-    if (items.length === 0) return nothing;
-    return html`<nav class="tabbar" aria-label=${t("nav.sections")}>
-      <ul>
-        ${items.map(
-          (item) => html`<li>
-            <a href=${item.href} aria-label=${item.label} aria-current=${item.current ? "page" : nothing}
-              ><span class="pill">${icon(item.icon, item.current)}</span
-              ><span class="label" aria-hidden="true">${item.short ?? item.label}</span></a
-            >
-          </li>`,
-        )}
-      </ul>
-    </nav>`;
-  }
-
   private carPicker(state: Extract<BootState, { kind: "ready" }>, vehicle: number | null, id: string) {
     return html`<div class="car">
       <label class="visually-hidden" for=${id}>${t("nav.car")}</label>
@@ -1171,6 +1063,10 @@ export class TailsaApp extends LitElement {
         return html`<screen-fleet .api=${api} .vehicles=${state.vehicles}></screen-fleet>`;
       case "overview":
         return html`<screen-overview .api=${api} .vehicle=${route.vehicle}></screen-overview>`;
+      case "location":
+        return html`<screen-location .api=${api} .vehicle=${route.vehicle}></screen-location>`;
+      case "controls":
+        return html`<screen-controls .api=${api} .vehicle=${route.vehicle}></screen-controls>`;
       case "drives":
       case "charges":
         return html`<screen-list .api=${api} .route=${route}></screen-list>`;

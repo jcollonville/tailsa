@@ -756,6 +756,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/{id}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["send_command"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/controls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["controls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/{id}/delete": {
         parameters: {
             query?: never;
@@ -910,6 +942,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["trash_drive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{id}/location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["location"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1271,6 +1319,23 @@ export interface components {
         CodeJson: {
             code: string;
         };
+        CommandJson: {
+            command: components["schemas"]["CommandName"];
+            /**
+             * Format: double
+             * @description Temperature (°C) or charge limit (%), for the commands that take one.
+             */
+            value?: number | null;
+        };
+        /**
+         * @description A remote control. `set_temperature` takes `value` in °C (15–28), `set_charge_limit` in % (50–100).
+         * @enum {string}
+         */
+        CommandName: "wake" | "lock" | "unlock" | "climate_on" | "climate_off" | "set_temperature" | "defrost_on" | "defrost_off" | "steering_heater_on" | "steering_heater_off" | "sentry_on" | "sentry_off" | "open_frunk" | "actuate_trunk" | "open_charge_port" | "close_charge_port" | "charge_start" | "charge_stop" | "set_charge_limit" | "vent_windows" | "close_windows" | "honk" | "flash_lights";
+        CommandResultJson: {
+            /** @description The car was asleep and had to be woken first. */
+            woke: boolean;
+        };
         /** @description Typed confirmation for a destructive action. */
         ConfirmJson: {
             /** @description `disconnect` for the Fleet tokens, the vehicle name for a deletion. */
@@ -1298,6 +1363,31 @@ export interface components {
              * @description Required steps done, out of `required`.
              */
             validated: number;
+        };
+        /** @description Whether this user can send commands to the car, and why not. */
+        ControlsJson: {
+            available: boolean;
+            /** Format: double */
+            charge_limit_pct?: number | null;
+            charge_port_open?: boolean | null;
+            charging: boolean;
+            climate_on?: boolean | null;
+            frunk_open?: boolean | null;
+            /** Format: double */
+            inside_temp_c?: number | null;
+            /** @description What the car reports for the controls that have a state. */
+            locked?: boolean | null;
+            plugged_in?: boolean | null;
+            preconditioning?: boolean | null;
+            /**
+             * @description `read_only` (viewer access or an API token), `no_key` (no virtual key on the server)
+             *     or `not_connected` (no Tesla sign-in); absent when available.
+             */
+            reason?: string | null;
+            sentry?: boolean | null;
+            trunk_open?: boolean | null;
+            /** @description Any window open. */
+            windows_open?: boolean | null;
         };
         CopyJson: {
             /** @description `domain`, `public_key`, `redirect_uri`, `link`, `port` or `variable`. */
@@ -1702,6 +1792,7 @@ export interface components {
              * @description While charging.
              */
             charger_power_kw?: number | null;
+            climate_on?: boolean | null;
             data_source: components["schemas"]["DataSource"];
             /** Format: double */
             inside_temp_c?: number | null;
@@ -1724,6 +1815,25 @@ export interface components {
              * @description Time to reach the charge limit, while charging.
              */
             time_to_full_s?: number | null;
+            tyres_bar?: components["schemas"]["TyresJson"] | null;
+            /** @description A software update is available, downloading or ready to install. */
+            update_available: boolean;
+        };
+        /** @description Where the car is: its last known position and the place there. */
+        LocationJson: {
+            /** @description Full address from the reverse-geocoding cache, when there is one. */
+            address?: string | null;
+            /** Format: double */
+            heading_deg?: number | null;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            place?: components["schemas"]["PlaceJson"] | null;
+            /** Format: double */
+            speed_kmh?: number | null;
+            /** @description Last time the car reported data. */
+            updated_at?: string | null;
         };
         /** @description One stored log line. The text has already been redacted. */
         LogLine: {
@@ -1987,8 +2097,12 @@ export interface components {
         };
         PlaceJson: {
             detail?: string | null;
+            /** @description `name` is a geofence (Home, Work…). */
+            geofence: boolean;
             /** @description Geofence name, or the address without its house number. */
             name: string;
+            /** @description One short line: the geofence name, or the abbreviated street and the town. */
+            short: string;
         };
         PurgeJson: {
             /**
@@ -2411,6 +2525,8 @@ export interface components {
             id: number;
             /** @description Same-origin official render, absent when there is none. */
             image_url?: string | null;
+            /** @description The last 30 days, ending now. */
+            last_30_days: components["schemas"]["MonthJson"];
             last_charge?: components["schemas"]["RecentChargeJson"] | null;
             last_drive?: components["schemas"]["RecentDriveJson"] | null;
             /** @description Last error Tesla or the poller reported, as received. */
@@ -2431,9 +2547,12 @@ export interface components {
             schedule?: components["schemas"]["Schedule"] | null;
             status: components["schemas"]["StatusKey"];
             telemetry_notice?: components["schemas"]["NoticeJson"] | null;
+            /** @description Everything recorded for the vehicle. */
+            totals: components["schemas"]["TotalsJson"];
             trim?: string | null;
             /** @description Last time the car reported data. */
             updated_at?: string | null;
+            vin: string;
         };
         /** @description Facts the System screen shows. */
         SystemFacts: {
@@ -2482,6 +2601,17 @@ export interface components {
             name: string;
             scopes: string[];
         };
+        /** @description Counts over everything recorded for a vehicle. */
+        TotalsJson: {
+            /** Format: int64 */
+            charges: number;
+            /** Format: double */
+            distance_km: number;
+            /** Format: int64 */
+            drives: number;
+            /** Format: double */
+            energy_added_kwh: number;
+        };
         /** @description A pending authenticator secret, to scan or type, then confirm with a code. */
         TotpSecretJson: {
             /** @description The secret in groups of four, easier to type. */
@@ -2496,6 +2626,17 @@ export interface components {
             current_password?: string | null;
             /** @description Draw a new secret even if one is pending (or to replace the current one). */
             reset?: boolean;
+        };
+        /** @description Tyre pressures, in bar. */
+        TyresJson: {
+            /** Format: double */
+            front_left?: number | null;
+            /** Format: double */
+            front_right?: number | null;
+            /** Format: double */
+            rear_left?: number | null;
+            /** Format: double */
+            rear_right?: number | null;
         };
         /** @description Fields left out are not changed. */
         UserChangeJson: {
@@ -4294,6 +4435,88 @@ export interface operations {
             };
         };
     };
+    send_command: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Vehicle id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommandJson"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandResultJson"];
+                };
+            };
+            /** @description Viewer access or API token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `no_key`, `not_connected`, `key_not_paired`, `vehicle_unavailable`, `busy`, `failed` or `refused: <reason>` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    controls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Vehicle id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlsJson"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     delete_vehicle: {
         parameters: {
             query?: never;
@@ -4630,6 +4853,37 @@ export interface operations {
                 content?: never;
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    location: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Vehicle id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocationJson"];
+                };
+            };
+            /** @description Unknown vehicle, or no known position */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

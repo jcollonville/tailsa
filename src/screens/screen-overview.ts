@@ -1,175 +1,258 @@
 import { css, html, nothing, type PropertyValues } from "lit";
-import type { Summary } from "../api/client.js";
+import { ApiError, type CommandName, type Summary } from "../api/client.js";
 import { href, listRoute } from "../app/routes.js";
 import "../components/ts-battery.js";
 import "../components/ts-car-image.js";
 import "../components/ts-mini-map.js";
 import { t } from "../i18n/i18n.js";
-import { duration, fmt, unit } from "../lib/format.js";
+import { duration, fmt, number, unit } from "../lib/format.js";
+import { commandErrorText } from "../lib/controls.js";
 import { icon, type IconName } from "../components/icons.js";
 import {
-  carFacts,
   carModelLabel,
   carName,
-  monthFacts,
   noticeText,
   recentCharge,
   recentDrive,
-  scheduleText,
   statusLabel,
   updatedText,
 } from "../lib/describe.js";
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 
+/** What each state shows in the car card's status line. */
+const STATUS_ICON: Record<Summary["status"], IconName> = {
+  driving: "route",
+  charging: "zap",
+  plugged: "plug",
+  parked: "wifi",
+  asleep: "moon",
+  offline: "wifi-off",
+  updating: "download",
+  unknown: "wifi-off",
+};
+
+/** Verb of a quick command, for its button and its confirmation. */
+function commandVerb(command: CommandName): string {
+  switch (command) {
+    case "lock":
+      return t("ctl.lock.doOn");
+    case "unlock":
+      return t("ctl.lock.doOff");
+    case "sentry_on":
+      return `${t("ctl.sentry")} · ${t("ctl.sentry.doOn")}`;
+    default:
+      return `${t("ctl.sentry")} · ${t("ctl.sentry.doOff")}`;
+  }
+}
+
 /**
- * Vehicle overview, by priority: state and battery (with what is happening now), quick state
- * chips, where the car is, then recent activity, the month and the vehicle facts.
+ * Vehicle overview, as the mobile mockup: the car card (where it is, the car, its state with
+ * the doors and sentry, the battery), then VIN and cabin temperature, then cards that open the
+ * controls, charges, trips and statistics, with tyres and software. Desktop adds a line of
+ * detail to each card.
  */
 export class ScreenOverview extends Screen {
   static override styles = [
     ...Screen.styles,
     css`
-      .head {
-        display: flex;
-        align-items: flex-end;
-        justify-content: space-between;
+      .car {
+        display: grid;
         gap: var(--ts-space-3);
+        padding: var(--ts-pad);
+        border-radius: var(--ts-radius-lg);
       }
-      .head h1 {
-        margin: 0;
+      .top {
+        display: grid;
+        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+        gap: var(--ts-space-3);
+        align-items: stretch;
       }
-      .head .model {
-        margin: 2px 0 0;
-        color: var(--ts-muted);
-        font-size: var(--ts-text-sm);
-      }
-      .status {
-        flex: none;
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        min-height: 32px;
-        margin: 0 0 4px;
-        padding: 0 12px;
-        border-radius: var(--ts-radius-pill);
+      a.where {
+        position: relative;
+        display: block;
+        min-height: 128px;
+        border-radius: var(--ts-radius);
+        overflow: hidden;
+        color: var(--ts-text);
+        text-decoration: none;
         background: var(--ts-surface-2);
+      }
+      a.where ts-mini-map {
+        position: absolute;
+        inset: 0;
+        --mini-map-height: 100%;
+        --mini-map-radius: 0;
+      }
+      a.where ts-mini-map {
+        height: 100%;
+      }
+      a.where .label {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        padding: 18px 10px 8px;
+        background: linear-gradient(transparent, color-mix(in srgb, var(--ts-surface) 92%, transparent) 55%);
         font-size: var(--ts-text-sm);
         font-weight: 600;
+        line-height: 1.25;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
-      .dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: var(--ts-muted);
+      a.where:focus-visible {
+        outline-offset: 2px;
       }
-      .status.driving {
-        background: var(--ts-drive-soft);
+      .side {
+        position: relative;
+        display: grid;
+        align-content: end;
+        justify-items: end;
+        min-height: 128px;
       }
-      .status.driving .dot {
-        background: var(--ts-drive);
+      .side ts-car-image {
+        width: 100%;
+        max-width: 18rem;
       }
+      .side .refresh {
+        position: absolute;
+        top: -6px;
+        right: -6px;
+        color: var(--ts-muted);
+      }
+      .side .refresh svg {
+        width: 20px;
+        height: 20px;
+      }
+      .side .refresh[aria-busy="true"] svg {
+        animation: spin 1s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .odo {
+        margin: 0;
+        font-size: var(--ts-text-xs);
+        color: var(--ts-muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .status {
+        display: flex;
+        align-items: center;
+        gap: var(--ts-space-3);
+        padding: 10px 10px 10px 14px;
+        border-radius: var(--ts-radius);
+        background: var(--ts-surface-2);
+      }
+      .status .sig {
+        display: inline-grid;
+        color: var(--ts-muted);
+      }
+      .status .sig svg {
+        width: 22px;
+        height: 22px;
+      }
+      .status .text {
+        flex: 1;
+        min-width: 0;
+      }
+      .status strong {
+        display: block;
+        font-weight: 650;
+      }
+      .status small {
+        display: block;
+        font-size: var(--ts-text-xs);
+        color: var(--ts-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .status.online,
       .status.charging,
-      .status.plugged {
+      .status.plugged,
+      .status.driving {
         background: var(--ts-charge-soft);
       }
-      .status.charging .dot,
-      .status.plugged .dot {
-        background: var(--ts-charge);
-      }
-      .status.charging .dot,
-      .status.driving .dot {
-        animation: beat 1.6s ease-in-out infinite;
+      .status.online .sig,
+      .status.charging .sig,
+      .status.plugged .sig,
+      .status.driving .sig {
+        color: var(--ts-charge);
       }
       .status.offline,
       .status.updating {
         background: var(--ts-dc-soft);
       }
-      .status.offline .dot,
-      .status.updating .dot {
-        background: var(--ts-dc);
+      .status.offline .sig,
+      .status.updating .sig {
+        color: var(--ts-dc);
       }
-      @keyframes beat {
-        50% {
-          box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 0%, transparent);
-          opacity: 0.45;
-        }
+      .quick {
+        display: flex;
+        gap: 6px;
       }
-      .hero {
-        position: relative;
-        overflow: hidden;
-        isolation: isolate;
-        padding: var(--ts-space-5) var(--ts-space-4) var(--ts-space-4);
-        border-radius: var(--ts-radius-lg);
-        background:
-          radial-gradient(120% 70% at 85% 0%, color-mix(in srgb, var(--ts-accent) 16%, transparent), transparent 70%),
-          var(--ts-surface);
-        border: 1px solid var(--ts-hairline);
-        box-shadow: var(--ts-shadow-1);
-      }
-      .hero.charging,
-      .hero.plugged {
-        background:
-          radial-gradient(120% 70% at 85% 0%, color-mix(in srgb, var(--ts-charge) 20%, transparent), transparent 70%),
-          var(--ts-surface);
-      }
-      .hero-car {
-        display: block;
-        width: min(100%, 26rem);
-        margin: calc(-1 * var(--ts-space-3)) auto var(--ts-space-2);
-        pointer-events: none;
-      }
-      .hero-updated {
-        margin: 0;
-        font-size: var(--ts-text-xs);
+      .quick button {
+        width: 40px;
+        min-width: 40px;
+        min-height: 40px;
+        padding: 0;
+        border-radius: 50%;
+        background: var(--ts-surface);
         color: var(--ts-muted);
       }
-      .reading {
+      .quick button svg {
+        width: 19px;
+        height: 19px;
+      }
+      .quick button.alert {
+        background: color-mix(in srgb, var(--ts-danger) 16%, var(--ts-surface));
+        color: var(--ts-danger);
+      }
+      .quick button.on {
+        background: color-mix(in srgb, var(--ts-dc) 18%, var(--ts-surface));
+        color: var(--ts-dc);
+      }
+      .quick button[aria-busy="true"] {
+        opacity: 0.6;
+      }
+      .battery {
         display: flex;
-        align-items: flex-end;
+        align-items: baseline;
         justify-content: space-between;
         gap: var(--ts-space-3);
-        margin-bottom: var(--ts-space-3);
+        margin-top: var(--ts-space-1);
       }
-      .soc {
-        margin: 0;
-        font-size: var(--ts-text-hero);
-        font-weight: 600;
-        letter-spacing: -0.05em;
-        line-height: 0.9;
-        font-variant-numeric: tabular-nums;
-      }
-      .soc .unit {
-        font-size: 0.4em;
-        letter-spacing: 0;
-        margin-left: 0.08em;
-      }
-      .range {
-        margin: 0 0 4px;
-        text-align: right;
-        font-size: var(--ts-text-sm);
+      .battery span {
         color: var(--ts-muted);
       }
-      .range strong {
-        display: block;
-        font-size: var(--ts-text-xl);
-        font-weight: 600;
-        letter-spacing: -0.02em;
-        color: var(--ts-text);
+      .battery span small {
+        margin-left: 6px;
+        font-size: var(--ts-text-sm);
+      }
+      .battery strong {
+        font-size: clamp(1.75rem, 1.4rem + 2vw, 2.5rem);
+        font-weight: 650;
+        letter-spacing: -0.04em;
+        line-height: 1;
+        color: var(--ts-charge);
         font-variant-numeric: tabular-nums;
       }
-      .hero-charge {
-        position: relative;
+      .battery strong.low {
+        color: var(--ts-danger);
       }
       .live {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
         gap: var(--ts-space-2);
-        margin: var(--ts-space-4) 0 0;
+        margin: 0;
       }
       .live div {
-        padding: 10px 12px;
+        padding: 8px 10px;
         border-radius: var(--ts-radius-sm);
-        background: var(--ts-bg);
+        background: var(--ts-surface-2);
       }
       .live dt {
         font-size: var(--ts-text-xs);
@@ -180,116 +263,166 @@ export class ScreenOverview extends Screen {
         font-weight: 600;
         font-variant-numeric: tabular-nums;
       }
-      .hero-top {
+      .meta {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: var(--ts-space-2);
-        margin-bottom: var(--ts-space-2);
+        gap: var(--ts-space-3);
+        padding: 0 var(--ts-space-2);
       }
-      .hero-top .status {
+      .meta .vin {
         margin: 0;
+        min-width: 0;
+        font-size: var(--ts-text-sm);
+        color: var(--ts-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
       }
-      ul.state {
+      .meta .temp {
         display: flex;
         align-items: center;
-        gap: 2px;
+        gap: 6px;
+        margin: 0;
+      }
+      .meta .temp svg {
+        width: 22px;
+        height: 22px;
+        color: var(--ts-dc);
+      }
+      .meta .temp strong {
+        display: block;
+        font-weight: 600;
+        line-height: 1.1;
+        font-variant-numeric: tabular-nums;
+      }
+      .meta .temp small {
+        display: block;
+        font-size: var(--ts-text-xs);
+        color: var(--ts-muted);
+        text-align: right;
+      }
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--ts-gap);
         margin: 0;
         padding: 0;
         list-style: none;
       }
-      ul.state li {
-        display: inline-flex;
-        align-items: center;
-        gap: 2px;
-        min-width: 32px;
-        min-height: 32px;
-        justify-content: center;
-        padding: 0 6px;
-        border-radius: var(--ts-radius-pill);
-        color: var(--ts-muted);
-        font-size: var(--ts-text-sm);
-        font-weight: 550;
-        font-variant-numeric: tabular-nums;
-      }
-      ul.state svg {
-        width: 18px;
-        height: 18px;
-      }
-      ul.state li.on {
-        color: var(--ts-charge);
-      }
-      ul.state li.warn {
-        color: var(--ts-dc);
-      }
-      ul.state li.off svg {
-        opacity: 0.55;
-      }
-      .where {
+      .layout {
         display: grid;
-        gap: 0;
-        padding: 0;
-        overflow: hidden;
+        gap: var(--ts-gap);
       }
-      .where ts-mini-map {
-        --mini-map-height: 132px;
-        --mini-map-radius: 0;
-      }
-      .where .place {
+      .tiles > li {
         display: flex;
-        align-items: center;
-        gap: var(--ts-space-3);
-        margin: 0;
-        padding: var(--ts-space-3) var(--ts-space-4);
-      }
-      .where .place > span {
         min-width: 0;
       }
-      .where .place strong {
-        display: block;
-      }
-      .where .place .detail {
-        display: block;
-        font-size: var(--ts-text-sm);
-        color: var(--ts-muted);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .recent .item {
-        min-height: 68px;
-      }
-      .recent .label {
+      .tile-card {
+        position: relative;
+        flex: 1;
+        min-width: 0;
         display: grid;
-        gap: 1px;
-      }
-      .recent .what {
-        font-weight: 600;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .recent .when {
-        font-size: var(--ts-text-sm);
-        color: var(--ts-muted);
-      }
-      .recent .value {
-        display: grid;
-        gap: 1px;
+        align-content: start;
+        gap: 2px;
+        min-height: 112px;
+        padding: var(--ts-pad);
+        border-radius: var(--ts-radius);
+        background: var(--ts-surface);
+        border: 1px solid var(--ts-hairline);
+        box-shadow: var(--ts-shadow-1);
         color: var(--ts-text);
-        font-weight: 600;
+        text-decoration: none;
+        transition: transform 0.15s var(--ts-ease);
       }
-      .recent .value small {
-        font-size: var(--ts-text-xs);
-        font-weight: 400;
+      a.tile-card:active {
+        transform: scale(0.98);
+      }
+      a.tile-card:hover {
+        border-color: color-mix(in srgb, var(--ts-text) 18%, transparent);
+      }
+      a.tile-card > svg,
+      .tile-card > .ico svg {
+        width: 22px;
+        height: 22px;
+      }
+      .tile-card .ico {
+        display: inline-grid;
+        margin-bottom: var(--ts-space-2);
         color: var(--ts-muted);
+      }
+      .tile-card .ico.drive {
+        color: var(--ts-drive);
+      }
+      .tile-card .ico.charge {
+        color: var(--ts-charge);
+      }
+      .tile-card .ico.dc {
+        color: var(--ts-dc);
+      }
+      .tile-card .name {
+        font-size: var(--ts-text-sm);
+        color: var(--ts-muted);
+      }
+      .tile-card .value {
+        font-size: var(--ts-text-lg);
+        font-weight: 650;
+        letter-spacing: -0.01em;
+        line-height: 1.25;
+        font-variant-numeric: tabular-nums;
+        overflow: hidden;
+        text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .recent .empty .label {
+      .tile-card .sub {
+        font-size: var(--ts-text-xs);
         color: var(--ts-muted);
+        font-variant-numeric: tabular-nums;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
-      .facts .item {
-        min-height: 48px;
+      .tile-card .sub.warn {
+        color: var(--ts-dc);
+      }
+      .tile-card .lines {
+        display: grid;
+        gap: 1px;
+        margin: 2px 0 0;
+        font-size: var(--ts-text-sm);
+        font-variant-numeric: tabular-nums;
+      }
+      .tile-card .lines div {
+        display: flex;
+        justify-content: space-between;
+        gap: 6px;
+        min-width: 0;
+      }
+      .tile-card .lines dt {
+        min-width: 0;
+        color: var(--ts-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .tile-card .lines dd {
+        white-space: nowrap;
+      }
+      .tile-card .lines dd {
+        margin: 0;
+        font-weight: 600;
+      }
+      .tile-card .badge {
+        position: absolute;
+        top: 14px;
+        right: 14px;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--ts-danger);
+      }
+      .tile-card .more {
+        display: none;
       }
       .ptr {
         display: flex;
@@ -305,29 +438,40 @@ export class ScreenOverview extends Screen {
       .ptr.active {
         min-height: 40px;
       }
-      .layout {
-        display: grid;
-        gap: var(--ts-space-5);
-      }
+      /* Desktop: the car card beside the cards, with more at a glance. */
       @media (min-width: 900px) {
         .layout {
           display: grid;
-          grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
           gap: var(--ts-space-5);
           align-items: start;
         }
-        .layout > .stack {
-          align-content: start;
+        .tiles {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
         }
-        .chips {
-          flex-wrap: wrap;
-          margin: 0;
-          padding: 0;
-          overflow: visible;
+        .tile-card {
+          min-height: 168px;
+        }
+        .tile-card .more {
+          display: block;
+          margin-top: auto;
+          padding-top: var(--ts-space-2);
+          font-size: var(--ts-text-xs);
+          color: var(--ts-muted);
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .top {
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+        }
+        a.where,
+        .side {
+          min-height: 168px;
         }
       }
       @media (prefers-reduced-motion: reduce) {
-        .status .dot {
+        .side .refresh[aria-busy="true"] svg {
           animation: none;
         }
       }
@@ -340,12 +484,18 @@ export class ScreenOverview extends Screen {
     load: { state: true },
     pulling: { state: true },
     ptrLabel: { state: true },
+    canControl: { state: true },
+    sending: { state: true },
   };
 
   declare vehicle: number;
   declare load: Load<Summary>;
   declare pulling: boolean;
   declare ptrLabel: string;
+  /** The user may send commands to this car (owner or admin, key and Tesla sign-in present). */
+  declare canControl: boolean;
+  /** Quick control on its way (`lock`, `sentry`). */
+  declare sending: string;
 
   private ptrStartY: number | null = null;
   private ptrDelta = 0;
@@ -357,6 +507,8 @@ export class ScreenOverview extends Screen {
     this.load = { state: "loading" };
     this.pulling = false;
     this.ptrLabel = "";
+    this.canControl = false;
+    this.sending = "";
   }
 
   override connectedCallback() {
@@ -382,6 +534,7 @@ export class ScreenOverview extends Screen {
     const vehicle = this.vehicle;
     const load = await this.fetch((api) => api.summary(vehicle));
     if (vehicle !== this.vehicle) return;
+    if (!quiet) void this.checkControls(vehicle);
     this.load = this.settle(this.load, load, quiet);
     if (load.state === "ready") {
       const updated = updatedText(load.data.updated_at);
@@ -460,119 +613,201 @@ export class ScreenOverview extends Screen {
     }
   };
 
+  /** Whether the quick lock and sentry buttons can send commands. */
+  private async checkControls(vehicle: number) {
+    try {
+      const controls = await this.api?.controls(vehicle);
+      if (vehicle === this.vehicle) this.canControl = controls?.available === true;
+    } catch {
+      this.canControl = false;
+    }
+  }
+
   override render() {
     return this.show(this.load, t("overview.title"), (car) => {
       const v = this.vehicle;
+      const live = car.live;
       const tz = localTimeZone();
-      const lastDrive = car.last_drive ?? null;
-      const lastCharge = car.last_charge ?? null;
-      const drive = lastDrive !== null ? recentDrive(lastDrive, tz) : null;
-      const charge = lastCharge !== null ? recentCharge(lastCharge, tz) : null;
-      const shown = new Set([t("live.doors"), t("live.inside"), t("live.outside"), t("live.sentry")]);
-      const facts = carFacts(car).filter((fact) => !shown.has(fact.label));
-      const model = car.trim ?? car.model ?? "";
-      const soc = typeof car.battery_pct === "number" ? String(Math.round(car.battery_pct)) : "—";
+      const model = carModelLabel(car);
+      const soc = typeof car.battery_pct === "number" ? Math.round(car.battery_pct) : null;
       return html`<div class="stack">
         <div class=${this.pulling || this.ptrBusy ? "ptr active" : "ptr"} role="status">${this.ptrLabel}</div>
         <h1 class="visually-hidden">${carName(car)}${model !== "" ? ` · ${model}` : ""}</h1>
         ${car.telemetry_notice ? this.telemetryNotice(car.telemetry_notice) : nothing}
         ${car.last_error ? html`<p class="notice alert" role="alert"><strong>${t("common.errorLabel")}</strong> ${car.last_error}</p>` : nothing}
-
+        ${this.statusRegion()}
         <div class="layout">
           <div class="stack">
-            <section class=${`hero ${car.status}`} aria-label=${carName(car)}>
-              <div class="hero-top">
-                <p class=${`status ${car.status}`}><span class="dot" aria-hidden="true"></span>${statusLabel(car.status)}</p>
-                ${this.stateIcons(car)}
+            <section class="card car" aria-label=${carName(car)}>
+              <div class="top">
+                <a class="where" href=${href({ name: "location", vehicle: v })} aria-label=${`${t("overview.location")} · ${car.place?.short ?? t("overview.unknownPosition")}`}>
+                  <ts-mini-map .model=${car.mini_map} place=${car.place?.name ?? ""} aria-hidden="true"></ts-mini-map>
+                  <span class="label" aria-hidden="true">${car.place?.short ?? t("overview.unknownPosition")}</span>
+                </a>
+                <div class="side">
+                  <button type="button" class="icon-button refresh" aria-label=${t("overview.refresh")} aria-busy=${this.ptrBusy ? "true" : "false"}
+                    @click=${() => void this.pullRefresh()}>${icon("refresh-cw")}</button>
+                  ${car.image_url ? html`<ts-car-image src=${car.image_url} alt="" aria-hidden="true"></ts-car-image>` : nothing}
+                  ${typeof live.odometer_km === "number" ? html`<p class="odo">${fmt.distance(live.odometer_km)}</p>` : nothing}
+                </div>
               </div>
-              ${car.image_url
-                ? html`<ts-car-image class="hero-car" src=${car.image_url} alt="" aria-hidden="true"></ts-car-image>`
-                : nothing}
-              <div class="reading">
-                <p class="soc">${soc}${soc !== "—" ? html`<span class="unit">%</span>` : nothing}</p>
-                ${typeof car.range_km === "number"
-                  ? html`<p class="range"><strong>${fmt.distance(car.range_km)}</strong>${t("overview.range")}</p>`
-                  : nothing}
+              <div class=${`status ${car.status === "parked" ? "online" : car.status}`}>
+                <span class="sig" aria-hidden="true">${icon(STATUS_ICON[car.status])}</span>
+                <span class="text"><strong>${statusLabel(car.status)}</strong><small>${updatedText(car.updated_at)}</small></span>
+                ${this.quick(car)}
               </div>
-              <div class="hero-charge">
-                <ts-battery .level=${car.battery_pct ?? null} .limit=${car.limit_pct ?? null} .charging=${car.status === "charging"}></ts-battery>
+              <div class="battery">
+                <span>${t("overview.battery")}${typeof car.range_km === "number" ? html`<small>${fmt.distance(car.range_km)}</small>` : nothing}</span>
+                <strong class=${soc !== null && soc <= 20 ? "low" : ""}>${soc !== null ? fmt.percent(soc) : "—"}</strong>
               </div>
+              <ts-battery .level=${car.battery_pct ?? null} .limit=${car.limit_pct ?? null} .charging=${car.status === "charging"}></ts-battery>
               ${this.liveFigures(car)}
-              <p class="hero-updated">${[scheduleText(car.schedule), updatedText(car.updated_at)].filter((part) => part !== null && part !== "").join(" · ")}</p>
             </section>
-            <section class="card where" aria-label=${t("overview.position")}>
-              <ts-mini-map .model=${car.mini_map} place=${car.place?.name ?? ""}></ts-mini-map>
-              <p class="place">
-                <span class="tile" aria-hidden="true">${icon("map-pin")}</span>
-                ${car.place
-                  ? html`<span><strong>${car.place.name}</strong>${car.place.detail ? html`<span class="detail">${car.place.detail}</span>` : nothing}</span>`
-                  : html`<span class="muted">${t("overview.unknownPosition")}</span>`}
-              </p>
-            </section>
-          </div>
-
-          <div class="stack">
-            <div class="section-head"><h2>${t("overview.recent")}</h2></div>
-            <ul class="group recent">
-              <li>
-                ${lastDrive !== null && drive !== null
-                  ? html`<a class="item row" href=${href({ name: "drive", vehicle: v, id: lastDrive.id })}>
-                      <span class="tile drive" aria-hidden="true">${icon("route")}</span>
-                      <span class="label">
-                        <span class="what">${drive.from ?? "—"} → ${drive.to}</span>
-                        <span class="when">${drive.when}</span>
-                      </span>
-                      <span class="value">${drive.primary}<small>${drive.secondary}</small></span>
-                    </a>`
-                  : html`<a class="item empty" href=${href(listRoute("drives", v))}>
-                      <span class="tile drive" aria-hidden="true">${icon("route")}</span>
-                      <span class="label">${t("overview.noDrive")}</span>
-                    </a>`}
-              </li>
-              <li>
-                ${lastCharge !== null && charge !== null
-                  ? html`<a class="item row" href=${href({ name: "charge", vehicle: v, id: lastCharge.id })}>
-                      <span class=${lastCharge.is_dc === true ? "tile dc" : "tile charge"} aria-hidden="true"
-                        >${icon(lastCharge.is_dc === true ? "zap" : "plug")}</span
-                      >
-                      <span class="label">
-                        <span class="what">${charge.to}</span>
-                        <span class="when">${charge.when}</span>
-                      </span>
-                      <span class="value">${charge.primary}<small>${charge.secondary}</small></span>
-                    </a>`
-                  : html`<a class="item empty" href=${href(listRoute("charges", v))}>
-                      <span class="tile charge" aria-hidden="true">${icon("plug")}</span>
-                      <span class="label">${t("overview.noCharge")}</span>
-                    </a>`}
-              </li>
-            </ul>
-
-            <div class="section-head">
-              <h2>${t("overview.month")}</h2>
-              <a href=${href({ name: "stats", vehicle: v, period: "month", count: 12 })}>${t("overview.seeAll")}</a>
+            <div class="meta">
+              <p class="vin">${t("overview.vin")} : ${car.vin}</p>
+              ${typeof live.inside_temp_c === "number"
+                ? html`<p class="temp">
+                    ${icon("thermometer")}
+                    <span><strong>${fmt.temperature(live.inside_temp_c)}</strong><small>${live.climate_on === true ? t("overview.climateOn") : t("overview.climateOff")}</small></span>
+                  </p>`
+                : nothing}
             </div>
-            <div class="card">
-              <dl class="stats month">
-                ${monthFacts(car.month).map((fact) => html`<div><dt>${fact.label}</dt><dd>${fact.value}</dd></div>`)}
-              </dl>
-            </div>
-
-            ${facts.length > 0
-              ? html`<div class="section-head"><h2>${t("overview.vehicle")}</h2></div>
-                  <dl class="group facts">
-                    ${facts.map(
-                      (fact) => html`<div class="item"><dt class="label">${fact.label}</dt><dd class="value">${fact.value}</dd></div>`,
-                    )}
-                  </dl>`
-              : nothing}
           </div>
+          ${this.tiles(car, tz)}
         </div>
       </div>`;
     });
   }
 
-  /** Charging or driving: the figures that matter right now, under the battery. */
+  /** The cards under the car: controls, charges, trips, the last 30 days, tyres and software. */
+  private tiles(car: Summary, tz: string) {
+    const v = this.vehicle;
+    const live = car.live;
+    const lastDrive = car.last_drive ?? null;
+    const lastCharge = car.last_charge ?? null;
+    const drive = lastDrive !== null ? recentDrive(lastDrive, tz) : null;
+    const charge = lastCharge !== null ? recentCharge(lastCharge, tz) : null;
+    const period = car.last_30_days;
+    const tyres = live.tyres_bar ?? null;
+    const pressures = tyres ? [tyres.front_left, tyres.front_right, tyres.rear_left, tyres.rear_right].filter((p): p is number => typeof p === "number") : [];
+    const low = pressures.length > 0 ? Math.min(...pressures) : null;
+    const tyresOk = low !== null && low >= 2.6 && Math.max(...pressures) - low <= 0.3;
+    const bar = (value: number | null | undefined) => (typeof value === "number" ? number(value, 1) : "—");
+    const locked = typeof live.locked === "boolean" ? (live.locked ? t("ctl.lock.on") : t("ctl.lock.off")) : t("controls.unknownState");
+    return html`<ul class="tiles">
+      <li>
+        <a class="tile-card" href=${href({ name: "controls", vehicle: v })}>
+          <span class="ico" aria-hidden="true">${icon("sliders")}</span>
+          <span class="name">${t("overview.controls")}</span>
+          <span class="value">${locked}</span>
+          <span class="sub">${live.climate_on === true ? t("overview.climateOn") : t("overview.climateOff")}</span>
+          <span class="more">${t("ctl.sentry")} · ${live.sentry === true ? t("ctl.sentry.on") : t("ctl.sentry.off")}</span>
+        </a>
+      </li>
+      <li>
+        <a class="tile-card" href=${href(listRoute("charges", v))}>
+          <span class="ico charge" aria-hidden="true">${icon("plug")}</span>
+          <span class="name">${t("nav.charges")}</span>
+          <span class="value">${number(car.totals.charges, 0)}</span>
+          <span class="sub">${t("overview.chargesTotal", fmt.energy(car.totals.energy_added_kwh))}</span>
+          ${charge ? html`<span class="more">${t("overview.lastTrip", `${charge.primary} · ${charge.to}`)}</span>` : nothing}
+        </a>
+      </li>
+      <li>
+        <a class="tile-card" href=${href(listRoute("drives", v))}>
+          <span class="ico drive" aria-hidden="true">${icon("route")}</span>
+          <span class="name">${t("nav.drives")}</span>
+          <span class="value">${number(car.totals.drives, 0)}</span>
+          <span class="sub">${t("overview.tripsTotal", fmt.distance(car.totals.distance_km))}</span>
+          ${drive ? html`<span class="more">${t("overview.lastTrip", `${drive.from ?? "—"} → ${drive.to} · ${drive.primary}`)}</span>` : nothing}
+        </a>
+      </li>
+      <li>
+        <a class="tile-card" href=${href({ name: "stats", vehicle: v, period: "month", count: 12 })}>
+          <span class="ico" aria-hidden="true">${icon("chart-column")}</span>
+          <span class="name">${t("overview.last30")}</span>
+          <dl class="lines">
+            <div><dt>${t("stats.distance")}</dt><dd>${fmt.distance(period.distance_km)}</dd></div>
+            <div><dt>${t("stats.consumption")}</dt><dd>${fmt.whPerKm(period.wh_per_km)}</dd></div>
+            <div><dt>${t("overview.added")}</dt><dd>${fmt.energy(period.energy_charged_kwh)}</dd></div>
+          </dl>
+          ${typeof period.cost === "number" ? html`<span class="more">${t("stats.cost")} · ${fmt.money(period.cost)}</span>` : nothing}
+        </a>
+      </li>
+      <li>
+        <div class="tile-card">
+          <span class="ico" aria-hidden="true">${icon("tyre")}</span>
+          <span class="name">${t("overview.tyres")}</span>
+          <span class="value">${low !== null ? `${number(low, 1)} bar` : "—"}</span>
+          <span class=${low !== null && !tyresOk ? "sub warn" : "sub"}>${low === null ? "" : tyresOk ? t("overview.tyresOk") : t("overview.tyresCheck")}</span>
+          ${tyres
+            ? html`<span class="more">${bar(tyres.front_left)} · ${bar(tyres.front_right)} / ${bar(tyres.rear_left)} · ${bar(tyres.rear_right)}</span>`
+            : nothing}
+        </div>
+      </li>
+      <li>
+        <div class="tile-card">
+          ${live.update_available ? html`<span class="badge" aria-hidden="true"></span>` : nothing}
+          <span class="ico" aria-hidden="true">${icon(live.update_available ? "download" : "cpu")}</span>
+          <span class="name">${t("overview.software")}</span>
+          <span class="value">${live.software_version?.split(" ")[0] ?? "—"}</span>
+          <span class=${live.update_available ? "sub warn" : "sub"}>${live.update_available ? t("overview.updateAvailable") : t("overview.upToDate")}</span>
+        </div>
+      </li>
+    </ul>`;
+  }
+
+  /** Doors and sentry next to the state: buttons when the user can send commands, indicators otherwise. */
+  private quick(car: Summary) {
+    const live = car.live;
+    const items: { id: string; on: boolean; icon: IconName; label: string; action: CommandName; tone: string }[] = [];
+    if (typeof live.locked === "boolean") {
+      items.push({
+        id: "lock",
+        on: live.locked,
+        icon: live.locked ? "lock" : "lock-open",
+        label: live.locked ? t("ctl.lock.on") : t("ctl.lock.off"),
+        action: live.locked ? "unlock" : "lock",
+        tone: live.locked ? "" : "alert",
+      });
+    }
+    if (typeof live.sentry === "boolean") {
+      items.push({
+        id: "sentry",
+        on: live.sentry,
+        icon: "eye",
+        label: `${t("ctl.sentry")} · ${live.sentry ? t("ctl.sentry.on") : t("ctl.sentry.off")}`,
+        action: live.sentry ? "sentry_off" : "sentry_on",
+        tone: live.sentry ? "on" : "",
+      });
+    }
+    if (items.length === 0) return nothing;
+    return html`<div class="quick">
+      ${items.map((item) =>
+        this.canControl
+          ? html`<button type="button" class=${item.tone} aria-label=${`${item.label} — ${commandVerb(item.action)}`} aria-busy=${this.sending === item.id ? "true" : "false"}
+              ?disabled=${this.sending !== ""} @click=${() => void this.quickSend(item.id, item.action)}>${icon(item.icon)}</button>`
+          : html`<button type="button" class=${item.tone} aria-label=${item.label} disabled>${icon(item.icon)}</button>`,
+      )}
+    </div>`;
+  }
+
+  private async quickSend(id: string, command: CommandName) {
+    const api = this.api;
+    if (api === null || this.sending !== "") return;
+    this.sending = id;
+    this.notice = "";
+    try {
+      await api.command(this.vehicle, command);
+      this.notice = t("controls.sent", commandVerb(command));
+    } catch (error) {
+      this.notice = error instanceof ApiError && error.status === 422 ? commandErrorText(error.message) : t("controls.error.failed");
+    } finally {
+      this.sending = "";
+    }
+    await this.refresh({ quiet: true });
+  }
+
   private liveFigures(car: Summary) {
     const live = car.live;
     const items: [string, string][] = [];
@@ -587,37 +822,6 @@ export class ScreenOverview extends Screen {
     }
     if (items.length === 0) return nothing;
     return html`<dl class="live">${items.map(([label, value]) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`)}</dl>`;
-  }
-
-  /** Doors, sentry and temperatures as icons at the top of the car card; each says its state to screen readers. */
-  private stateIcons(car: Summary) {
-    const live = car.live;
-    const items: { icon: IconName; label: string; value?: string; tone?: string }[] = [];
-    if (typeof live.locked === "boolean") {
-      items.push(
-        live.locked
-          ? { icon: "lock", label: t("live.locked") }
-          : { icon: "lock-open", label: t("live.unlocked"), tone: "warn" },
-      );
-    }
-    if (typeof live.sentry === "boolean") {
-      items.push({ icon: "shield", label: live.sentry ? t("live.sentry") : t("live.sentryOff"), tone: live.sentry ? "on" : "off" });
-    }
-    if (typeof live.inside_temp_c === "number") {
-      items.push({ icon: "thermometer", label: t("live.inside"), value: fmt.temperature(live.inside_temp_c) });
-    }
-    if (typeof live.outside_temp_c === "number") {
-      items.push({ icon: "sun", label: t("live.outside"), value: fmt.temperature(live.outside_temp_c) });
-    }
-    if (items.length === 0) return nothing;
-    return html`<ul class="state">
-      ${items.map(
-        (item) => html`<li class=${item.tone ?? ""} title=${item.value ? `${item.label} ${item.value}` : item.label}>
-          ${icon(item.icon)}${item.value ? html`<span aria-hidden="true">${item.value.replace(/\s?°C$/, "°")}</span>` : nothing}
-          <span class="visually-hidden">${item.value ? `${item.label} ${item.value}` : item.label}</span>
-        </li>`,
-      )}
-    </ul>`;
   }
 
   private telemetryNotice(notice: NonNullable<Summary["telemetry_notice"]>) {

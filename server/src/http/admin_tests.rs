@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 
 use crate::app::{AppState, test_state};
-use crate::crypto::sha256_hex;
 use crate::http::router;
 use crate::test_util::TestDb;
 
@@ -38,15 +37,6 @@ pub(super) async fn session_for(app: &AppState, username: &str, role: &str) -> S
         .await
         .unwrap()
         .id
-}
-
-/// Opens a five-minute sudo window, as `POST /api/v1/security/sudo` does.
-pub(super) async fn grant_sudo(app: &AppState, session: &str) {
-    sqlx::query("UPDATE sessions SET sudo_until = now() + interval '5 minutes' WHERE id_hash = $1")
-        .bind(sha256_hex(session))
-        .execute(&app.inner.db)
-        .await
-        .unwrap();
 }
 
 async fn send(
@@ -83,7 +73,6 @@ async fn a_user_session_cannot_run_global_fleet_actions() {
     };
     let app = test_state(db.pool.clone()).await;
     let user = session_for(&app, "household", "user").await;
-    grant_sudo(&app, &user).await;
     for uri in ["/api/v1/connection/telemetry", "/api/v1/connection/refresh"] {
         assert_eq!(
             send(&app, "POST", uri, &user, None).await,
@@ -106,26 +95,14 @@ async fn a_user_session_cannot_run_global_fleet_actions() {
 }
 
 #[tokio::test]
-async fn disconnecting_fleet_needs_an_admin_with_sudo() {
-    let Some(db) = TestDb::migrated("admin_fleet_sudo").await else {
+async fn an_admin_disconnects_fleet_without_sudo() {
+    let Some(db) = TestDb::migrated("admin_fleet_admin").await else {
         return;
     };
     let app = test_state(db.pool.clone()).await;
     let admin = session_for(&app, "admin", "admin").await;
     // A wrong confirmation word stops the action after the access check.
     let wrong = json!({ "confirm": "not-the-word" });
-    assert_eq!(
-        send(
-            &app,
-            "POST",
-            "/api/v1/connection/disconnect",
-            &admin,
-            Some(wrong.clone())
-        )
-        .await,
-        StatusCode::FORBIDDEN
-    );
-    grant_sudo(&app, &admin).await;
     assert_eq!(
         send(
             &app,
@@ -154,12 +131,13 @@ async fn an_admin_resends_telemetry_without_sudo() {
 }
 
 #[tokio::test]
-async fn redirecting_outbound_data_needs_sudo() {
-    let Some(db) = TestDb::migrated("admin_settings_sudo").await else {
+async fn an_admin_redirects_outbound_data_without_sudo() {
+    let Some(db) = TestDb::migrated("admin_settings_outbound").await else {
         return;
     };
     let app = test_state(db.pool.clone()).await;
     let admin = session_for(&app, "admin", "admin").await;
+    let user = session_for(&app, "household", "user").await;
     let changes = [
         ("MQTT_HOST", "mqtt.example.net"),
         ("MQTT_PORT", "8883"),
@@ -169,31 +147,94 @@ async fn redirecting_outbound_data_needs_sudo() {
         let uri = format!("/api/v1/settings/{key}");
         let body = json!({ "value": value });
         assert_eq!(
-            send(&app, "PUT", &uri, &admin, Some(body)).await,
+            send(&app, "PUT", &uri, &user, Some(body.clone())).await,
             StatusCode::FORBIDDEN,
             "{key}"
         );
-    }
-    let ordinary = json!({ "value": "600" });
-    assert_eq!(
-        send(
-            &app,
-            "PUT",
-            "/api/v1/settings/POLL_PARKED_SECS",
-            &admin,
-            Some(ordinary)
-        )
-        .await,
-        StatusCode::NO_CONTENT
-    );
-    grant_sudo(&app, &admin).await;
-    for (key, value) in changes {
-        let uri = format!("/api/v1/settings/{key}");
-        let body = json!({ "value": value });
         assert_eq!(
             send(&app, "PUT", &uri, &admin, Some(body)).await,
             StatusCode::NO_CONTENT,
             "{key}"
         );
     }
+    // The destination is audited with its value.
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE action = 'settings.change' AND detail::text LIKE '%mqtt.example.net%'",
+    )
+    .fetch_one(&app.inner.db)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+}
+
+#[tokio::test]
+async fn the_backup_needs_an_admin_and_the_password() {
+    let Some(db) = TestDb::migrated("admin_backup").await else {
+        return;
+    };
+    let app = test_state(db.pool.clone()).await;
+    let admin = session_for(&app, "admin", "admin").await;
+    let user = session_for(&app, "household", "user").await;
+    let uri = "/api/v1/system/backup";
+    let right = json!({ "current_password": "test-password" });
+    assert_eq!(
+        send(&app, "POST", uri, &user, Some(right.clone())).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(&app, "POST", uri, &admin, Some(json!({}))).await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            uri,
+            &admin,
+            Some(json!({ "current_password": "wrong-password" }))
+        )
+        .await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    // Past the checks: the dump runs (or pg_dump is missing on this machine).
+    let status = send(&app, "POST", uri, &admin, Some(right)).await;
+    assert!(
+        status == StatusCode::OK || status == StatusCode::BAD_GATEWAY,
+        "{status}"
+    );
+    // The old link no longer serves a dump.
+    let old = send(&app, "GET", "/system/backup", &admin, None).await;
+    assert_ne!(old, StatusCode::OK);
+    assert_ne!(old, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn an_admin_purges_a_drive_without_sudo() {
+    let Some(db) = TestDb::migrated("admin_purge").await else {
+        return;
+    };
+    let app = test_state(db.pool.clone()).await;
+    let admin = session_for(&app, "admin", "admin").await;
+    let user = session_for(&app, "household", "user").await;
+    let car = super::contract_tests::vehicle(&db, "TESTVIN0000000002", "Test car").await;
+    sqlx::query(
+        "INSERT INTO vehicle_access (user_id, vehicle_id, role)
+         SELECT id, $1, 'owner' FROM users WHERE username IN ('admin', 'household')
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(car)
+    .execute(&app.inner.db)
+    .await
+    .unwrap();
+    let uri = format!("/api/v1/vehicles/{car}/drives/7/purge");
+    // A confirmation that does not match stops the purge after the access check.
+    let body = json!({ "confirm_id": 8, "positions": "detach" });
+    assert_eq!(
+        send(&app, "POST", &uri, &user, Some(body.clone())).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(&app, "POST", &uri, &admin, Some(body)).await,
+        StatusCode::BAD_REQUEST
+    );
 }

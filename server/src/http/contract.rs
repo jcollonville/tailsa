@@ -72,7 +72,9 @@ pub(crate) async fn info(State(app): State<AppState>) -> Json<InfoJson> {
 pub(crate) struct MeJson {
     pub username: String,
     pub admin: bool,
-    /// Elevated ("sudo") mode is active for sensitive settings.
+    /// Deprecated: always false. Sudo mode is gone; the sensitive actions ask for the
+    /// password in their own request (`current_password`).
+    #[schema(deprecated)]
     pub sudo: bool,
     /// Vehicle this session opened last, if still accessible.
     pub last_vehicle: Option<i64>,
@@ -103,7 +105,7 @@ pub(crate) async fn me(State(app): State<AppState>, headers: HeaderMap) -> Respo
     };
     let body = MeJson {
         admin: principal.is_admin(),
-        sudo: principal.sudo_active(),
+        sudo: false,
         last_vehicle: principal.last_vehicle,
         username: principal.username,
         csrf: csrf.0,
@@ -411,6 +413,7 @@ pub(crate) mod doc {
             super::super::admin::settings,
             super::super::admin::save_setting,
             super::super::admin::system,
+            super::super::admin::backup,
             super::super::admin::resume_fleet,
             super::super::admin::add_account,
             super::super::admin::disconnect_account,
@@ -427,7 +430,7 @@ pub(crate) mod doc {
             (name = "meta", description = "Versions and the signed-in user"),
             (name = "read", description = "Read-only vehicle, drive, charge and statistics data"),
             (name = "write", description = "Edits, for a signed-in browser session only (X-CSRF-Token required); API tokens are read-only"),
-            (name = "admin", description = "Settings, system and Tesla connection, for a signed-in browser session only, with the console's admin and sudo rules")
+            (name = "admin", description = "Settings, system and Tesla connection, for a signed-in browser session only, with the console's admin rules")
         )
     )]
     struct ApiDoc;

@@ -999,6 +999,7 @@
         "tags": [
           "account"
         ],
+        "summary": "Deprecated: sudo mode is gone. Kept for one release so an older app gets a 204;\nit checks nothing and grants nothing.",
         "operationId": "sudo",
         "requestBody": {
           "content": {
@@ -1012,18 +1013,10 @@
         },
         "responses": {
           "204": {
-            "description": "Sudo active for a few minutes"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
+            "description": "Accepted and ignored"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "session": []
@@ -1058,7 +1051,27 @@
             }
           },
           "403": {
-            "description": "Admin with sudo only",
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid, or the password is missing or wrong for an `admin` token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong passwords; retry later",
             "content": {
               "application/json": {
                 "schema": {
@@ -1139,6 +1152,26 @@
           },
           "409": {
             "description": "Change the password first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Already on, or the password is missing or wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong passwords; retry later",
             "content": {
               "application/json": {
                 "schema": {
@@ -1263,7 +1296,7 @@
         "responses": {
           "204": {},
           "403": {
-            "description": "Admin with sudo only",
+            "description": "Admins only",
             "content": {
               "application/json": {
                 "schema": {
@@ -1273,6 +1306,17 @@
             }
           },
           "422": {
+            "description": "Refused, or the password is missing or wrong for a reset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong passwords; retry later",
             "content": {
               "application/json": {
                 "schema": {
@@ -1306,10 +1350,20 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordConfirmJson"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {},
           "403": {
-            "description": "Admin with sudo only",
+            "description": "Admins only",
             "content": {
               "application/json": {
                 "schema": {
@@ -1319,6 +1373,17 @@
             }
           },
           "422": {
+            "description": "Password missing or wrong, or refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong passwords; retry later",
             "content": {
               "application/json": {
                 "schema": {
@@ -1613,6 +1678,65 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/system/backup": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "SQL dump of the whole database (`pg_dump`). It holds every stored secret, so the\nadmin types the password again.",
+        "operationId": "backup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordConfirmJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The dump, as an attachment",
+            "content": {
+              "application/sql": {}
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Password missing or wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong passwords; retry later",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "pg_dump failed"
           }
         }
       }
@@ -3787,7 +3911,9 @@
             }
           },
           "sudo": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Deprecated: always false. Sudo mode is gone.",
+            "deprecated": true
           },
           "validated": {
             "type": "integer",
@@ -4643,7 +4769,8 @@
           },
           "sudo": {
             "type": "boolean",
-            "description": "Changing it needs sudo: it chooses where vehicle data is sent."
+            "description": "Deprecated: always false. Sudo mode is gone.",
+            "deprecated": true
           }
         }
       },
@@ -5229,7 +5356,8 @@
           },
           "sudo": {
             "type": "boolean",
-            "description": "Elevated (\"sudo\") mode is active for sensitive settings."
+            "description": "Deprecated: always false. Sudo mode is gone; the sensitive actions ask for the\npassword in their own request (`current_password`).",
+            "deprecated": true
           },
           "username": {
             "type": "string"
@@ -5344,6 +5472,13 @@
           "name"
         ],
         "properties": {
+          "current_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your password, required when `scopes` contains `admin`."
+          },
           "expires_days": {
             "type": [
               "integer",
@@ -5886,6 +6021,18 @@
           }
         }
       },
+      "PasswordConfirmJson": {
+        "type": "object",
+        "description": "Your password, typed again for a sensitive action.",
+        "properties": {
+          "current_password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "PasswordJson": {
         "type": "object",
         "required": [
@@ -6285,7 +6432,9 @@
             }
           },
           "sudo": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Deprecated: always false. Sudo mode is gone; the sensitive actions ask for the\npassword in their own request (`current_password`).",
+            "deprecated": true
           },
           "tokens": {
             "type": "array",
@@ -6453,7 +6602,9 @@
             "type": "boolean"
           },
           "sudo": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Deprecated: always false. Sudo mode is gone; the sensitive actions ask for the\npassword in their own request (`current_password`).",
+            "deprecated": true
           },
           "totp_enabled": {
             "type": "boolean",
@@ -6508,7 +6659,7 @@
         "properties": {
           "editable": {
             "type": "boolean",
-            "description": "Can be changed with `PUT /api/v1/settings/{key}` (admins; sudo for\nthe keys marked `sudo` in `editable`)."
+            "description": "Can be changed with `PUT /api/v1/settings/{key}` (admins)."
           },
           "key": {
             "type": "string",
@@ -7170,7 +7321,8 @@
         ],
         "properties": {
           "password": {
-            "type": "string"
+            "type": "string",
+            "description": "Accepted and ignored."
           }
         }
       },
@@ -7398,7 +7550,9 @@
                 "type": "boolean"
               },
               "sudo": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Deprecated: always false. Sudo mode is gone.",
+                "deprecated": true
               }
             }
           }
@@ -7492,6 +7646,13 @@
       "TotpStartJson": {
         "type": "object",
         "properties": {
+          "current_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your password, required to replace a second factor that is already on."
+          },
           "reset": {
             "type": "boolean",
             "description": "Draw a new secret even if one is pending (or to replace the current one)."
@@ -7502,6 +7663,13 @@
         "type": "object",
         "description": "Fields left out are not changed.",
         "properties": {
+          "current_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your password, required with `password` or `reset_totp`."
+          },
           "password": {
             "type": [
               "string",
@@ -7819,7 +7987,7 @@
     },
     {
       "name": "admin",
-      "description": "Settings, system and Tesla connection, for a signed-in browser session only, with the console's admin and sudo rules"
+      "description": "Settings, system and Tesla connection, for a signed-in browser session only, with the console's admin rules"
     }
   ]
 }

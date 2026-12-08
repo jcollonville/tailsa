@@ -211,38 +211,8 @@ async fn the_first_sign_in_runs_entirely_through_the_api() {
             .any(|s| s["current"] == true)
     );
 
-    // Tokens need sudo.
+    // A read token needs neither sudo nor the password.
     let token = json!({ "name": "home assistant", "scopes": ["read"] });
-    let (status, _, _) = send(
-        &state,
-        "POST",
-        "/api/v1/security/tokens",
-        &session,
-        Some(CSRF),
-        Some(token.clone()),
-    )
-    .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    let (status, _, _) = send(
-        &state,
-        "POST",
-        "/api/v1/security/sudo",
-        &session,
-        Some(CSRF),
-        Some(json!({ "password": "wrong-password" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    let (status, _, _) = send(
-        &state,
-        "POST",
-        "/api/v1/security/sudo",
-        &session,
-        Some(CSRF),
-        Some(json!({ "password": "correct-horse-1" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, created, _) = send(
         &state,
         "POST",
@@ -408,19 +378,7 @@ async fn admins_manage_other_accounts_but_not_their_own_role_or_the_last_admin()
         async move { send(&state, "POST", &uri, &session, Some(CSRF), body).await }
     };
 
-    // Without sudo: refused.
-    let (status, _, _) = post(
-        format!("/api/v1/security/users/{other}"),
-        Some(json!({ "role": "admin" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    sqlx::query("UPDATE sessions SET sudo_until = now() + interval '5 minutes' WHERE user_id = $1")
-        .bind(admin)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-
+    give_test_password(&db, admin).await;
     // The list carries the two-factor and password state.
     let (_, body, _) = send(&state, "GET", "/api/v1/security", &session, None, None).await;
     let kid = body["users"]
@@ -449,7 +407,11 @@ async fn admins_manage_other_accounts_but_not_their_own_role_or_the_last_admin()
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     let (status, _, _) = post(
         format!("/api/v1/security/users/{other}"),
-        Some(json!({ "password": "temporary-pass-1", "reset_totp": true })),
+        Some(json!({
+            "password": "temporary-pass-1",
+            "reset_totp": true,
+            "current_password": TEST_PASSWORD
+        })),
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -476,7 +438,11 @@ async fn admins_manage_other_accounts_but_not_their_own_role_or_the_last_admin()
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    let (status, _, _) = post(format!("/api/v1/security/users/{admin}/delete"), None).await;
+    let (status, _, _) = post(
+        format!("/api/v1/security/users/{admin}/delete"),
+        Some(json!({ "current_password": TEST_PASSWORD })),
+    )
+    .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
     // Demote and delete the other account.
@@ -486,13 +452,469 @@ async fn admins_manage_other_accounts_but_not_their_own_role_or_the_last_admin()
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (status, _, _) = post(format!("/api/v1/security/users/{other}/delete"), None).await;
+    let (status, _, _) = post(
+        format!("/api/v1/security/users/{other}/delete"),
+        Some(json!({ "current_password": TEST_PASSWORD })),
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
         .fetch_one(&db.pool)
         .await
         .unwrap();
     assert_eq!(left, 1);
-    let (status, _, _) = post("/api/v1/security/users/999999/delete".to_owned(), None).await;
+    let (status, _, _) = post(
+        "/api/v1/security/users/999999/delete".to_owned(),
+        Some(json!({ "current_password": TEST_PASSWORD })),
+    )
+    .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+// ---------------------------------------------------------------------------
+// Password re-entry for the sensitive actions (no more sudo window)
+
+/// The password of the accounts made by [`give_test_password`] and `admin_tests::session_for`
+/// (the bootstrap admin's).
+const TEST_PASSWORD: &str = "test-password";
+
+/// Gives `user_id` the password [`TEST_PASSWORD`].
+async fn give_test_password(db: &TestDb, user_id: i64) {
+    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+        .bind(user_id)
+        .bind(crate::identity::test_password_hash(TEST_PASSWORD))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+}
+
+/// A set-up session with [`TEST_PASSWORD`], as a cookie header with the CSRF cookie.
+async fn password_session(state: &crate::app::AppState, name: &str, role: &str) -> String {
+    let raw = super::admin_tests::session_for(state, name, role).await;
+    format!("__Host-tl_session={raw}; tl_csrf={CSRF}")
+}
+
+async fn user_id(db: &TestDb, name: &str) -> i64 {
+    sqlx::query_scalar("SELECT id FROM users WHERE username = $1")
+        .bind(name)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap()
+}
+
+async fn audit_count(db: &TestDb, action: &str, outcome: &str) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = $1 AND outcome = $2")
+        .bind(action)
+        .bind(outcome)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap()
+}
+
+async fn add_token(db: &TestDb, user: i64, name: &str, scopes: &[&str]) -> i64 {
+    let scopes: Vec<String> = scopes.iter().map(|s| (*s).to_owned()).collect();
+    sqlx::query_scalar(
+        "INSERT INTO api_tokens (name, token_hash, user_id, scopes) VALUES ($1, $2, $3, $4) RETURNING id",
+    )
+    .bind(name)
+    .bind(crate::crypto::sha256_hex(&format!("tl_{name}-{user}")))
+    .bind(user)
+    .bind(&scopes)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap()
+}
+
+async fn token_revoked(db: &TestDb, id: i64) -> bool {
+    sqlx::query_scalar("SELECT revoked_at IS NOT NULL FROM api_tokens WHERE id = $1")
+        .bind(id)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_admin_token_needs_the_password_and_other_tokens_do_not() {
+    let Some(db) = TestDb::migrated("reauth_tokens").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let session = password_session(&state, "boss", "admin").await;
+    let post = |body: Value| {
+        let state = state.clone();
+        let session = session.clone();
+        async move {
+            send(
+                &state,
+                "POST",
+                "/api/v1/security/tokens",
+                &session,
+                Some(CSRF),
+                Some(body),
+            )
+            .await
+        }
+    };
+
+    let (status, body, _) = post(json!({ "name": "ha", "scopes": ["read", "write"] })).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body, _) = post(json!({ "name": "root", "scopes": ["admin"] })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"], "confirm your password");
+    let (status, body, _) = post(json!({
+        "name": "root", "scopes": ["admin"], "current_password": "wrong-password"
+    }))
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"], "incorrect password");
+    let (status, body, _) = post(json!({
+        "name": "root", "scopes": ["admin"], "current_password": TEST_PASSWORD
+    }))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["token"].as_str().unwrap().starts_with("tl_"));
+
+    assert_eq!(audit_count(&db, "reauth", "failure").await, 1);
+    assert_eq!(audit_count(&db, "reauth", "ok").await, 1);
+    let leaked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE detail::text LIKE '%password%' AND detail::text LIKE '%wrong%'",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(leaked, 0, "no password in the audit log");
+}
+
+#[tokio::test]
+async fn admin_writes_that_needed_sudo_now_need_only_the_admin_role() {
+    let Some(db) = TestDb::migrated("reauth_plain_admin").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let session = password_session(&state, "boss", "admin").await;
+    let kid = super::contract_tests::user(&db, "kid", "user", true).await;
+    let car = super::contract_tests::vehicle(&db, "TESTVIN0000000001", "Test car").await;
+    let post = |uri: String, body: Value| {
+        let state = state.clone();
+        let session = session.clone();
+        async move { send(&state, "POST", &uri, &session, Some(CSRF), Some(body)).await }
+    };
+    let (status, body, _) = post(
+        "/api/v1/security/users".to_owned(),
+        json!({ "username": "guest", "password": "long-enough-pass", "role": "user" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, body, _) = post(
+        format!("/api/v1/security/users/{kid}"),
+        json!({ "role": "admin" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, body, _) = post(
+        "/api/v1/security/access".to_owned(),
+        json!({ "user_id": kid, "vehicle_id": car, "role": "viewer" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let token = add_token(&db, kid, "kid-read", &["read"]).await;
+    let (status, body, _) =
+        post(format!("/api/v1/security/tokens/{token}/revoke"), json!({})).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    // A plain user still cannot.
+    let user = password_session(&state, "household", "user").await;
+    let (status, _, _) = send(
+        &state,
+        "POST",
+        "/api/v1/security/users",
+        &user,
+        Some(CSRF),
+        Some(json!({ "username": "x", "password": "long-enough-pass", "role": "user" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // The old sudo endpoint answers but grants nothing; `sudo` stays false.
+    let (status, _, _) = send(
+        &state,
+        "POST",
+        "/api/v1/security/sudo",
+        &session,
+        Some(CSRF),
+        Some(json!({ "password": TEST_PASSWORD })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, me, _) = send(&state, "GET", "/api/v1/session", &session, None, None).await;
+    assert_eq!(me["sudo"], false);
+    assert_eq!(me["admin"], true);
+}
+
+#[tokio::test]
+async fn resetting_or_deleting_another_account_needs_the_password() {
+    let Some(db) = TestDb::migrated("reauth_users").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let session = password_session(&state, "boss", "admin").await;
+    let kid = super::contract_tests::user(&db, "kid", "user", true).await;
+    let post = |uri: String, body: Value| {
+        let state = state.clone();
+        let session = session.clone();
+        async move { send(&state, "POST", &uri, &session, Some(CSRF), Some(body)).await }
+    };
+    let update = format!("/api/v1/security/users/{kid}");
+    for change in [
+        json!({ "password": "temporary-pass-1" }),
+        json!({ "reset_totp": true }),
+    ] {
+        let (status, body, _) = post(update.clone(), change.clone()).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{change}");
+        assert_eq!(body["error"], "confirm your password");
+        let mut wrong = change.clone();
+        wrong["current_password"] = json!("wrong-password");
+        let (status, body, _) = post(update.clone(), wrong).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{change}");
+        assert_eq!(body["error"], "incorrect password");
+        let mut right = change.clone();
+        right["current_password"] = json!(TEST_PASSWORD);
+        let (status, body, _) = post(update.clone(), right).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{change}: {body}");
+    }
+
+    let delete = format!("/api/v1/security/users/{kid}/delete");
+    let (status, body, _) = send(&state, "POST", &delete, &session, Some(CSRF), None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"], "confirm your password");
+    let (status, _, _) = post(
+        delete.clone(),
+        json!({ "current_password": "wrong-password" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(user_id(&db, "kid").await, kid, "still there");
+    let (status, body, _) = post(delete, json!({ "current_password": TEST_PASSWORD })).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+}
+
+#[tokio::test]
+async fn replacing_your_own_two_factor_needs_the_password() {
+    let Some(db) = TestDb::migrated("reauth_totp").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    // Any account, not only admins: it is your own second factor.
+    let session = password_session(&state, "household", "user").await;
+    let start = |body: Value| {
+        let state = state.clone();
+        let session = session.clone();
+        async move {
+            send(
+                &state,
+                "POST",
+                "/api/v1/security/totp",
+                &session,
+                Some(CSRF),
+                Some(body),
+            )
+            .await
+        }
+    };
+    let (status, body, _) = start(json!({ "reset": true })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"], "confirm your password");
+    let (status, body, _) =
+        start(json!({ "reset": true, "current_password": "wrong-password" })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"], "incorrect password");
+    let (status, body, _) =
+        start(json!({ "reset": true, "current_password": TEST_PASSWORD })).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["otpauth_uri"]
+            .as_str()
+            .unwrap()
+            .starts_with("otpauth://totp/")
+    );
+}
+
+#[tokio::test]
+async fn wrong_passwords_on_sensitive_actions_count_as_failed_sign_ins() {
+    let Some(db) = TestDb::migrated("reauth_throttle").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let session = password_session(&state, "boss", "admin").await;
+    let wrong =
+        json!({ "name": "root", "scopes": ["admin"], "current_password": "wrong-password" });
+    let mut locked_at = None;
+    for attempt in 1..=12 {
+        let (status, _, _) = send(
+            &state,
+            "POST",
+            "/api/v1/security/tokens",
+            &session,
+            Some(CSRF),
+            Some(wrong.clone()),
+        )
+        .await;
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            locked_at = Some(attempt);
+            break;
+        }
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "attempt {attempt}"
+        );
+    }
+    assert!(locked_at.is_some(), "the login throttle stops the guessing");
+    // Locked: even the right password is refused, and so is a sign-in from the same address.
+    let right = json!({ "name": "root", "scopes": ["admin"], "current_password": TEST_PASSWORD });
+    let (status, _, _) = send(
+        &state,
+        "POST",
+        "/api/v1/security/tokens",
+        &session,
+        Some(CSRF),
+        Some(right),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let (status, _, _) = send(
+        &state,
+        "POST",
+        "/api/v1/session",
+        &format!("tl_csrf={CSRF}"),
+        Some(CSRF),
+        Some(json!({ "username": "boss", "password": TEST_PASSWORD })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(audit_count(&db, "reauth", "locked").await >= 1);
+}
+
+#[tokio::test]
+async fn demoting_or_resetting_an_account_revokes_its_api_tokens() {
+    let Some(db) = TestDb::migrated("reauth_token_revoke").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let session = password_session(&state, "boss", "admin").await;
+    let boss = user_id(&db, "boss").await;
+    let deputy = super::contract_tests::user(&db, "deputy", "admin", true).await;
+    let kid = super::contract_tests::user(&db, "kid", "user", true).await;
+    let guest = super::contract_tests::user(&db, "guest", "user", true).await;
+    let deputy_token = add_token(&db, deputy, "deputy-admin", &["admin"]).await;
+    let kid_token = add_token(&db, kid, "kid-read", &["read"]).await;
+    let guest_token = add_token(&db, guest, "guest-read", &["read"]).await;
+    let boss_token = add_token(&db, boss, "boss-admin", &["admin"]).await;
+    let post = |uri: String, body: Value| {
+        let state = state.clone();
+        let session = session.clone();
+        async move { send(&state, "POST", &uri, &session, Some(CSRF), Some(body)).await }
+    };
+
+    // Promotion keeps the tokens.
+    let (status, _, _) = post(
+        format!("/api/v1/security/users/{guest}"),
+        json!({ "role": "admin" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(!token_revoked(&db, guest_token).await);
+
+    let (status, _, _) = post(
+        format!("/api/v1/security/users/{deputy}"),
+        json!({ "role": "user" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(token_revoked(&db, deputy_token).await, "demoted admin");
+
+    let (status, _, _) = post(
+        format!("/api/v1/security/users/{kid}"),
+        json!({ "password": "temporary-pass-1", "current_password": TEST_PASSWORD }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(token_revoked(&db, kid_token).await, "password reset");
+
+    let (status, _, _) = post(
+        format!("/api/v1/security/users/{guest}"),
+        json!({ "reset_totp": true, "current_password": TEST_PASSWORD }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(token_revoked(&db, guest_token).await, "two-factor reset");
+    assert!(
+        !token_revoked(&db, boss_token).await,
+        "other accounts keep theirs"
+    );
+}
+
+/// Two admins removing each other at the same moment must not leave the logger without one.
+#[tokio::test]
+async fn two_admins_removing_each_other_at_once_leave_an_admin() {
+    let Some(db) = TestDb::migrated("reauth_last_admin_race").await else {
+        return;
+    };
+    for round in 0..10 {
+        sqlx::query("DELETE FROM users")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        let a = super::contract_tests::user(&db, &format!("a{round}"), "admin", true).await;
+        let b = super::contract_tests::user(&db, &format!("b{round}"), "admin", true).await;
+        let demote = crate::identity::UserChange {
+            role: Some("user"),
+            ..Default::default()
+        };
+        if round % 2 == 0 {
+            let _ = tokio::join!(
+                crate::identity::delete_user(&db.pool, a, b),
+                crate::identity::delete_user(&db.pool, b, a),
+            );
+        } else {
+            let _ = tokio::join!(
+                crate::identity::update_user(&db.pool, a, b, &demote),
+                crate::identity::update_user(&db.pool, b, a, &demote),
+            );
+        }
+        let admins: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE role = 'admin'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(admins, 1, "round {round}");
+    }
+}
+
+/// An admin demoted while their request was in flight no longer acts as one.
+#[tokio::test]
+async fn a_demoted_admin_cannot_finish_an_admin_change() {
+    let Some(db) = TestDb::migrated("reauth_stale_actor").await else {
+        return;
+    };
+    let a = super::contract_tests::user(&db, "a", "user", true).await;
+    let b = super::contract_tests::user(&db, "b", "admin", true).await;
+    let c = super::contract_tests::user(&db, "c", "admin", true).await;
+    let d = super::contract_tests::user(&db, "d", "user", true).await;
+    let promote = crate::identity::UserChange {
+        role: Some("admin"),
+        ..Default::default()
+    };
+    // `a` passed the HTTP admin check, then lost the role before the change ran.
+    assert!(
+        crate::identity::update_user(&db.pool, a, d, &promote)
+            .await
+            .is_err()
+    );
+    assert!(crate::identity::delete_user(&db.pool, a, c).await.is_err());
+    assert!(
+        crate::identity::update_user(&db.pool, b, d, &promote)
+            .await
+            .is_ok()
+    );
 }

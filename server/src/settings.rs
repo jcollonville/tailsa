@@ -63,10 +63,10 @@ pub(crate) struct SettingSpec {
     pub mode: ReloadMode,
 }
 
-/// Keys that choose where vehicle data is sent: changing one needs sudo.
+/// Keys that choose where vehicle data is sent: a change is audited with its value.
 const OUTBOUND_KEYS: &[&str] = &["NOMINATIM_URL", "MQTT_HOST", "MQTT_PORT"];
 
-pub(crate) fn needs_sudo(key: &str) -> bool {
+pub(crate) fn is_outbound(key: &str) -> bool {
     OUTBOUND_KEYS.contains(&key)
 }
 
@@ -890,14 +890,14 @@ mod tests {
     use crate::config::Config;
 
     #[test]
-    fn every_outbound_destination_needs_sudo() {
+    fn every_outbound_destination_is_flagged() {
         for spec in super::REGISTRY {
             let destination = ["_URL", "_HOST", "_PORT"]
                 .iter()
                 .any(|suffix| spec.key.ends_with(suffix));
-            assert_eq!(super::needs_sudo(spec.key), destination, "{}", spec.key);
+            assert_eq!(super::is_outbound(spec.key), destination, "{}", spec.key);
         }
-        assert!(!super::needs_sudo("UNKNOWN_KEY"));
+        assert!(!super::is_outbound("UNKNOWN_KEY"));
     }
 
     #[test]

@@ -1,0 +1,8 @@
+{
+  "name": "tailsa-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Headless Chromium check of Tailsa against a local tesla-rs with synthetic data (not run in CI).",
+  "scripts": { "check": "node run.mjs" },
+  "devDependencies": { "@axe-core/playwright": "^4.10.0", "playwright": "^1.65.1" }
+}

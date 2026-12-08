@@ -1,0 +1,40 @@
+name: contract
+
+# Tailsa and the logger deploy separately. This job proves the front still builds and passes
+# its tests against the API contract of the latest logger (tesla-rs `main`, the branch every
+# deployed logger image is built from; tesla-rs has no release tags), and that the logger's
+# API major and minor are the ones this build needs. It fails when:
+#  - the logger removed or changed something Tailsa uses (fix Tailsa or revert the back);
+#  - Tailsa uses something the logger does not have on main yet (merge and deploy the back first).
+# Public raw.githubusercontent.com only: no token, no secret. The schedule catches a logger
+# change merged after the last Tailsa run.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    name: client and tests against the logger's main contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Fetch the contract of the latest logger
+        run: npm run api:sync -- main
+      - name: API major and minor
+        run: node scripts/check-contract.ts
+      - name: Regenerate the client types from it
+        run: npm run api:generate
+      - run: npm run typecheck
+      - run: npm test

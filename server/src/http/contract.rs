@@ -213,6 +213,8 @@ pub(crate) struct LiveJson {
     /// The plug state is too old to trust.
     pub charge_unknown: bool,
     pub data_source: crate::telemetry_health::DataSource,
+    /// Seconds since the car confirmed each control state; `null` when never confirmed.
+    pub age_s: super::commands::ControlAges,
 }
 
 /// Everything the overview and fleet cards show for one vehicle.
@@ -292,11 +294,13 @@ pub(crate) async fn summary(
         super::overview::month(&app, id, tz),
         super::overview::telemetry_notice(&app, id),
     );
-    let (last_30_days, totals, extra) = tokio::join!(
+    let (last_30_days, totals, extra, ages) = tokio::join!(
         super::overview::since(&app, id, chrono::Utc::now() - chrono::Duration::days(30)),
         super::overview::totals(&app, id),
         super::overview::extra(&app, id),
+        super::commands::control_ages(&app.inner.db, id),
     );
+    let age_s = ages.map_err(|_| ApiError::Internal)?;
     let image_url = car
         .look
         .render
@@ -330,6 +334,7 @@ pub(crate) async fn summary(
             update_available: extra.update_available,
             charge_unknown: car.charge_unknown,
             data_source: car.data_source,
+            age_s,
         },
         schedule: car.schedule,
         place: car.place.map(PlaceJson::from),

@@ -1107,3 +1107,79 @@ async fn the_summary_carries_totals_the_last_30_days_and_a_short_place() {
     assert_eq!(body["latitude"], 48.0);
     assert_eq!(body["place"]["name"], "Home");
 }
+
+#[tokio::test]
+async fn controls_and_summary_tell_how_long_ago_the_car_confirmed_each_state() {
+    let Some(db) = TestDb::migrated("account_control_ages").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let car = super::contract_tests::vehicle(&db, "5YJ3E1EA0SF000003", "Faucon").await;
+    let owner = super::contract_tests::user(&db, "owner3", "user", true).await;
+    sqlx::query("INSERT INTO vehicle_access (user_id, vehicle_id, role) VALUES ($1, $2, 'owner')")
+        .bind(owner)
+        .bind(car)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let cookie = format!(
+        "{}; tl_csrf={CSRF}",
+        super::contract_tests::session(&db, owner).await
+    );
+    // Climate seen 10 minutes ago, the lock 30 s ago, two windows at different times; the
+    // sentry value was set by a command and never confirmed.
+    sqlx::query(
+        "INSERT INTO vehicle_state (vehicle_id, activity, climate_on, climate_on_seen_at, locked,
+                locked_seen_at, sentry_mode, fd_window, fd_window_seen_at, rp_window,
+                rp_window_seen_at)
+         VALUES ($1, 'online', true, now() - interval '600 seconds', true,
+                 now() - interval '30 seconds', true, 0, now() - interval '20 seconds', 0,
+                 now() - interval '90 seconds')",
+    )
+    .bind(car)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let (status, body, _) = send(
+        &state,
+        "GET",
+        &format!("/api/v1/vehicles/{car}/controls"),
+        &cookie,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let ages = &body["age_s"];
+    let near = |value: &Value, expected: i64| {
+        let got = value
+            .as_i64()
+            .unwrap_or_else(|| panic!("{value} is not a number"));
+        assert!(
+            (expected..expected + 5).contains(&got),
+            "{got} vs {expected}"
+        );
+    };
+    near(&ages["climate_on"], 600);
+    near(&ages["locked"], 30);
+    near(&ages["windows_open"], 90);
+    assert!(
+        ages["sentry"].is_null(),
+        "never confirmed is unknown, not 0"
+    );
+    assert!(ages["frunk_open"].is_null());
+
+    let (status, body, _) = send(
+        &state,
+        "GET",
+        &format!("/api/v1/vehicles/{car}/summary"),
+        &cookie,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    near(&body["live"]["age_s"]["climate_on"], 600);
+    near(&body["live"]["age_s"]["locked"], 30);
+    assert!(body["live"]["age_s"]["sentry"].is_null());
+}

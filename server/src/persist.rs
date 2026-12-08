@@ -586,10 +586,7 @@ pub(crate) async fn apply_observation(
             update_vehicle_meta(&mut tx, runtime.vehicle_id, obs).await?;
             save_state(&mut tx, runtime.vehicle_id, &next, obs, live).await?;
             tx.commit().await?;
-            if live {
-                runtime.published =
-                    Some(crate::status::merge_poll(runtime.published.as_ref(), obs));
-            }
+            publish(runtime, obs, live);
             let event_obs = runtime.published.clone().unwrap_or_else(|| obs.clone());
             let _ = events.send(live_event(runtime, &event_obs));
             return Ok(Vec::new());
@@ -778,13 +775,126 @@ pub(crate) async fn apply_observation(
     tx.commit().await?;
 
     runtime.last_poll_at = Some(obs.at);
-    if live {
-        let merged = crate::status::merge_poll(runtime.published.as_ref(), obs);
-        runtime.published = Some(merged);
-    }
+    publish(runtime, obs, live);
     let event_obs = runtime.published.clone().unwrap_or_else(|| obs.clone());
     let _ = events.send(live_event(runtime, &event_obs));
     Ok(address_jobs)
+}
+
+/// Folds a stored observation into the frame pushed to WebSocket and MQTT, the same way
+/// [`save_state`] folds it into the row.
+fn publish(runtime: &mut Runtime, obs: &Observation, live: bool) {
+    if live {
+        runtime.published = Some(crate::status::merge_poll(runtime.published.as_ref(), obs));
+    } else if obs.presence == Presence::Asleep
+        && let Some(frame) = runtime.published.as_mut()
+    {
+        frame.climate_on = Some(false);
+        frame.is_preconditioning = Some(false);
+    }
+}
+
+/// The state a command is expected to leave, until the car confirms it. `None` leaves a value.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Assumed {
+    pub locked: Option<bool>,
+    pub sentry_mode: Option<bool>,
+    pub climate_on: Option<bool>,
+    pub is_preconditioning: Option<bool>,
+    pub charge_port_door_open: Option<bool>,
+    pub charge_limit_soc: Option<f64>,
+    /// All four windows: `0` closed, `1` vented.
+    pub windows: Option<i32>,
+    /// Frunk: `1` open (it is closed by hand only).
+    pub ft: Option<i32>,
+    /// The trunk command toggles; a known state flips, an unknown one stays unknown.
+    pub toggle_rt: bool,
+}
+
+const REMEMBER_SQL: &str = "UPDATE vehicle_state SET
+        locked = COALESCE($2, locked),
+        sentry_mode = COALESCE($3, sentry_mode),
+        climate_on = COALESCE($4, climate_on),
+        is_preconditioning = COALESCE($5, is_preconditioning),
+        charge_port_door_open = COALESCE($6, charge_port_door_open),
+        charge_limit_soc = COALESCE($7, charge_limit_soc),
+        fd_window = COALESCE($8, fd_window),
+        fp_window = COALESCE($8, fp_window),
+        rd_window = COALESCE($8, rd_window),
+        rp_window = COALESCE($8, rp_window),
+        ft = COALESCE($9, ft),
+        rt = CASE WHEN $10 AND rt IS NOT NULL THEN (CASE WHEN rt = 0 THEN 1 ELSE 0 END) ELSE rt END,
+        updated_at = now()
+    WHERE vehicle_id = $1
+    RETURNING locked, sentry_mode, climate_on, is_preconditioning, charge_port_door_open,
+        charge_limit_soc, fd_window, fp_window, rd_window, rp_window, ft, rt";
+
+type RememberedRow = (
+    Option<bool>,
+    Option<bool>,
+    Option<bool>,
+    Option<bool>,
+    Option<bool>,
+    Option<f64>,
+    Option<i32>,
+    Option<i32>,
+    Option<i32>,
+    Option<i32>,
+    Option<i32>,
+    Option<i32>,
+);
+
+/// Stores a command's assumed effect and pushes the same values on WebSocket and MQTT.
+///
+/// The runtime lock is held across the write, so an observation cannot land between the row
+/// and the frame. The `_seen_at` columns are not touched: the car has not confirmed anything.
+pub(crate) async fn remember_assumed(
+    pool: &PgPool,
+    runtime: Option<&Mutex<Runtime>>,
+    events: &broadcast::Sender<LiveEvent>,
+    vehicle_id: i64,
+    assumed: &Assumed,
+) -> Result<(), AppError> {
+    let mut guard = match runtime {
+        Some(runtime) => Some(runtime.lock().await),
+        None => None,
+    };
+    let row: Option<RememberedRow> = sqlx::query_as(REMEMBER_SQL)
+        .bind(vehicle_id)
+        .bind(assumed.locked)
+        .bind(assumed.sentry_mode)
+        .bind(assumed.climate_on)
+        .bind(assumed.is_preconditioning)
+        .bind(assumed.charge_port_door_open)
+        .bind(assumed.charge_limit_soc)
+        .bind(assumed.windows)
+        .bind(assumed.ft)
+        .bind(assumed.toggle_rt)
+        .fetch_optional(pool)
+        .await?;
+    let (Some(row), Some(runtime)) = (row, guard.as_deref_mut()) else {
+        return Ok(());
+    };
+    let Some(frame) = runtime.published.as_mut() else {
+        return Ok(());
+    };
+    (
+        frame.locked,
+        frame.sentry_mode,
+        frame.climate_on,
+        frame.is_preconditioning,
+        frame.charge_port_door_open,
+        frame.charge_limit_soc,
+        frame.fd_window,
+        frame.fp_window,
+        frame.rd_window,
+        frame.rp_window,
+        frame.ft,
+        frame.rt,
+    ) = row;
+    let frame = frame.clone();
+    let _ = events.send(live_event(runtime, &frame));
+    Ok(())
 }
 
 /// Reverse-geocode drive and charge endpoints. Safe to call without the runtime lock.
@@ -3048,16 +3158,22 @@ async fn update_vehicle_meta(
     Ok(())
 }
 
-async fn save_state(
-    tx: &mut Transaction<'_, Postgres>,
-    vehicle_id: i64,
-    tracker: &Tracker,
-    obs: &Observation,
-    live: bool,
-) -> Result<(), AppError> {
-    if live {
-        sqlx::query(
-            "INSERT INTO vehicle_state (
+/// Placeholders of [`SAVE_STATE_TEMPLATE`], each filled from `Seen` (the `confirmed_controls!`
+/// field list, also the order of the binds): `<column>_seen_at` columns, their `$72..`, the
+/// `CASE` of each control and the `GREATEST` of each `_seen_at`.
+static SAVE_STATE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    use crate::state::Seen;
+    SAVE_STATE_TEMPLATE
+        .replace("{seen_columns}", &Seen::SEEN_COLUMNS.join(", "))
+        .replace("{seen_values}", &Seen::sql_seen_values())
+        .replace("{seen_cases}", &Seen::sql_seen_cases())
+        .replace("{seen_greatest}", &Seen::sql_seen_greatest())
+});
+
+/// Live upsert of `vehicle_state`. Plain readings fill gaps (`COALESCE`); each confirmed control
+/// (`Seen::COLUMNS`) only takes a value whose `_seen_at` is newer than the stored one, and an
+/// unconfirmed value (`_seen_at` NULL, e.g. a remembered command) only fills or replaces as before.
+const SAVE_STATE_TEMPLATE: &str = "INSERT INTO vehicle_state (
                 vehicle_id, activity, battery_level, usable_battery_level, rated_range_km,
                 ideal_range_km, est_range_km, odometer_km, latitude, longitude, heading_deg,
                 speed_kmh, power_kw, inside_temp_c, outside_temp_c, climate_on, locked,
@@ -3072,7 +3188,8 @@ async fn save_state(
                 scheduled_charging_mode, scheduled_departure_time,
                 off_peak_charging_enabled, off_peak_hours_end_time,
                 tpms_last_seen_fl, tpms_last_seen_fr, tpms_last_seen_rl, tpms_last_seen_rr, tpms_soft_warning_fl, tpms_soft_warning_fr, tpms_soft_warning_rl,
-                tpms_soft_warning_rr, tpms_hard_warning_fl, tpms_hard_warning_fr, tpms_hard_warning_rl, tpms_hard_warning_rr, tpms_rcp_front_bar, tpms_rcp_rear_bar
+                tpms_soft_warning_rr, tpms_hard_warning_fl, tpms_hard_warning_fr, tpms_hard_warning_rl, tpms_hard_warning_rr, tpms_rcp_front_bar, tpms_rcp_rear_bar,
+                {seen_columns}
              ) VALUES (
                 $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
                 $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $27, NULL, now(),
@@ -3080,7 +3197,8 @@ async fn save_state(
                 $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, $53,
                 $54, $55, $56, $57,
                 $58, $59, $60, $61, $62, $63, $64,
-                $65, $66, $67, $68, $69, $70, $71
+                $65, $66, $67, $68, $69, $70, $71,
+                {seen_values}
              )
              ON CONFLICT (vehicle_id) DO UPDATE SET
                 activity = EXCLUDED.activity,
@@ -3097,13 +3215,8 @@ async fn save_state(
                 power_kw = EXCLUDED.power_kw,
                 inside_temp_c = COALESCE(EXCLUDED.inside_temp_c, vehicle_state.inside_temp_c),
                 outside_temp_c = COALESCE(EXCLUDED.outside_temp_c, vehicle_state.outside_temp_c),
-                climate_on = COALESCE(EXCLUDED.climate_on, vehicle_state.climate_on),
-                locked = COALESCE(EXCLUDED.locked, vehicle_state.locked),
-                sentry_mode = COALESCE(EXCLUDED.sentry_mode, vehicle_state.sentry_mode),
-                charging_state = COALESCE(EXCLUDED.charging_state, vehicle_state.charging_state),
                 charger_power_kw = EXCLUDED.charger_power_kw,
                 charge_energy_added_kwh = COALESCE(EXCLUDED.charge_energy_added_kwh, vehicle_state.charge_energy_added_kwh),
-                charge_limit_soc = COALESCE(EXCLUDED.charge_limit_soc, vehicle_state.charge_limit_soc),
                 shift_state = EXCLUDED.shift_state,
                 is_dc = COALESCE(EXCLUDED.is_dc, vehicle_state.is_dc),
                 software_version = COALESCE(EXCLUDED.software_version, vehicle_state.software_version),
@@ -3115,29 +3228,15 @@ async fn save_state(
                 charger_voltage = COALESCE(EXCLUDED.charger_voltage, vehicle_state.charger_voltage),
                 charger_current = COALESCE(EXCLUDED.charger_current, vehicle_state.charger_current),
                 charge_current_request = COALESCE(EXCLUDED.charge_current_request, vehicle_state.charge_current_request),
-                charge_port_door_open = COALESCE(EXCLUDED.charge_port_door_open, vehicle_state.charge_port_door_open),
                 charge_port_latch = COALESCE(EXCLUDED.charge_port_latch, vehicle_state.charge_port_latch),
-                plugged_in = COALESCE(EXCLUDED.plugged_in, vehicle_state.plugged_in),
                 time_to_full_charge_h = COALESCE(EXCLUDED.time_to_full_charge_h, vehicle_state.time_to_full_charge_h),
                 scheduled_charging_start_time = COALESCE(EXCLUDED.scheduled_charging_start_time, vehicle_state.scheduled_charging_start_time),
                 tpms_pressure_fl = COALESCE(EXCLUDED.tpms_pressure_fl, vehicle_state.tpms_pressure_fl),
                 tpms_pressure_fr = COALESCE(EXCLUDED.tpms_pressure_fr, vehicle_state.tpms_pressure_fr),
                 tpms_pressure_rl = COALESCE(EXCLUDED.tpms_pressure_rl, vehicle_state.tpms_pressure_rl),
                 tpms_pressure_rr = COALESCE(EXCLUDED.tpms_pressure_rr, vehicle_state.tpms_pressure_rr),
-                df = COALESCE(EXCLUDED.df, vehicle_state.df),
-                dr = COALESCE(EXCLUDED.dr, vehicle_state.dr),
-                pf = COALESCE(EXCLUDED.pf, vehicle_state.pf),
-                pr = COALESCE(EXCLUDED.pr, vehicle_state.pr),
-                fd_window = COALESCE(EXCLUDED.fd_window, vehicle_state.fd_window),
-                fp_window = COALESCE(EXCLUDED.fp_window, vehicle_state.fp_window),
-                rd_window = COALESCE(EXCLUDED.rd_window, vehicle_state.rd_window),
-                rp_window = COALESCE(EXCLUDED.rp_window, vehicle_state.rp_window),
-                ft = COALESCE(EXCLUDED.ft, vehicle_state.ft),
-                rt = COALESCE(EXCLUDED.rt, vehicle_state.rt),
                 is_user_present = COALESCE(EXCLUDED.is_user_present, vehicle_state.is_user_present),
                 elevation_m = COALESCE(EXCLUDED.elevation_m, vehicle_state.elevation_m),
-                battery_heater_on = COALESCE(EXCLUDED.battery_heater_on, vehicle_state.battery_heater_on),
-                is_preconditioning = COALESCE(EXCLUDED.is_preconditioning, vehicle_state.is_preconditioning),
                 scheduled_charging_mode = COALESCE(EXCLUDED.scheduled_charging_mode, vehicle_state.scheduled_charging_mode),
                 scheduled_departure_time = COALESCE(EXCLUDED.scheduled_departure_time, vehicle_state.scheduled_departure_time),
                 off_peak_charging_enabled = COALESCE(EXCLUDED.off_peak_charging_enabled, vehicle_state.off_peak_charging_enabled),
@@ -3155,81 +3254,95 @@ async fn save_state(
                 tpms_hard_warning_rl = COALESCE(EXCLUDED.tpms_hard_warning_rl, vehicle_state.tpms_hard_warning_rl),
                 tpms_hard_warning_rr = COALESCE(EXCLUDED.tpms_hard_warning_rr, vehicle_state.tpms_hard_warning_rr),
                 tpms_rcp_front_bar = COALESCE(EXCLUDED.tpms_rcp_front_bar, vehicle_state.tpms_rcp_front_bar),
-                tpms_rcp_rear_bar = COALESCE(EXCLUDED.tpms_rcp_rear_bar, vehicle_state.tpms_rcp_rear_bar)",
-        )
-        .bind(vehicle_id)
-        .bind(tracker.activity.as_str())
-        .bind(obs.battery_level)
-        .bind(obs.usable_battery_level)
-        .bind(obs.rated_range_km)
-        .bind(obs.ideal_range_km)
-        .bind(obs.est_range_km)
-        .bind(obs.odometer_km)
-        .bind(obs.latitude)
-        .bind(obs.longitude)
-        .bind(obs.heading_deg)
-        .bind(obs.speed_kmh)
-        .bind(obs.power_kw)
-        .bind(obs.inside_temp_c)
-        .bind(obs.outside_temp_c)
-        .bind(obs.climate_on)
-        .bind(obs.locked)
-        .bind(obs.sentry_mode)
-        .bind(&obs.charging_state)
-        .bind(obs.charger_power_kw)
-        .bind(obs.charge_energy_added_kwh)
-        .bind(obs.charge_limit_soc)
-        .bind(&obs.shift_state)
-        .bind(obs.fast_charger)
-        .bind(&obs.software_version)
-        .bind(&obs.update_status)
-        .bind(obs.at)
-        .bind(obs.charger_voltage)
-        .bind(obs.charger_current)
-        .bind(obs.charge_current_request)
-        .bind(obs.charge_port_door_open)
-        .bind(&obs.charge_port_latch)
-        .bind(obs.plugged_in)
-        .bind(obs.time_to_full_charge_h)
-        .bind(obs.scheduled_charging_start_time)
-        .bind(obs.tpms_pressure_fl)
-        .bind(obs.tpms_pressure_fr)
-        .bind(obs.tpms_pressure_rl)
-        .bind(obs.tpms_pressure_rr)
-        .bind(obs.df)
-        .bind(obs.dr)
-        .bind(obs.pf)
-        .bind(obs.pr)
-        .bind(obs.fd_window)
-        .bind(obs.fp_window)
-        .bind(obs.rd_window)
-        .bind(obs.rp_window)
-        .bind(obs.ft)
-        .bind(obs.rt)
-        .bind(obs.is_user_present)
-        .bind(obs.elevation_m)
-        .bind(obs.battery_heater_on)
-        .bind(obs.is_preconditioning)
-        .bind(&obs.scheduled_charging_mode)
-        .bind(obs.scheduled_departure_time)
-        .bind(obs.off_peak_charging_enabled)
-        .bind(obs.off_peak_hours_end_time)
-        .bind(obs.tpms_last_seen_fl)
-        .bind(obs.tpms_last_seen_fr)
-        .bind(obs.tpms_last_seen_rl)
-        .bind(obs.tpms_last_seen_rr)
-        .bind(obs.tpms_soft_warning_fl)
-        .bind(obs.tpms_soft_warning_fr)
-        .bind(obs.tpms_soft_warning_rl)
-        .bind(obs.tpms_soft_warning_rr)
-        .bind(obs.tpms_hard_warning_fl)
-        .bind(obs.tpms_hard_warning_fr)
-        .bind(obs.tpms_hard_warning_rl)
-        .bind(obs.tpms_hard_warning_rr)
-        .bind(obs.tpms_rcp_front_bar)
-        .bind(obs.tpms_rcp_rear_bar)
-        .execute(&mut **tx)
-        .await?;
+                tpms_rcp_rear_bar = COALESCE(EXCLUDED.tpms_rcp_rear_bar, vehicle_state.tpms_rcp_rear_bar),
+                {seen_cases},
+                {seen_greatest}";
+
+async fn save_state(
+    tx: &mut Transaction<'_, Postgres>,
+    vehicle_id: i64,
+    tracker: &Tracker,
+    obs: &Observation,
+    live: bool,
+) -> Result<(), AppError> {
+    if live {
+        let mut query = sqlx::query(SAVE_STATE_SQL.as_str())
+            .bind(vehicle_id)
+            .bind(tracker.activity.as_str())
+            .bind(obs.battery_level)
+            .bind(obs.usable_battery_level)
+            .bind(obs.rated_range_km)
+            .bind(obs.ideal_range_km)
+            .bind(obs.est_range_km)
+            .bind(obs.odometer_km)
+            .bind(obs.latitude)
+            .bind(obs.longitude)
+            .bind(obs.heading_deg)
+            .bind(obs.speed_kmh)
+            .bind(obs.power_kw)
+            .bind(obs.inside_temp_c)
+            .bind(obs.outside_temp_c)
+            .bind(obs.climate_on)
+            .bind(obs.locked)
+            .bind(obs.sentry_mode)
+            .bind(&obs.charging_state)
+            .bind(obs.charger_power_kw)
+            .bind(obs.charge_energy_added_kwh)
+            .bind(obs.charge_limit_soc)
+            .bind(&obs.shift_state)
+            .bind(obs.fast_charger)
+            .bind(&obs.software_version)
+            .bind(&obs.update_status)
+            .bind(obs.at)
+            .bind(obs.charger_voltage)
+            .bind(obs.charger_current)
+            .bind(obs.charge_current_request)
+            .bind(obs.charge_port_door_open)
+            .bind(&obs.charge_port_latch)
+            .bind(obs.plugged_in)
+            .bind(obs.time_to_full_charge_h)
+            .bind(obs.scheduled_charging_start_time)
+            .bind(obs.tpms_pressure_fl)
+            .bind(obs.tpms_pressure_fr)
+            .bind(obs.tpms_pressure_rl)
+            .bind(obs.tpms_pressure_rr)
+            .bind(obs.df)
+            .bind(obs.dr)
+            .bind(obs.pf)
+            .bind(obs.pr)
+            .bind(obs.fd_window)
+            .bind(obs.fp_window)
+            .bind(obs.rd_window)
+            .bind(obs.rp_window)
+            .bind(obs.ft)
+            .bind(obs.rt)
+            .bind(obs.is_user_present)
+            .bind(obs.elevation_m)
+            .bind(obs.battery_heater_on)
+            .bind(obs.is_preconditioning)
+            .bind(&obs.scheduled_charging_mode)
+            .bind(obs.scheduled_departure_time)
+            .bind(obs.off_peak_charging_enabled)
+            .bind(obs.off_peak_hours_end_time)
+            .bind(obs.tpms_last_seen_fl)
+            .bind(obs.tpms_last_seen_fr)
+            .bind(obs.tpms_last_seen_rl)
+            .bind(obs.tpms_last_seen_rr)
+            .bind(obs.tpms_soft_warning_fl)
+            .bind(obs.tpms_soft_warning_fr)
+            .bind(obs.tpms_soft_warning_rl)
+            .bind(obs.tpms_soft_warning_rr)
+            .bind(obs.tpms_hard_warning_fl)
+            .bind(obs.tpms_hard_warning_fr)
+            .bind(obs.tpms_hard_warning_rl)
+            .bind(obs.tpms_hard_warning_rr)
+            .bind(obs.tpms_rcp_front_bar)
+            .bind(obs.tpms_rcp_rear_bar);
+        // `$72..`: one `<column>_seen_at` per confirmed control, in `Seen::COLUMNS` order.
+        for seen in obs.seen.values() {
+            query = query.bind(seen);
+        }
+        query.execute(&mut **tx).await?;
     } else {
         sqlx::query(
             "INSERT INTO vehicle_state (vehicle_id, activity, last_poll_at, last_error, updated_at)
@@ -3238,11 +3351,15 @@ async fn save_state(
                 activity = EXCLUDED.activity,
                 last_poll_at = EXCLUDED.last_poll_at,
                 last_error = NULL,
-                updated_at = now()",
+                updated_at = now(),
+                climate_on = CASE WHEN $4 THEN false ELSE vehicle_state.climate_on END,
+                is_preconditioning = CASE WHEN $4 THEN false ELSE vehicle_state.is_preconditioning END",
         )
         .bind(vehicle_id)
         .bind(tracker.activity.as_str())
         .bind(obs.at)
+        // A sleeping car is not heating. Assumed, so the `_seen_at` stay as they were.
+        .bind(obs.presence == Presence::Asleep)
         .execute(&mut **tx)
         .await?;
     }
@@ -3499,6 +3616,155 @@ mod tests {
             read().await,
             (Some(seen), Some(false), Some(false), Some(3.0), Some(3.1))
         );
+    }
+
+    #[tokio::test]
+    async fn a_control_value_follows_its_newest_confirmation_whatever_the_arrival_order() {
+        use crate::state::Tracker;
+        let Some(db) = crate::test_util::TestDb::migrated("control-seen-save").await else {
+            return;
+        };
+        let car = super::upsert_vehicle(
+            &db.pool,
+            super::VehicleIdentity {
+                vin: "TEST00000000VIN08",
+                tesla_id: None,
+                legacy_vehicle_id: None,
+                name: None,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        let save = |obs: Observation| {
+            let pool = db.pool.clone();
+            async move {
+                let mut tx = pool.begin().await.unwrap();
+                super::save_state(&mut tx, car, &Tracker::default(), &obs, true)
+                    .await
+                    .unwrap();
+                tx.commit().await.unwrap();
+            }
+        };
+        let read = || async {
+            sqlx::query_as::<_, (Option<bool>, Option<chrono::DateTime<chrono::Utc>>, Option<bool>, Option<chrono::DateTime<chrono::Utc>>)>(
+                "SELECT climate_on, climate_on_seen_at, locked, locked_seen_at FROM vehicle_state WHERE vehicle_id = $1",
+            )
+            .bind(car)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap()
+        };
+        // A poll at 20 s reads climate off.
+        let mut poll = Observation::at(at_secs(20), Presence::Online);
+        poll.climate_on = Some(false);
+        poll.seen.climate_on = Some(at_secs(20));
+        save(poll).await;
+        assert_eq!(read().await, (Some(false), Some(at_secs(20)), None, None));
+        // A late telemetry payload (sent at 30 s) still folds `climate_on = true` seen at 5 s.
+        let mut late = Observation::at(at_secs(30), Presence::Online);
+        late.climate_on = Some(true);
+        late.seen.climate_on = Some(at_secs(5));
+        late.locked = Some(true);
+        late.seen.locked = Some(at_secs(30));
+        save(late).await;
+        assert_eq!(
+            read().await,
+            (
+                Some(false),
+                Some(at_secs(20)),
+                Some(true),
+                Some(at_secs(30))
+            )
+        );
+        // A payload without the fields keeps both value and time.
+        save(Observation::at(at_secs(40), Presence::Online)).await;
+        assert_eq!(
+            read().await,
+            (
+                Some(false),
+                Some(at_secs(20)),
+                Some(true),
+                Some(at_secs(30))
+            )
+        );
+        // A newer confirmation wins.
+        let mut newer = Observation::at(at_secs(50), Presence::Online);
+        newer.climate_on = Some(true);
+        newer.seen.climate_on = Some(at_secs(50));
+        save(newer).await;
+        assert_eq!(
+            read().await,
+            (Some(true), Some(at_secs(50)), Some(true), Some(at_secs(30)))
+        );
+    }
+
+    /// The `_seen_at` columns the upsert binds are exactly those migration 0024 adds, and the
+    /// migrated database has them all.
+    #[tokio::test]
+    async fn the_seen_columns_of_the_upsert_are_those_of_migration_0024() {
+        let migration = include_str!("../migrations/0024_vehicle_state_seen_at.sql");
+        let declared: Vec<String> = migration
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("--"))
+            .filter_map(|line| line.trim().strip_prefix("ADD COLUMN "))
+            .filter_map(|rest| rest.split_whitespace().next())
+            .map(str::to_owned)
+            .collect();
+        let generated: Vec<String> = crate::state::Seen::SEEN_COLUMNS
+            .iter()
+            .map(|column| (*column).to_owned())
+            .collect();
+        assert_eq!(generated.len(), 19);
+        assert_eq!(
+            {
+                let mut a = generated.clone();
+                a.sort();
+                a
+            },
+            {
+                let mut b = declared.clone();
+                b.sort();
+                b
+            }
+        );
+        // Each value column of `Seen::COLUMNS` has its `_seen_at`, same position.
+        for (column, seen) in crate::state::Seen::COLUMNS.iter().zip(&generated) {
+            assert_eq!(format!("{column}_seen_at"), *seen);
+        }
+        // The upsert text uses every one of them, in the bind order, in INSERT and VALUES.
+        let sql = super::SAVE_STATE_SQL.as_str();
+        let insert = sql.split(") VALUES (").next().unwrap();
+        let tail: Vec<&str> = insert
+            .rsplit(',')
+            .map(str::trim)
+            .take(generated.len())
+            .collect();
+        let tail: Vec<&str> = tail.into_iter().rev().collect();
+        assert_eq!(tail, generated);
+        for (i, column) in generated.iter().enumerate() {
+            assert!(sql.contains(&format!(
+                "{column} = GREATEST(EXCLUDED.{column}, vehicle_state.{column})"
+            )));
+            assert!(sql.contains(&format!("${}", 72 + i)));
+        }
+        assert!(!sql.contains('{'), "every placeholder is filled");
+
+        let Some(db) = crate::test_util::TestDb::migrated("seen-columns-0024").await else {
+            return;
+        };
+        let mut in_db: Vec<String> = sqlx::query_scalar(
+            "SELECT column_name FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'vehicle_state'
+               AND column_name LIKE '%\\_seen\\_at' AND data_type = 'timestamp with time zone'",
+        )
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+        in_db.sort();
+        let mut expected = generated;
+        expected.sort();
+        assert_eq!(in_db, expected);
     }
 
     #[test]

@@ -62,6 +62,19 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   every 15 minutes). `software_version` was only updated from a `vehicle_data`
   poll (`vehicle_state.car_version`), and those polls are skipped while telemetry
   is fresh, so a version installed during sleep never appeared.
+- Vehicle controls follow the car whatever app changed them. The telemetry subscription adds
+  `HvacPower`, `Locked`, `SentryMode`, `DoorState`, the four windows, `PreconditioningEnabled`
+  and `BatteryHeaterOn` (5 s, no deadband, re-sent every 15 minutes); an installed config
+  without them is pushed again. `SentryMode` is decoded as an enum (it read as unknown).
+  Each control keeps the car's time of its last reading (migration `0024`, 19 nullable
+  `<field>_seen_at` columns on `vehicle_state`): an older reading, such as a late telemetry
+  frame, no longer replaces a newer one. A command's effect (now also windows, frunk and
+  trunk) is pushed on the WebSocket and MQTT as well as stored, then the car is read back
+  about 10 s and 30 s later (two `vehicle_data` per command, a burst counts once). A car that
+  falls asleep shows climate off. While climate or preconditioning is on and unconfirmed for
+  10 minutes, the poller reads the car again (never waking it).
+- `GET /vehicles/{id}/controls` and the summary's `live` add `age_s`: seconds since the car
+  confirmed each control, `null` when it never did (an assumed value after a command).
 
 ### Security
 - Refreshing the Fleet token and resending the telemetry configuration need an admin.

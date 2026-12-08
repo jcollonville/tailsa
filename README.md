@@ -24,6 +24,9 @@ sets up the Tailsa server and web app, Postgres, automatic HTTPS and daily backu
 To work on the code (Ubuntu setup, daily workflow, Tailsa deployment, and image
 builds), see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+For the whole system (components, Docker, routing, release chain, security), see
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (in French).
+
 ## Crates
 
 | Path | Crate | Status | License |

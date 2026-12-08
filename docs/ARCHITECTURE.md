@@ -1,0 +1,821 @@
+# Architecture du système tesla-logger / Tailsa
+
+Document de référence : briques, technologies, interfaces, conteneurs, routage, chaîne de release, sécurité.
+Public : développeur. Les commandes sont en tête, sans pédagogie.
+
+**Sources** (état documenté) : `jcollonville/tesla-rs` à `98f7542` (migrations `0001`–`0023`), `jcollonville/tailsa-app` à `913f24a`.
+Tout ce qui suit vient des fichiers de ces deux dépôts, sauf la section [Production](#8-production), qui rapporte l'état déployé le 2026-12-08 vers 13:12 (heure de Paris) d'après sysadmin et n'est pas versionné ici.
+Aucun secret, VIN, coordonnée GPS ni adresse IP n'apparaît ici ; `<domaine>` désigne la valeur de `TESLA_DOMAIN`.
+
+Sommaire :
+[1 Vue d'ensemble](#1-vue-densemble) ·
+[2 Briques applicatives](#2-briques-applicatives) ·
+[3 Routage et en-têtes](#3-routage-et-en-têtes-de-sécurité) ·
+[4 Flux](#4-flux) ·
+[5 Docker](#5-docker) ·
+[6 Base de données](#6-postgresql) ·
+[7 Chaîne de release](#7-chaîne-de-release) ·
+[8 Production](#8-production) ·
+[9 Dépendances](#9-dépendances) ·
+[10 Sécurité](#10-modèle-de-sécurité) ·
+[11 Observabilité](#11-observabilité-et-journaux) ·
+[12 Configuration](#12-configuration-noms-des-variables) ·
+[13 Ports](#13-ports) ·
+[14 Écarts et points ouverts](#14-écarts-points-ouverts-et-documentation-périmée)
+
+---
+
+## 1. Vue d'ensemble
+
+Deux dépôts, deux artefacts livrés ensemble :
+
+| Dépôt | Contenu | Artefact |
+| --- | --- | --- |
+| `tesla-rs` | Cargo workspace : 5 crates bibliothèque, `server/` (binaire `tesla-logger`, AGPL-3.0-only), `examples/`, `ui/` (composants Home Assistant), `deploy/` | image `ghcr.io/jcollonville/tesla-logger` (multi-arch), fichiers `deploy/` |
+| `tailsa-app` | SPA Lit + TypeScript (Vite), projet Android TWA (`android/`) | image `ghcr.io/jcollonville/tailsa-web` (`FROM scratch`, contient `/dist`), APK/AAB signés |
+
+Depuis `d79bc91` le logger est une **API pure** : il ne sert plus aucun HTML. Tailsa tourne dans un conteneur **sidecar** (`tailsa`) construit à partir de l'image `tailsa-web` épinglée par digest dans `web.lock`. Le reverse proxy envoie `/api/*` et les routes Tesla au logger, le reste au sidecar.
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    BR["Navigateur"]
+    AND["App Android (TWA)<br/>fr.b612.tailsa"]
+    HA["Home Assistant / scripts<br/>Bearer tl_…"]
+  end
+
+  subgraph Host["Hôte Docker"]
+    FRONT["Reverse proxy<br/>(repo : Caddy · prod : nginx)<br/>TLS, 80/443"]
+    SIDE["tailsa (sidecar)<br/>Caddy statique :80<br/>/srv = dist Tailsa"]
+    LOG["tesla-logger<br/>Rust · axum 0.8 · :4000<br/>télémétrie mTLS :4443"]
+    PG[("PostgreSQL 17<br/>tesla_logger")]
+    VOL[("logger-data → /data<br/>clé privée, secret.key,<br/>dem, renders, tuiles")]
+    BKP["backup<br/>pg_dump quotidien"]
+  end
+
+  subgraph Tesla["Tesla"]
+    OAUTH["auth.tesla.com<br/>OAuth 2.0 + PKCE"]
+    FLEET["Fleet API<br/>(région na / eu / cn)"]
+    CAR["Véhicule<br/>Fleet Telemetry"]
+    ASSETS["static-assets.tesla.com<br/>compositeur de rendus"]
+  end
+
+  subgraph Tiers["Services tiers"]
+    OFM["OpenFreeMap (tuiles)"]
+    NOM["Nominatim (géocodage)"]
+    AWS["AWS Terrain Tiles<br/>(fetch-dem, manuel)"]
+    NTFY["ntfy / webhook"]
+    MQTT["Broker MQTT"]
+  end
+
+  BR --> FRONT
+  AND --> FRONT
+  HA --> FRONT
+  FRONT -- "/api, /auth, /tiles, /.well-known,<br/>/healthz, /v/N/*.csv|car.png" --> LOG
+  FRONT -- "tout le reste" --> SIDE
+  LOG --> PG
+  LOG --- VOL
+  BKP --> PG
+  BKP -. "lecture seule" .-> VOL
+  LOG <--> FLEET
+  BR -. "redirection" .-> OAUTH
+  LOG --> OAUTH
+  CAR == "mTLS WebSocket :4443" ==> LOG
+  LOG --> ASSETS
+  LOG --> OFM
+  LOG --> NOM
+  LOG --> NTFY
+  LOG --> MQTT
+  AWS -. "cli fetch-dem" .-> LOG
+```
+
+---
+
+## 2. Briques applicatives
+
+| Brique | Technologie | Rôle | Interfaces | Parle à |
+| --- | --- | --- | --- | --- |
+| `tesla-logger` | Rust 1.99.1 (édition 2024, MSRV 1.88), axum 0.8, tokio, sqlx 0.8 | Archive drives, charges, état ; poller Fleet API ; récepteur Fleet Telemetry ; API JSON ; OAuth ; tuiles ; commandes signées | HTTP/1.1 `:4000` ; WebSocket `/api/v1/ws` ; mTLS WebSocket `:4443` (optionnel) | Postgres, Fleet API, auth.tesla.com, Nominatim, OpenFreeMap, static-assets, ntfy, MQTT |
+| PostgreSQL | `postgres:17` | Seul stockage métier | TCP 5432, réseau Compose | logger, backup |
+| Tailsa web | Lit 3, TypeScript 5.9, Vite 8, MapLibre GL 6, openapi-fetch | SPA : toutes les pages | HTTP statique `:80` dans le sidecar | logger via `/api/*` (même origine) |
+| Sidecar `tailsa` | `caddy:2-alpine` + `/dist` | Sert la SPA, pose CSP et en-têtes, repli SPA, cache | `:80` interne | — |
+| Tailsa Android | Trusted Web Activity (Bubblewrap 1.28, Gradle 8.11.1, AGP 8.9.1, `androidbrowserhelper` 2.8.0) | Coque plein écran de la SPA | HTTPS vers `<domaine>`, Digital Asset Links | logger (`/.well-known/assetlinks.json`) |
+| Reverse proxy | Caddy 2 (repo) / nginx (prod) | TLS, routage, compression | 80, 443 (+443/udp en Caddy) | logger, sidecar |
+| `backup` | `postgres:17`, shell | `pg_dump` périodique + copie de `secret.key` et `private-key.pem` | volume `./backups` | postgres |
+| `telemetry-port` (profil `telemetry`) | `alpine/socat` | Relais TCP 4443 → `tesla-logger:4443` | `:4443` publié | logger |
+| Crates `tesla-*` | Rust, `MIT OR Apache-2.0` | Clients Tesla réutilisables, sans dépendance au logger | — | — |
+| `ui/` | JS/Vite, `@jcollonville/tesla-logger-ui` | Composants de la carte Home Assistant | tarball de release | — |
+
+### 2.1 `tesla-logger` (`server/`)
+
+Binaire unique, sous-commande par défaut `serve` (`clap`). Sous-commandes : `serve`, `import-teslamate` (alias `import-tesla-mate`), `repair-drive-ends`, `rebuild-drive`, `rebuild-charge`, `recompute-drive`, `repair-drive-starts`, `prune-empty-positions`, `fill-drive-temps`, `fill-drive-elevation`, `fetch-dem`, `register-partner`, `notify-test`, `healthcheck`. Les commandes de réparation sont en dry-run sans `--apply` et ne tournent jamais depuis `serve`.
+
+Démarrage de `serve` (`app.rs`) :
+
+1. `configure(true)` : lit l'environnement (+ `.env` via `TESLA_LOGGER_ENV_FILE`), ouvre un pool Postgres (2 connexions), **applique les migrations** (`sqlx::migrate!("./migrations")`, embarquées dans le binaire), fusionne les réponses du wizard stockées dans `installation` (l'environnement l'emporte), puis vérifie ce qui manque. S'il manque l'application Tesla ou le premier compte, il sert l'API de setup (voir [4.3](#43-installation-initiale-setup)) et boucle jusqu'à complétion **dans le même processus**.
+2. `build()` : génère `private-key.pem` s'il manque, charge la clé publique, ouvre le pool applicatif (10 connexions), rejoue les migrations, `identity::bootstrap`, importe une fois les anciens fichiers de tokens, construit le client OAuth (`tesla-auth`), `Archive`, `Geocoder`, `CarRenders`, `Basemap`, `RuntimeConfig`.
+3. Tâches tokio, arrêtées ensemble par un canal `watch` sur SIGINT/SIGTERM :
+   - poller Fleet (`ingest::run_poll`) ;
+   - récepteur Fleet Telemetry (`telemetry::run`) ;
+   - publication MQTT (`mqtt::run`) ;
+   - notifications (`notify::run`) ;
+   - échéance des trajets (`ingest::expire_drives`, tick de 15 s) ;
+   - serveur HTTP axum, `into_make_service_with_connect_info` (le pair TCP sert à `TRUSTED_PROXIES`).
+
+Un `broadcast` de `LiveEvent` (256) relie l'archive à `/api/v1/ws`, MQTT et ntfy.
+
+Le serveur axum est compilé avec les seules features `http1`, `json`, `query`, `form`, `ws`, `tokio`, `macros` : pas de HTTP/2 côté serveur. TLS n'est jamais terminé dans ce processus pour HTTP.
+
+#### Modules par responsabilité
+
+| Domaine | Fichiers `server/src/` | Responsabilité |
+| --- | --- | --- |
+| Entrée / config | `main.rs`, `cli.rs`, `app.rs`, `config.rs`, `settings.rs`, `install.rs` | Commandes, boot, variables, surcharges à chaud (`settings`, `vehicle_settings`, canal `watch`), wizard |
+| Ingestion | `ingest.rs`, `telemetry.rs`, `telemetry_config.rs`, `telemetry_health.rs`, `budget.rs`, `drive_gps.rs`, `temps.rs`, `status.rs` | Poller sans `wake_up`, budget `vehicle_data`, réception télémétrie, abonnement signé, fusion des observations |
+| Domaine | `state.rs`, `persist.rs`, `edits.rs`, `geofence.rs`, `geocode.rs`, `dem.rs`, `elevation.rs`, `units.rs`, `rdp.rs` | Machine d'états trajet/charge, écriture Postgres, édition, lieux, altitude (tuiles HGT locales), simplification de tracé |
+| Identité | `identity.rs`, `devices.rs`, `passkeys.rs`, `crypto.rs`, `qr.rs`, `accounts.rs`, `partner.rs`, `connection.rs` | Utilisateurs, sessions, TOTP, passkeys, appareils mémorisés, chiffrement au repos, comptes Tesla, enregistrement partenaire |
+| HTTP | `http/mod.rs` (routeur, en-têtes, `require_bearer`), `api.rs`, `contract.rs`, `account.rs`, `admin.rs`, `writes.rs`, `commands.rs`, `wheels.rs`, `dark_wheels.rs`, `render.rs`, `car.rs`, `tiles.rs`, `trips.rs`, `stats.rs`, `overview.rs`, `viz.rs`, `ui.rs` (OAuth, CSV, backup), `auth.rs`, `forwarded.rs` | Routes, contrat JSON v2, rendus, proxy de tuiles |
+| Sortie | `mqtt.rs`, `notify.rs`, `lang.rs` | Découverte Home Assistant, ntfy/webhook |
+| Ops | `logs.rs`, `debug.rs`, `system.rs`, `import.rs`, `twa.rs` | Journal mémoire redacté, diagnostics admin, `pg_dump`, import TeslaMate, `assetlinks.json` |
+
+`#![forbid(unsafe_code)]` sur le crate et sur le workspace (`unsafe_code = "forbid"`).
+
+#### Machine d'états et ingestion
+
+- `Activity` : `online`, `asleep`, `offline`, `driving`, `charging`, `updating`. `Presence` (liste Fleet) : `online`/`asleep`/`offline`.
+- Sources de données, mutuellement exclusives selon la fraîcheur : **polling** (`vehicle_data`) ou **télémétrie** (`data_source=telemetry` seulement si un message est plus récent que `TELEMETRY_FRESH_SECS`, 900 s par défaut). Les deux convergent sur `ingest::apply_for_vin`.
+- Le poller n'appelle jamais `wake_up` ; un `vehicle_data` live remet à zéro le minuteur de sommeil de la voiture et est facturé. Voiture garée : au plus `POLL_PARKED_LIVE_LIMIT` (1) snapshot, puis seulement la liste des véhicules toutes les `POLL_BACKOFF_SECS` (1800 s, minimum 1800).
+- Budget (`budget.rs`, tables `fleet_usage`, `fleet_control`) : plafonds `FLEET_DATA_DAILY_CAP` (160) et `FLEET_DATA_MONTHLY_CAP` (5000), budget dynamique, pause et sonde sur 402/403 `EXCEEDED_LIMIT`. Au plafond, `vehicle_data` s'arrête ; la liste et la télémétrie continuent.
+- Clôture d'un trajet : `DRIVE_END_GRACE_SECS` (300), `DRIVE_PARK_GRACE_SECS` (300), `DRIVE_P_CONFIRM_SECS` (60), `DRIVE_STOP_IN_GEAR_SECS` (1800).
+
+#### Appels sortants
+
+| Cible | Usage | Code |
+| --- | --- | --- |
+| Fleet API (`fleet-api.prd.{na,eu}.vn.cloud.tesla.com`, `…cn.vn.cloud.tesla.cn`, selon `TESLA_FLEET_AUDIENCE`) | `GET /api/1/vehicles` (liste complète), `vehicle_data`, `fleet_status`, config de télémétrie (création JWS, lecture, suppression), `POST /api/1/partner_accounts`, `signed_command` | `ingest.rs`, `telemetry_config.rs`, `partner.rs`, `http/ui.rs`, `http/commands.rs` |
+| `auth.tesla.com` (`auth.tesla.cn`) | Code → tokens, refresh (rotation à usage unique) | `tesla-auth` |
+| `tesla-http-proxy` (optionnel) | Signe la config de télémétrie quand `TELEMETRY_PROXY_URL` est défini ; `https` exige `TELEMETRY_PROXY_CA`, `http` seulement sur localhost | `telemetry_config.rs` |
+| `static-assets.tesla.com` | Rendus officiels (codes d'options, jamais de VIN), cache `car-renders/` | `http/render.rs` |
+| OpenFreeMap (`TILE_UPSTREAM`, HTTPS obligatoire) | Tuiles, styles, polices, sprites, via proxy même origine, cache `map-tiles/` | `http/tiles.rs` |
+| Nominatim (`NOMINATIM_URL`, HTTPS) | Géocodage inverse, ≥ 1100 ms entre requêtes | `geocode.rs` |
+| AWS Open Data Terrain Tiles | Tuiles HGT, **uniquement** `tesla-logger fetch-dem` | `dem.rs` |
+| ntfy / webhook JSON | `charge_complete`, `charge_interrupted`, `low_battery`, `software_update`, `left_unlocked`, 1 par type et par voiture toutes les 10 min | `notify.rs` |
+| Broker MQTT (clair) | Découverte Home Assistant, désactivé par défaut | `mqtt.rs` |
+
+Commandes de véhicule : `POST /api/v1/vehicles/{id}/commands` signe en process avec la clé virtuelle (`tesla-vehicle-command`) et poste sur Fleet `signed_command` ; une voiture endormie est réveillée d'abord (facturé). Réservé à une session navigateur propriétaire du véhicule ou admin (les tokens API sont en lecture seule). Aucun `tesla-http-proxy` n'est requis pour les commandes ; il n'intervient que pour signer la config de télémétrie.
+
+### 2.2 Crates bibliothèque (`crates/`)
+
+Indépendantes du logger, `MIT OR Apache-2.0`, édition 2024, `missing_docs = warn`, clippy `pedantic`.
+
+| Crate | Rôle |
+| --- | --- |
+| `tesla-auth` | OAuth 2.0 code + PKCE (S256), refresh, jetons partenaire (client credentials), `TokenStore` (fichier `0600` ou base), `Session` qui sérialise le refresh. Secrets en `secrecy::SecretString`, redirections HTTP désactivées |
+| `tesla-fleet-api` | Client async Fleet API (`reqwest` rustls/HTTP2), politique de retry opt-in, 429 → `RateLimited`, jamais de `wake_up` implicite |
+| `tesla-fleet-telemetry` | Décodage protobuf (`prost`), enveloppe FlatBuffers reconstruite, serveur mTLS WebSocket (`tokio-rustls` ring, TLS 1.2+, `tokio-tungstenite`), bundles CA Tesla vendorisés (commit `bb7c8a9` de `teslamotors/fleet-telemetry`) |
+| `tesla-vehicle-command` | Protocole de commande signée : clé virtuelle P-256, handshake de session, MAC en temps constant, `FleetTransport` (BLE non implémenté) |
+| `tesla-owner-api` | Owner API non officielle + stream legacy. **Plus utilisée** par le logger (absente de ses dépendances) |
+
+### 2.3 Tailsa web (`tailsa-app`)
+
+- **Stack** : Lit 3.3, TypeScript ~5.9, Vite 8 (`target es2022`, pas de sourcemap, `assetsInlineLimit: 0`), MapLibre GL 6.20.0 (chargé à la demande par les cartes), `openapi-fetch` + `openapi-typescript` (client typé depuis `api/openapi.json`, copie de `server/openapi.json` ; `npm run api:sync` la tire de tesla-rs), police Geist.
+- **Contrainte CSP** : aucun script, `<style>` ni gestionnaire inline ; `scripts/check-dist.ts` valide `dist/index.html` au build. Styles dynamiques via CSSOM (`src/lib/cssom.ts`), jamais d'attribut `style`.
+- **Structure** : `src/app/` (shell `tailsa-app`, routeur, `boot.ts`, `live.ts`), `src/screens/` (une page par route : aperçu, trajets, charges, stats, carte, contrôles, pneus, connexion, système, utilisateurs, profil, wizard d'installation…), `src/components/` (`ts-*`), `src/api/` (client + `schema.d.ts` généré), `src/i18n/` (fr référence, en), `src/theme/` (tokens couleur light/dark), `sw/service-worker.js` (émis en `dist/sw.js`), `public/` (manifest, icônes).
+- **Démarrage** (`boot.ts`) : `GET /api/v1/setup` (non nul → wizard d'installation) → `GET /api/v1/session` → `GET /api/v1/info` (refuse de tourner si `api_version` ≠ 2, `src/api/version.ts`) → `GET /api/v1/me` + liste des véhicules.
+- **Client HTTP** : même origine, `credentials: "same-origin"`, en-tête `X-CSRF-Token` ajouté aux requêtes non sûres (jeton fourni par `GET /api/v1/session`), rejeu après renouvellement par appareil mémorisé.
+- **Temps réel** : WebSocket `/api/v1/ws` (signal « cette voiture a changé », throttlé) ; repli sur polling si le socket ne s'ouvre pas.
+- **Service worker** : cache de la coquille (`/`, manifest, icônes), des `/assets/*` et `/icons/*`. Jamais l'API, l'OAuth, les tuiles, les exports ni `.well-known` ; navigation « réseau d'abord ».
+- **`dist/`** : `index.html`, `assets/*` (hachés), `sw.js`, `version.json` (version + `TAILSA_REVISION`), `manifest.webmanifest`, icônes.
+- **Routes SPA** (résolues côté client, repli sur `index.html` par le sidecar) : `/`, `/profile`, `/settings`, `/system`, `/users`, `/connection`, `/v/{id}`, `/v/{id}/connection|location|controls|tyres|stats`, `/v/{id}/drives`, `/v/{id}/drives/{n}`, `/v/{id}/drives/suspects`, `/v/{id}/charges`, `/v/{id}/charges/{n}`, `/v/{id}/charges/new`. Ne pas confondre avec les fichiers `/v/{id}/drives.csv`, `/v/{id}/charges.csv`, `/v/{id}/car.png`, servis par le logger (d'où les regex du routage).
+- **Tests** : `vitest` + `happy-dom` ; `e2e/` (Playwright + axe-core, données synthétiques, hors CI).
+
+### 2.4 Sidecar `tailsa` (`deploy/Dockerfile.tailsa`, `deploy/tailsa.Caddyfile`)
+
+```dockerfile
+ARG TAILSA_WEB_IMAGE=scratch
+FROM ${TAILSA_WEB_IMAGE} AS web
+FROM caddy:2-alpine
+COPY --from=web /dist /srv
+COPY tailsa.Caddyfile /etc/caddy/Caddyfile
+```
+
+`TAILSA_WEB_IMAGE` = ligne non commentée de `web.lock` (`ghcr.io/jcollonville/tailsa-web@sha256:<digest d'index>`). L'image construite (`tesla-logger-tailsa:local`) n'est jamais poussée.
+
+Comportement du `tailsa.Caddyfile` (`:80`, TLS au frontal) :
+
+- `encode zstd gzip`, `root * /srv`, `file_server`.
+- En-têtes sur toutes les réponses : CSP, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security` (voir [3.3](#33-en-têtes-de-sécurité)). Variable requise : `TESLA_DOMAIN` (origine du WebSocket dans `connect-src`).
+- Cache : `/assets/*` → `public, max-age=31536000, immutable` ; le reste (index, `sw.js`, `version.json`) → `no-cache`.
+- Repli SPA : une URL sans fichier et sans extension est réécrite vers `/index.html` ; un fichier manquant avec extension reste un 404 (jamais d'index servi sous un nom d'asset immuable).
+- `deploy/check-sidecar.sh <url> <domaine>` vérifie tout cela (exécuté par le job CI `docker`).
+
+### 2.5 Tailsa Android (`tailsa-app/android/`)
+
+Pas de WebView embarquée ni de Capacitor : **Trusted Web Activity** générée par Bubblewrap (`@bubblewrap/core` 1.28) depuis `public/manifest.webmanifest` ; `android/twa-manifest.json` garde les réglages. L'app (`applicationId` = `namespace` = `fr.b612.tailsa`, `minSdk 24`, `targetSdk 36`, `compileSdk 36`, repli `customtabs`) ouvre `https://<domaine>/` plein écran dans Chrome : l'interface se met à jour avec le déploiement, sans nouvel APK.
+
+- **Digital Asset Links** : le logger sert `GET /.well-known/assetlinks.json` (public, `Cache-Control: public, max-age=300`, relation `delegate_permission/common.handle_all_urls`, namespace `android_app`) construit à partir de deux constantes de `server/src/twa.rs` : `PACKAGE` et `FINGERPRINTS` (SHA-256 du certificat de signature, format `AA:BB:…` ×32 ; plusieurs valeurs pendant une rotation). Sans correspondance, Android affiche la barre d'adresse. Changer de clé = PR dans les deux dépôts.
+- **Workflow** `android.yml` : PR touchant `android/**`, manifest ou icônes → APK debug (artefact 14 j) ; `workflow_dispatch` ou tag `android-vX.Y.Z` → APK + AAB signés (environnement GitHub `tailsa`, quatre secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), artefact 90 j. Sans secrets : APK debug, avertissement, pas d'échec.
+- **Versions** : `versionCode` = numéro de run GitHub Actions (`-PversionCode`), `versionName` = version du tag ou `0.<run>` (`-debug` en suffixe pour les builds debug).
+- **Garde-fou** : après `zipalign` + `apksigner`, le job échoue si le SHA-256 du certificat de l'APK n'est pas listé dans `twa-manifest.json` (`fingerprints`). Le keystore est décodé dans `$RUNNER_TEMP`, effacé juste après ; mots de passe passés par `env:`.
+- Un update s'installe par-dessus s'il est signé de la même clé avec un `versionCode` supérieur ; un APK debug ne remplace pas un APK signé.
+
+### 2.6 Reverse proxy
+
+- **Dépôt** : Caddy 2 (`deploy/Caddyfile`), certificats Let's Encrypt automatiques, `encode zstd gzip`, **pas de journal d'accès** (le WebSocket peut porter un `read:live` en query string). Port 80 requis par ACME **et** par Tesla (clé publique `/.well-known/…`).
+- **Production** : nginx (voir [8](#8-production)).
+- Le logger ne croit `X-Forwarded-For` / `X-Forwarded-Proto` que du pair TCP listé dans `TRUSTED_PROXIES` (défaut `loopback,private` ; Compose : `private`). `forwarded::normalize` réécrit `X-Forwarded-For` en une seule adresse (entrée la plus à droite non fiable) et supprime `X-Forwarded-Proto` si le pair n'est pas de confiance : le throttling de login et l'audit voient la vraie adresse.
+
+### 2.7 Services Tesla
+
+| Service | Rôle | Particularités |
+| --- | --- | --- |
+| OAuth `auth.tesla.com` | Autorisation du compte | Redirect URI **toujours** `https://<TESLA_DOMAIN>/auth/callback` (jamais dérivée de `TESLA_PUBLIC_BASE_URL`) |
+| Fleet API | Données, commandes signées, config télémétrie, partenaire | Région par `TESLA_FLEET_AUDIENCE` ; `vehicle_data` et `wake_up` facturés |
+| Fleet Telemetry | Push voiture → logger | mTLS, la voiture compose `TELEMETRY_HOSTNAME:TELEMETRY_PORT` (4443). Ne jamais mettre un proxy HTTP devant |
+| Clé publique partenaire | `GET /.well-known/appspecific/com.tesla.3p.public-key.pem` | Publique, servie par le logger, sans auth, y compris en mode setup |
+| Appairage de clé virtuelle | `https://tesla.com/_ak/<TESLA_DOMAIN>` | QR dans l'assistant de connexion |
+| `tesla-http-proxy` | Signature de la config de télémétrie (optionnel) | Hors Compose du dépôt ; sans lui, le logger signe un JWS `Tesla.SS256` avec sa clé |
+
+Enregistrement du domaine : `tesla-logger register-partner` ou `POST /api/v1/connection/partner` → `POST /api/1/partner_accounts`.
+
+### 2.8 Sauvegardes
+
+Deux mécanismes distincts :
+
+1. **Service `backup`** (Compose) : boucle shell, `pg_dump --format=custom` vers `./backups/tesla_logger-<UTC>.dump` (écriture atomique via fichier caché puis `mv`, `umask 077`), copie `secret.key` et `private-key.pem`, purge au-delà de `BACKUP_KEEP_DAYS` (14), pas `BACKUP_INTERVAL_SECS` (86400). Sans `secret.key` les tokens stockés sont illisibles ; sans `private-key.pem`, chaque voiture doit réapparier une clé virtuelle.
+2. **`POST /api/v1/system/backup`** (admin + `current_password` dans le corps, mot de passe erroné compté comme échec de login) : exécute `pg_dump` (client PostgreSQL 17 embarqué dans l'image logger) et renvoie le SQL en pièce jointe `tesla-logger.sql`, `Cache-Control: no-store`. L'ancien lien `GET /system/backup` est **supprimé** (voir [14](#14-écarts-points-ouverts-et-documentation-périmée)).
+
+Restauration (extrait de `deploy/README.md`) :
+
+```sh
+docker compose up -d postgres
+docker compose run --rm -T backup \
+  'pg_restore --clean --if-exists --no-owner -d tesla_logger /backups/tesla_logger-XXXX.dump'
+docker compose run --rm --user 0 -v "$PWD/backups:/restore:ro" --entrypoint sh tesla-logger \
+  -c 'cp /restore/secret.key /restore/private-key.pem /data/ && chown 10001:10001 /data/secret.key /data/private-key.pem && chmod 600 /data/secret.key /data/private-key.pem'
+docker compose up -d
+```
+
+### 2.9 `ui/` et `examples/`
+
+- `ui/` : paquet `@jcollonville/tesla-logger-ui` (Vite 6, tests `node --test` + jsdom). `ui/dist` est **commité** ; la CI échoue si le build le change. Publié par le tag `ui-v*` (`ui-release.yml` : tarball + `SHA256SUMS`). Sans lien avec Tailsa.
+- `examples/` : `list-vehicles`, `lock-unlock` (`keygen`, `lock`, `unlock`), `telemetry-receiver`. Membres du workspace, hors `default-members`.
+
+---
+
+## 3. Routage et en-têtes de sécurité
+
+### 3.1 Qui sert quoi
+
+Règle du frontal (identique en Caddy dans `deploy/Caddyfile` et répliquée en nginx en prod) :
+
+```mermaid
+flowchart TD
+  REQ["Requête HTTPS sur &lt;domaine&gt;"] --> M{"Chemin"}
+  M -- "/api/*  /auth/*  /tiles/*<br/>/.well-known/*  /healthz  /system/backup" --> LOG["tesla-logger:4000"]
+  M -- "regex ^/v/[0-9]+/(drives|charges)\.csv$" --> LOG
+  M -- "regex ^/v/[0-9]+/car\.png$" --> LOG
+  M -- "tout le reste" --> SIDE["sidecar tailsa :80"]
+  SIDE --> F{"Fichier dans /srv ?"}
+  F -- "oui" --> OK["200 (assets : immutable)"]
+  F -- "non, sans extension<br/>(route SPA)" --> IDX["/index.html"]
+  F -- "non, avec extension" --> NF["404"]
+```
+
+| Route | Servie par | Authentification | Notes |
+| --- | --- | --- | --- |
+| `GET /healthz` | logger | aucune | `200 ok` ; `503 database unavailable` si Postgres répond mal ; `200 setup` en mode setup. Non journalisée |
+| `GET /.well-known/appspecific/com.tesla.3p.public-key.pem` | logger | aucune | clé publique P-256, `max-age=300`. Aussi servie en mode setup |
+| `GET /.well-known/assetlinks.json` | logger | aucune | Digital Asset Links Android, `max-age=300` |
+| `GET /api/openapi.yaml`, `/api/openapi.json` | logger | aucune | `openapi.yaml` : écrit à la main (lecture, Home Assistant) ; `openapi.json` : généré par `utoipa`, **66 chemins**, version `2.0.0`, tags `meta`, `read`, `write`, `admin`, `setup` |
+| `GET/POST /api/v1/setup` | logger, **mode setup uniquement** | code de setup | absent du routeur normal : 404 `not found` une fois installé |
+| `GET/POST /api/v1/session`, `/api/v1/session/logout`, `/api/v1/security/*`, `GET /api/v1/me`, `POST /api/v1/auth/refresh` | logger | selon la route (le handler vérifie lui-même) | hors `require_bearer` : connexion avant session |
+| `/api/v1/vehicles…`, `/drives…`, `/charges…`, `/stats`, `/geofences`, `/fleet/usage`, `/settings…`, `/system…`, `/accounts…`, `/connection…`, `/debug`, `/info` | logger | Bearer `tl_…` **ou** session | écritures, commandes, admin : session navigateur seulement (les tokens sont en lecture) |
+| `GET /api/v1/ws` | logger (WebSocket) | session (Origin obligatoire) ou Bearer `read`/`read:live` ou `?access_token=` avec `read:live` | trames `{"type":"state",…}` ; fermé dès que le credential est révoqué (contrôle toutes les 30 s) |
+| `GET /auth/login`, `/auth/callback`, `/auth/callback/complete` | logger | session admin (sauf `/auth/callback`) | voir [4.1](#41-oauth-tesla) |
+| `GET /tiles/p/{*path}` | logger | session | proxy OpenFreeMap, chemins restreints aux deux styles livrés, non journalisé |
+| `GET /v/{id}/drives.csv`, `/v/{id}/charges.csv`, `/v/{id}/car.png` | logger | session ; sans session → **401** | rendu officiel de la voiture ; aussi `GET /api/v1/vehicles/{id}/car.png` (Bearer `read`) |
+| `POST /api/v1/system/backup` | logger | session admin + `current_password` | dump SQL (voir [2.8](#28-sauvegardes)) |
+| `/system/backup` | proxy (reste dans la liste) | — | **n'existe plus côté logger** (voir [14](#14-écarts-points-ouverts-et-documentation-périmée)) |
+| tout le reste (`/`, `/assets/*`, `/sw.js`, `/version.json`, `/manifest.webmanifest`, `/icons/*`, routes SPA) | sidecar | aucune | |
+
+`require_bearer` (route_layer sur `/api/v1/*` protégés) : un `Authorization: Bearer tl_…` doit porter la portée `read` (ou `read:live` pour le WebSocket) ; un token en query string n'est accepté que pour `/api/v1/ws` avec `read:live`. Sans Bearer, le cookie de session est évalué, avec CSRF sur les méthodes non sûres.
+
+### 3.2 Fonctionnement du routeur logger
+
+Couches (de l'extérieur vers l'intérieur) : `forwarded::normalize` → `security_headers` → routes. Fallback : `404 not found`.
+`security_headers` rejette en `403 cross-origin request rejected` toute méthode non `GET`/`HEAD`/`OPTIONS` dont `Sec-Fetch-Site` n'est pas `same-origin`/`none` ou dont `Origin` ne correspond pas à `TESLA_PUBLIC_BASE_URL` ou à l'hôte de la requête (`Origin: null` accepté seulement avec `Sec-Fetch-Site: same-origin`). Les WebSockets exigent un `Origin` explicite concordant.
+
+### 3.3 En-têtes de sécurité
+
+Deux émetteurs, chacun sur son périmètre, et **un seul par réponse** (le frontal n'en ajoute pas, voir [8](#8-production)).
+
+| En-tête | Sidecar (`tailsa.Caddyfile`) — SPA et assets | Logger (`security_headers`) — API, OAuth, CSV, tuiles |
+| --- | --- | --- |
+| `Content-Security-Policy` | `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' wss://<domaine>; font-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'` | `default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; connect-src 'self' <wss/ws de l'origine publique>` |
+| `X-Content-Type-Options` | `nosniff` | `nosniff` |
+| `X-Frame-Options` | `DENY` | `DENY` |
+| `Referrer-Policy` | `same-origin` | `same-origin` (sauf si déjà posé ; pages OAuth : `no-referrer`) |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` | identique |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains`, toujours | même valeur, **seulement** si l'origine publique est `https://` ou `X-Forwarded-Proto: https` |
+| `Cache-Control` | `/assets/*` : `public, max-age=31536000, immutable` ; reste : `no-cache` | `no-store` sur tout ce qui n'est ni `/api/`, ni `/healthz`, ni `/.well-known/`, sauf valeur déjà posée |
+
+Pas de nonce : le build Tailsa n'a ni script ni style inline. La CSP du sidecar dépend de `TESLA_DOMAIN` (variable d'environnement du conteneur).
+
+---
+
+## 4. Flux
+
+### 4.1 OAuth Tesla
+
+Redirect URI enregistrée chez Tesla : `https://<domaine>/auth/callback`. Cookie de session `SameSite=Strict` : le retour cross-site depuis `auth.tesla.com` ne le porte pas, d'où un **saut** same-origin.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Navigateur (Tailsa)
+  participant L as tesla-logger
+  participant T as auth.tesla.com
+  participant F as Fleet API
+
+  B->>L: GET /auth/login (cookie __Host-tl_session)
+  Note over L: session admin requise · PKCE S256 ·<br/>pending[state] = {verifier, SHA-256(session), t0}<br/>TTL 10 min, 32 entrées max
+  L-->>B: 303 vers auth.tesla.com/authorize
+  B->>T: authentification + consentement
+  T-->>B: 302 vers https://domaine/auth/callback?code&state
+  B->>L: GET /auth/callback (navigation cross-site : cookie Strict absent)
+  Note over L: valide la forme (state ≤ 256, code ≤ 2048, pas de contrôle)
+  L-->>B: 200 HTML meta refresh vers /auth/callback/complete?code&state<br/>(no-store, no-referrer, pas de 3xx)
+  B->>L: GET /auth/callback/complete (même origine : cookie envoyé)
+  Note over L: session + rôle admin · state connu ·<br/>SHA-256(session) égal (temps constant) · TTL
+  L->>T: échange code + verifier
+  T-->>L: access + refresh tokens
+  Note over L: chiffrés AES-256-GCM dans tesla_accounts.tokens
+  L-->>B: 303 vers /connection (page Tailsa)
+  L->>F: enregistrement partenaire, télémétrie (étapes de l'assistant)
+```
+
+Le `pending` est en mémoire : un redémarrage le perd (`unknown oauth state`, recommencer). Les refresh tokens Tesla sont à usage unique ; `Session` sérialise le refresh dans le processus.
+
+### 4.2 Sessions, jetons et protections navigateur
+
+| Élément | Valeur |
+| --- | --- |
+| Cookie de session | `__Host-tl_session` ; `HttpOnly; Secure; Path=/; SameSite=Strict; Max-Age=43200` ; stocké haché (SHA-256) dans `sessions.id_hash` |
+| Durées | inactivité 30 min, absolue 12 h |
+| CSRF | double soumission : cookie `tl_csrf` + en-tête `X-CSRF-Token` (valeur fournie par `GET /api/v1/session`) sur toute écriture |
+| Appareil mémorisé | `__Secure-tl_refresh` ; `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth/refresh` ; 256 bits, haché dans `device_tokens` ; `POST /api/v1/auth/refresh` exige `Origin` same-origin et `X-Tailsa-Refresh: 1`, fait tourner le jeton et ouvre une session ; 30 j d'inactivité, 90 j max ; réutilisation d'un jeton remplacé après 10 s → révocation de l'appareil (`device.reuse` dans l'audit) |
+| Mot de passe | Argon2id |
+| Second facteur | TOTP (secret chiffré AES-GCM), codes de secours, passkeys (`webauthn-rs`) ; `TOTP_REQUIRED` vaut `true` par défaut |
+| Throttling | par adresse : verrou 15 min après 8 échecs ; par compte : jamais verrouillé, délai exponentiel plafonné à 60 s ; les mots de passe de confirmation erronés comptent |
+| Jetons API | `tl_…`, affichés une fois, stockés hachés (`api_tokens`), portées `read`, `read:live`, `admin` ; lecture seule |
+| Audit | `audit_log`, insertion seule, sans coordonnées |
+| Rôles | `admin`, `user` ; accès par véhicule via `vehicle_access` (rôles `owner`, `viewer`) |
+
+### 4.3 Installation initiale (setup)
+
+Le logger démarre avec **seulement** `DATABASE_URL`. Tant que l'application Tesla (`TESLA_CLIENT_ID`, `TESLA_CLIENT_SECRET`, `TESLA_DOMAIN`, `TESLA_FLEET_AUDIENCE`) ou le premier compte manque, il ne sert **que** :
+
+- `GET /api/v1/setup` → `Needs` (ce qui manque) ;
+- `POST /api/v1/setup` → `204` (champs : `code`, `domain`, `region`, `client_id`, `client_secret`, `username`, `password`, `password_again`) ;
+- `GET /healthz` → `setup` ;
+- la clé publique Tesla ; tout le reste → 404.
+
+```mermaid
+flowchart TD
+  S["Démarrage : DATABASE_URL seul"] --> MIG["Migrations"]
+  MIG --> NEED{"installation + env<br/>complètes ?"}
+  NEED -- "non" --> WIZ["Serveur de setup sur TESLA_LISTEN_ADDR<br/>code à 80 bits dans le journal<br/>(ou TESLA_SETUP_CODE ≥ 12 car.)"]
+  WIZ --> POST["POST /api/v1/setup<br/>comparaison en temps constant,<br/>2 s de délai si faux, 429 après 20 erreurs"]
+  POST -- "valide" --> STORE["Table installation :<br/>secrets scellés AES-256-GCM<br/>+ premier admin"]
+  STORE --> NEED
+  NEED -- "oui" --> RUN["Serveur normal :<br/>/api/v1/setup disparaît (404)"]
+```
+
+L'environnement l'emporte toujours sur une réponse stockée. Le code se retrouve par `docker compose logs tesla-logger | grep setup_code`. La complétion se fait **dans le même processus** (boucle de `configure`), sans redémarrage. Tailsa pilote l'assistant (`screen-install.ts`) et interroge `/healthz` jusqu'à la sortie du mode setup.
+
+### 4.4 Données : sondage et télémétrie
+
+```mermaid
+flowchart LR
+  subgraph Sources
+    POLL["Poller<br/>GET /api/1/vehicles<br/>vehicle_data (budgété)"]
+    TEL["Récepteur mTLS :4443<br/>WebSocket + FlatBuffers + protobuf"]
+  end
+  CAR["Véhicule"] == "push (Location 3 s / 5 m, Soc, Gear…)" ==> TEL
+  FLEET["Fleet API"] --> POLL
+  POLL --> APPLY["ingest::apply_for_vin"]
+  TEL --> APPLY
+  APPLY --> TRK["state.rs<br/>Tracker : trajet / charge / garé<br/>délais de grâce"]
+  TRK --> PST["persist.rs"]
+  PST --> PG[("PostgreSQL<br/>drives, charges, positions,<br/>vehicle_state…")]
+  TRK --> EVT["broadcast LiveEvent"]
+  EVT --> WS["/api/v1/ws"]
+  EVT --> MQ["MQTT"]
+  EVT --> NT["ntfy / webhook"]
+  PST -. "adresses (best effort)" .-> NOM["Nominatim"]
+  BUD[("fleet_usage<br/>fleet_control")] <--> POLL
+```
+
+Enregistrement de la souscription : `telemetry_config.rs` construit la config (champs, `minimum_delta`, `resend_interval`), la signe (JWS `Tesla.SS256` avec `private-key.pem`, ou via `tesla-http-proxy`) et la poste ; elle est relue toutes les `TELEMETRY_CONFIG_CHECK_SECS` (3600) et renvoyée si Tesla l'a perdue. Champs demandés : `DetailedChargeState`, `ChargeState`, `Gear`, `Location`, `Odometer`, `Soc`, `RatedRange`, `IdealBatteryRange`, `VehicleSpeed`, `ChargeLimitSoc`, champs de planification de charge, `ChargePortLatch`, `ChargingCableType`, `FastChargerType`, `ChargePortDoorOpen`, `TimeToFullCharge`, `ACChargingPower`, `DCChargingPower`, `DCChargingEnergyIn`, `PackVoltage`, `PackCurrent`, `InsideTemp`, `OutsideTemp`, `Version`, etc. (`pace(...)` dans `telemetry.rs`).
+Le récepteur borne : `TELEMETRY_HANDSHAKE_TIMEOUT_SECS` (10), `TELEMETRY_IDLE_TIMEOUT_SECS` (300), `TELEMETRY_MAX_CONNECTIONS` (128).
+Les tuiles d'altitude (DEM) comblent l'altitude manquante ; elles sont lues localement et jamais téléchargées en service.
+
+### 4.5 Tuiles de carte
+
+Le navigateur ne contacte que `/tiles/p/…`. Le logger récupère OpenFreeMap, met en cache (mémoire 128 entrées, disque `map-tiles/` à côté de `TESLA_TOKEN_STORE_PATH`, 4000 fichiers max, TTL 7 j pour les tuiles, 6 h pour les styles, 10 min pour les absences, 2 Mio max par réponse), réécrit les JSON de style pour rester sur l'origine, et refuse tout chemin hors des deux styles livrés (pas de proxy ouvert). `TILE_UPSTREAM=off` désactive tout appel sortant. Les chemins de tuiles ne sont pas journalisés (une coordonnée de tuile est un lieu).
+
+---
+
+## 5. Docker
+
+### 5.1 Images
+
+| Image | Registre / nom | Construction | Base | Utilisateur | Contenu |
+| --- | --- | --- | --- | --- | --- |
+| tesla-logger | `ghcr.io/jcollonville/tesla-logger` | `server/Dockerfile`, contexte = racine du dépôt, `cargo build --release --locked -p tesla-logger` | `rust:1.99.1-bookworm` (build) → `debian:bookworm-slim` | `logger`, uid **10001**, home `/data` | binaire `/usr/local/bin/tesla-logger`, `ca-certificates`, `postgresql-client-17` (dépôt signé PGDG ; `curl` purgé) |
+| tailsa-web | `ghcr.io/jcollonville/tailsa-web` | `tailsa-app/Dockerfile` | `scratch` | — | `/dist` seulement (artefact, non exécutable) |
+| sidecar | `tesla-logger-tailsa:local` | `deploy/Dockerfile.tailsa` depuis `web.lock` | `caddy:2-alpine` | non défini (root du conteneur) | `/srv` (dist), `/etc/caddy/Caddyfile` |
+| frontal | `caddy:2` | — | — | — | — |
+| base de données / backup | `postgres:17` | — | — | — | — |
+| relais télémétrie | `alpine/socat` | — | — | — | — |
+
+Détails de l'image logger : `ARG TESLA_LOGGER_REVISION` (passé par la CI = sha du commit, exposé par `GET /api/v1/info`) ; `EXPOSE 4000` ; `ENV TESLA_LISTEN_ADDR=0.0.0.0:4000` ; `WORKDIR /data` ; `ENTRYPOINT ["tesla-logger"]`, `CMD ["serve"]` ; `HEALTHCHECK` toutes les 30 s (timeout 5 s, départ 20 s, 3 essais) via `tesla-logger healthcheck --url http://127.0.0.1:4000/healthz`. `.dockerignore` exclut `target`, `.git`, `*.pem`, `*.key`, `.env`. Plateformes : `linux/amd64` et `linux/arm64`, signature cosign keyless, SBOM et provenance.
+Aucune UI dans l'image : la CI exécute `! test -e /usr/share/tailsa/web`.
+`tailsa-web` est publiée en `linux/amd64,linux/arm64`, `provenance: false`, `FROM scratch` + `COPY dist/ /dist/`.
+
+### 5.2 Services Compose (`deploy/docker-compose.yml`)
+
+Ancre `x-hardening` appliquée à tous les services sauf `telemetry-port` : `security_opt: [no-new-privileges:true]`, `restart: unless-stopped`.
+
+| Service | Image | Ports hôte | `depends_on` | Durcissement | tmpfs | Volumes | Santé |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `caddy` | `caddy:2` | `80`, `443`, `443/udp` | `tesla-logger`, `tailsa` (démarrage) | `cap_drop: ALL` + `NET_BIND_SERVICE` | — | `./Caddyfile:ro`, `caddy-data:/data`, `caddy-config:/config` | — |
+| `tailsa` | `${TAILSA_IMAGE:-tesla-logger-tailsa:local}` | aucun | — | `read_only`, `cap_drop: ALL` | `/tmp` 16 Mo | — | — |
+| `tesla-logger` | `ghcr.io/jcollonville/tesla-logger:${TESLA_LOGGER_VERSION:-latest}` | aucun | `postgres` (`service_healthy`) | `read_only`, `cap_drop: ALL` | `/tmp` 64 Mo | `logger-data:/data` | `tesla-logger healthcheck`, 30 s / 5 s / 3 essais / départ 30 s |
+| `postgres` | `postgres:17` | aucun | — | hardening seul | — | `postgres:/var/lib/postgresql/data` | `pg_isready -U tesla_logger -d tesla_logger`, 10 s / 5 s / 10 essais |
+| `backup` | `postgres:17` | aucun | `postgres` (`service_healthy`) | hardening seul | — | `./backups:/backups`, `logger-data:/data:ro` | — |
+| `telemetry-port` (profil `telemetry`) | `alpine/socat` | `4443` | — | `no-new-privileges`, `cap_drop: ALL` | — | — | — |
+
+Variables d'environnement par service (noms seulement) :
+
+- `caddy`, `tailsa` : `TESLA_DOMAIN` (obligatoire, `${TESLA_DOMAIN:?…}`).
+- `tesla-logger` : `env_file: .env` + `DATABASE_URL` (construit depuis `POSTGRES_PASSWORD`), `TESLA_LISTEN_ADDR`, `TESLA_TOKEN_STORE_PATH=/data/tokens.json`, `TESLA_PRIVATE_KEY_PATH=/data/private-key.pem`, `TESLA_DEM_DIR=/data/dem`, `TRUSTED_PROXIES=private`.
+- `postgres` : `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`.
+- `backup` : `PGHOST`, `PGUSER`, `PGDATABASE`, `PGPASSWORD`, `BACKUP_KEEP_DAYS`, `BACKUP_INTERVAL_SECS`.
+
+Réseau : un seul réseau Compose par défaut (aucune clé `networks:`), résolution par nom de service. **Seul `caddy` est publié** (plus `telemetry-port` si le profil est actif). Postgres (5432), le logger (4000) et le sidecar (80) ne sont joignables que sur ce réseau. `telemetry-port` relaie `TCP-LISTEN:4443,fork,reuseaddr,max-children=128` vers `tesla-logger:4443` (garder `max-children` ≥ `TELEMETRY_MAX_CONNECTIONS`) : la télémétrie est du mTLS, jamais derrière Caddy.
+
+Volumes nommés : `caddy-data`, `caddy-config`, `logger-data`, `postgres`. `logger-data` (`/data`) contient `private-key.pem`, `secret.key`, `tokens.json` (import legacy), `dem/`, `car-renders/`, `map-tiles/`. Bind mounts : `./backups` (mode 0700), `./Caddyfile`.
+
+Graphe de déploiement :
+
+```mermaid
+flowchart TB
+  NET(("Internet")) -- "80 · 443 · 443/udp" --> caddy
+  CAR(("Véhicule")) -- "4443 (mTLS)" --> tp
+
+  subgraph Compose["réseau Compose par défaut"]
+    caddy["caddy<br/>caddy:2"]
+    tailsa["tailsa<br/>tesla-logger-tailsa:local<br/>read_only · :80"]
+    logger["tesla-logger<br/>read_only · uid 10001 · :4000 / :4443"]
+    pg["postgres<br/>postgres:17 · :5432"]
+    bk["backup<br/>postgres:17"]
+    tp["telemetry-port<br/>alpine/socat<br/>(profil telemetry)"]
+  end
+
+  caddy -- "/api, /auth, /tiles, … /v/N/*.csv|car.png" --> logger
+  caddy -- "reste" --> tailsa
+  tp --> logger
+  logger -- "DATABASE_URL" --> pg
+  bk -- "pg_dump" --> pg
+
+  caddy --- v1[("caddy-data<br/>caddy-config")]
+  logger --- v2[("logger-data /data")]
+  bk -. "ro" .- v2
+  pg --- v3[("postgres")]
+  bk --- v4[("./backups 0700")]
+```
+
+Ordre de démarrage effectif : `postgres` (healthy) → `tesla-logger` et `backup` ; `caddy` attend seulement le démarrage de `tesla-logger` et `tailsa` (aucun des deux n'a de condition de santé côté `caddy`, `tailsa` n'a pas de healthcheck).
+
+### 5.3 Installation (`deploy/install.sh`)
+
+```sh
+mkdir tesla-logger && cd tesla-logger
+curl -fsSLO https://raw.githubusercontent.com/jcollonville/tesla-rs/main/deploy/install.sh
+sh install.sh
+```
+
+Le script : vérifie `docker` et `docker compose` ; télécharge depuis `main` les fichiers manquants `docker-compose.yml`, `Caddyfile`, `Dockerfile.tailsa`, `tailsa.Caddyfile` et `web.lock` ; si `.env` n'existe pas, demande domaine et fuseau, écrit `.env` en `umask 077` (`TESLA_DOMAIN`, `TESLA_PUBLIC_BASE_URL`, `TESLA_TIMEZONE`, `POSTGRES_PASSWORD` aléatoire, `TESLA_LOGGER_VERSION=latest`, `TAILSA_IMAGE=tesla-logger-tailsa:local`, `BACKUP_KEEP_DAYS=14`) ; crée `backups/` (0700) ; **construit le sidecar** (`docker build -f Dockerfile.tailsa --build-arg "TAILSA_WEB_IMAGE=$pin" -t tesla-logger-tailsa:local .`) ; `docker compose pull && docker compose up -d` ; extrait `setup_code=` des journaux et l'affiche. Relançable : un `.env` existant est conservé.
+
+Mise à jour : reconstruire le sidecar si `web.lock` a changé, puis `docker compose pull && docker compose up -d`.
+
+### 5.4 Autres compositions
+
+- `server/docker-compose.yml` : stack minimale de développement/auto-hébergement (Postgres + logger, `4000:4000` publié, `private-key.pem` monté en lecture seule sur `/keys`, 4443 en commentaire). Construit l'image depuis le dépôt (`context: ..`).
+- `dev/up.sh` : Postgres 17 (conteneur `tesla-logger-dev-db`, port hôte **55432**, données dans `.dev/pgdata`), logger en `127.0.0.1:4000`, Vite sur `localhost:5173` (proxy HTTP de `/api`, `/tiles`, `/healthz` ; pas de WebSocket → Tailsa bascule en polling). `dev/seed.sh` charge des données synthétiques (VIN préfixés `DEVSEED`). `dev/check.sh` rejoue la CI.
+
+---
+
+## 6. PostgreSQL
+
+Postgres 17, rôle `tesla_logger` (Compose) ; rôle `tesla` (CI, `CREATEDB`) ; les tests créent et détruisent des bases jetables (`DATABASE_URL` obligatoire en CI, `dev/check.sh` échoue sans). Client : `sqlx` 0.8 (`postgres`, `runtime-tokio`, `tls-rustls`, `migrate`, `macros`, `derive`, `chrono`, `json`), requêtes résolues à l'exécution (**pas** de mode offline, pas de `.sqlx/`). Pools : 2 connexions pendant `configure`, 10 en service.
+
+### 6.1 Mécanisme de migration
+
+- Fichiers `server/migrations/NNNN_nom.sql` (23, de `0001_init` à `0023_tpms_detail`), embarqués par `sqlx::migrate!("./migrations")`.
+- Appliqués **au démarrage** de `tesla-logger` (dans `configure` puis `build`), avant toute écoute ; pas de commande séparée (`import-teslamate` migre aussi la base cible). Un échec empêche le démarrage ; l'orchestrateur relance.
+- Suivi dans `_sqlx_migrations`. Une image plus ancienne refuse de démarrer si cette table contient une version qu'elle ne connaît pas.
+- Règles du dépôt : numéro suivant libre (vérifier les collisions), en-tête = objet + impact + **rollback exécutable en transaction qui inclut `DELETE FROM _sqlx_migrations WHERE version = N;`** (modèle `0021`), relecture DBA **avant** le merge, migrations additives de préférence (exemple `0023` : 14 colonnes nullables sans défaut dans `vehicle_state`, `SET LOCAL lock_timeout` de 5 s).
+
+### 6.2 Schéma par groupes de tables
+
+| Groupe | Tables | Contenu |
+| --- | --- | --- |
+| Véhicules et état | `vehicles`, `vehicle_state`, `tesla_accounts` | une ligne `vehicle_state` par voiture (état courant, colonnes Fleet : portes, fenêtres, pneus `tpms_*`, planification de charge…) ; comptes Tesla (`kind`, `tokens` chiffrés, `status`, `last_error`) |
+| Archive | `drives`, `charges`, `charge_samples`, `positions`, `addresses`, `geofences` | trajets et charges (index unique « un seul trajet ouvert » et « une seule charge ouverte » par véhicule, suppression logique `deleted_at`, `CHECK` sur les saisies) ; `positions` **partitionnée par mois** (`PARTITION BY RANGE (recorded_at)`, partitions `positions_YYYY_MM` de 2012-01 à 2035-12 + `positions_default`) ; `positions.source` est un texte libre (valeurs rencontrées : `poll`, `stream` hérité, `telemetry`, `teslamate` pour l'import) |
+| Budget Fleet | `fleet_usage`, `fleet_control` | appels `vehicle_data` facturables par jour UTC ; pauses, sonde de déblocage |
+| Identité | `users`, `vehicle_access`, `sessions`, `recovery_codes`, `login_throttle`, `audit_log`, `api_tokens`, `device_tokens`, `passkeys`, `passkey_challenges` | secrets hachés (sessions, jetons, codes de secours : SHA-256 ; mots de passe : Argon2id) |
+| Configuration | `settings`, `vehicle_settings`, `installation` | surcharges non secrètes rechargées à chaud ; réponses du wizard (secrets scellés AES-256-GCM, `value` vide) |
+| Import | `import_cursors`, `import_links` | reprise idempotente de l'import TeslaMate |
+
+Unités stockées : km, km/h, °C, kWh, kW, m, bar. Les horodatages sont `TIMESTAMPTZ` (UTC) ; les statistiques par semaine/mois/année utilisent `TESLA_TIMEZONE`.
+Pas de création de partition à l'exécution : au-delà de 2035-12, les lignes tombent dans `positions_default`.
+
+---
+
+## 7. Chaîne de release
+
+### 7.1 Vue séquentielle
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor Dev as Développeur
+  participant TA as tailsa-app (main)
+  participant CIA as GitHub Actions (tailsa-app)
+  participant GH as ghcr.io
+  participant TR as tesla-rs (main)
+  participant CIR as GitHub Actions (tesla-rs)
+  participant OPS as Déploiement (sysadmin)
+
+  Dev->>TA: PR puis merge (squash)
+  TA->>CIA: ci (lint, typecheck, test, build) + publish
+  CIA->>GH: push tailsa-web : tags main, sha long, semver<br/>(digest d'index multi-arch)
+  Note over CIA: job weblock : ouvre une PR web.lock<br/>si le secret TESLA_RS_WEBLOCK_TOKEN existe<br/>(absent : digest dans le résumé du run seulement)
+  Dev->>TR: PR « web.lock : Tailsa sha » (manuelle) → CI verte → squash
+  TR->>CIR: ci (build sidecar depuis web.lock, check-sidecar.sh) + image
+  CIR->>GH: push tesla-logger : main, sha-<sha complet> (+ SBOM, cosign)
+  Dev->>OPS: demande de déploiement (go explicite) : tag sha ou digest d'index
+  OPS->>OPS: sauvegardes (dump, compose, tag de retour)
+  OPS->>GH: docker pull tesla-logger:sha-<sha>
+  OPS->>OPS: reconstruire tesla-logger-tailsa:local depuis web.lock
+  OPS->>OPS: docker compose up -d (logger puis sidecar), contrôles
+```
+
+Tant que `web.lock` n'est pas mis à jour **et** que le sidecar n'est pas reconstruit puis redéployé, un changement Tailsa reste invisible en production.
+
+### 7.2 Étapes en ligne de commande
+
+```sh
+# 1. Tailsa : CI + publish verts sur le commit visé
+gh run list -R jcollonville/tailsa-app --workflow=publish --branch=main --limit 5
+# digest d'INDEX (pas celui d'une plateforme)
+docker buildx imagetools inspect ghcr.io/jcollonville/tailsa-web:<sha long>
+
+# 2. tesla-rs : remplacer la ligne non commentée de web.lock, PR, squash
+git switch -c chore/web-lock-tailsa-<sha7>
+#   web.lock : ghcr.io/jcollonville/tailsa-web@sha256:<digest>
+
+# 3. attendre l'image du logger
+gh run list -R jcollonville/tesla-rs --workflow=image --branch=main --limit 5
+docker buildx imagetools inspect ghcr.io/jcollonville/tesla-logger:sha-$(git rev-parse HEAD)
+
+# 4. sur l'hôte : reconstruire le sidecar depuis web.lock
+pin=$(grep -v '^#' web.lock | tr -d '[:space:]')
+docker build -f deploy/Dockerfile.tailsa --build-arg "TAILSA_WEB_IMAGE=$pin" -t tesla-logger-tailsa:local deploy
+```
+
+Le workflow `publish` de `tailsa-app` ouvre, quand le secret `TESLA_RS_WEBLOCK_TOKEN` existe (PAT fine-grained limité à `tesla-rs`, `Contents` et `Pull requests` en lecture/écriture), une PR sur la branche `tailsa-web/web-lock` ; il ne merge jamais. **Le secret est absent** : le bump se fait donc à la main.
+
+### 7.3 Tags publiés
+
+| Image | Tag | Quand |
+| --- | --- | --- |
+| `tesla-logger` | `main` | push sur `main` |
+| | `sha-<sha complet>` | chaque publication |
+| | `latest`, `X.Y.Z`, `X.Y`, `X` | tags `v*` seulement |
+| `tailsa-web` | `main`, `<sha complet>` (sans préfixe), `X.Y.Z` | push `main` / tags `v*` |
+| release GitHub | `docker-compose.yml`, `Caddyfile`, `install.sh` | tags `v*` |
+| npm `ui/` | tarball + `SHA256SUMS` | tags `ui-v*` |
+| APK/AAB | artefact `tailsa-<version>` | tag `android-vX.Y.Z` ou `workflow_dispatch` |
+
+`image.yml` ne se déclenche que sur push `main` et tags `v*` ; **tout** push sur `main` publie (y compris une PR de documentation), sans filtre de chemins. Rien n'est déployé automatiquement.
+
+### 7.4 Intégration continue
+
+`tesla-rs` (`ci.yml`, sur PR et push `main`) :
+
+| Job | Contenu |
+| --- | --- |
+| `test` | Postgres 17 en service ; `cargo fmt --all --check` ; `cargo clippy --workspace --all-targets --locked -- -D warnings` ; `cargo test --workspace --all-targets --locked` ; `cargo doc` avec `RUSTDOCFLAGS=-D warnings` (toolchain 1.99.1) |
+| `msrv` | `cargo +1.88.0 check --workspace --all-targets --locked` |
+| `ui` | Node 22 : `npm ci`, `npm test`, `npm run build`, `git diff --exit-code -- ui/dist` |
+| `supply-chain` | `cargo deny check` et `cargo audit` |
+| `docker` | build de l'image logger (`push: false`) + assertion « pas d'UI embarquée » ; si `web.lock` est renseigné : build du sidecar, présence de `/srv/index.html` et `version.json`, puis `deploy/check-sidecar.sh` (CSP, HSTS, nosniff, XFO, Referrer-Policy, Permissions-Policy, cache, repli SPA, 404 d'asset manquant) |
+
+`tailsa-app` (`ci.yml`, Node 24) : `npm ci`, `npm run api:check` (régénère `schema.d.ts` depuis `api/openapi.json` et exige zéro diff), `lint` (ESLint 10 + plugins lit/lit-a11y), `typecheck` (`tsc --noEmit`), `npm test` (vitest), `npm run build` (+ `check-dist.ts`), `npm audit --omit=dev --audit-level=high`.
+
+Local : `dev/check.sh` enchaîne les mêmes contrôles (options `--skip-docker`, `--skip-msrv`, `--skip-ui`) ; hook `dev/hooks/pre-push` optionnel.
+
+### 7.5 Retour arrière
+
+Conventions observées lors des déploiements du 2026-12-08 (exécutées par sysadmin ; non codées dans le dépôt) : avant chaque déploiement, (a) `pg_dump` nommé `tesla_logger-pre-<sha>-<date>-<heure>.dump`, (b) copie du compose `.bak-<date>-<heure>`, (c) tag local `rollback-<sha précédent>` sur l'image en service.
+
+Retour arrière = remettre l'ancien tag ou digest d'image (et l'ancien sidecar : reconstruire depuis l'ancien `web.lock`) puis `docker compose up -d`. Points de contrôle :
+
+- **migrations** : une migration additive déjà appliquée est inoffensive pour l'ancienne image seulement si `_sqlx_migrations` est nettoyée — exécuter le rollback SQL de l'en-tête de la migration (il se termine par `DELETE FROM _sqlx_migrations WHERE version = N;`), sinon l'ancienne image refuse de démarrer ;
+- **données** : restauration par `pg_restore` (voir [2.8](#28-sauvegardes)) ; chaque rollback ou réparation de données exige l'accord explicite de Jean.
+
+---
+
+## 8. Production
+
+> Cette section rapporte l'état déployé le 2026-12-08 vers 13:12 (heure de Paris) d'après sysadmin : logger `98f7542`, Tailsa `913f24a`, coupure d'environ 2 s. Rien de tout cela n'est versionné dans `tesla-rs` ni vérifiable depuis les dépôts.
+
+La production **n'utilise pas** `deploy/docker-compose.yml` ni Caddy tel quel :
+
+| Aspect | Dépôt (`deploy/`) | Production |
+| --- | --- | --- |
+| Composition | `deploy/docker-compose.yml` | compose propre à la prod |
+| Frontal | Caddy 2 (TLS ACME, ports 80/443) | **nginx** en frontal à la place de Caddy |
+| Routage | `deploy/Caddyfile` | nginx **réplique les mêmes routes** (`/api/*`, `/auth/*`, `/tiles/*`, `/.well-known/*`, `/healthz`, `/system/backup`, `/v/N/` CSV et PNG → logger ; reste → sidecar) |
+| Sidecar | service `tailsa`, nom DNS Compose, `:80` | image `tesla-logger-tailsa:local` construite depuis `web.lock`, liée à `127.0.0.1:8096` |
+| En-têtes de sécurité | sidecar (SPA) + logger (API) | posés **une seule fois**, par le sidecar/l'application ; l'ancien snippet nginx `security-headers` est retiré (sinon doublons et CSP contradictoires) |
+| `/v/N/drives.csv` sans session | 401 (code actuel) | **401** ; l'ancienne version répondait 303 |
+| Exposition | seul le frontal est publié | services internes joignables **uniquement par OpenVPN** ; Postgres non exposé |
+
+Conséquences d'exploitation :
+
+- nginx doit proxifier la part « reste » vers `127.0.0.1:8096` et la part « API » vers le logger, avec les mêmes expressions que le Caddyfile (`^/v/[0-9]+/(drives|charges)\.csv$`, `^/v/[0-9]+/car\.png$`).
+- Le sidecar a besoin de `TESLA_DOMAIN` dans son environnement (CSP `connect-src … wss://<domaine>`) ; avec une valeur erronée, le live WebSocket est bloqué par la CSP.
+- Pour que `X-Forwarded-For`/`-Proto` soient crus, le pair TCP du logger (nginx, ou la passerelle du réseau Docker) doit être couvert par `TRUSTED_PROXIES`.
+- Déployer = mettre à jour **deux** artefacts : image du logger (tag `sha-<sha complet>` ou digest d'index) **et** sidecar reconstruit depuis `web.lock` ([7](#7-chaîne-de-release)).
+
+Non déterminé depuis les dépôts : activation de Fleet Telemetry en prod (`TELEMETRY_ENABLED`), présence d'un `tesla-http-proxy`, valeurs de `TRUSTED_PROXIES`, port côté hôte du logger, publication éventuelle de `4443`.
+
+---
+
+## 9. Dépendances
+
+### 9.1 Rust (workspace, édition 2024)
+
+Toolchain de la CI et de `rust-toolchain.toml` : **1.99.1** (`rustfmt`, `clippy`). **MSRV 1.88** (`rust-version`, job `msrv`). `Cargo.lock` commité, `--locked` partout. Versions résolues dans `Cargo.lock` à `98f7542`.
+
+| Rôle | Crates (version minimale du manifeste → résolue) |
+| --- | --- |
+| Serveur HTTP / WebSocket | `axum` 0.8 → 0.8.9 (`http1`, `json`, `query`, `form`, `ws`, `tokio`, `macros`), `tokio` 1.44 → 1.54.1, `tokio-tungstenite` 0.26 → 0.26.2 |
+| Clients HTTP / TLS | `reqwest` 0.12 → 0.12.28 (`rustls-tls`, `http2`, `json` ; redirections désactivées dans les crates Tesla), `rustls` 0.23 → 0.23.46 (`ring`, TLS 1.2+), `tokio-rustls` 0.26 → 0.26.6 |
+| Base de données | `sqlx` 0.8 → 0.8.6 (Postgres seul, `tls-rustls`, `migrate`, `chrono`, `json`) |
+| Cryptographie / secrets | `aes-gcm` 0.10, `argon2` 0.5, `p256` 0.14 (`ecdh`, `pem`, `arithmetic`), `sha2` 0.10, `sha1` 0.10, `hmac` 0.12, `subtle` 2.6, `getrandom` 0.2, `base64` 0.22, `secrecy` 0.10, `zeroize` 1, `webauthn-rs` 0.5 |
+| Protocoles Tesla | `prost` / `prost-types` 0.13 (+ `prost-build`, `protoc-bin-vendored` : aucun `protoc` système), `x509-parser` 0.16, `url` 2, `httpdate` 1 |
+| Contrat d'API | `utoipa` 6 (OpenAPI généré), `serde` 1, `serde_json` 1 |
+| Temps, géo, fichiers | `chrono` 0.4, `chrono-tz` 0.10, `flate2` 1 (tuiles DEM), `png` 0.18, `qrcode` 0.14 |
+| Sorties | `rumqttc` 0.25 (MQTT) |
+| CLI / observabilité / erreurs | `clap` 4, `tracing` 0.1, `tracing-subscriber` 0.3 (`env-filter`), `thiserror` 2, `hex` 0.4, `uuid` 1 |
+| Tests | `wiremock` 0.6, `rcgen` 0.13, `tower` 0.5, `http-body-util` 0.1, `futures-util` 0.3 |
+
+Lints du workspace : `unsafe_code = forbid`, `missing_docs = warn`, `clippy::pedantic = warn` (avec une liste d'exceptions explicites), `-D warnings` en CI.
+
+Chaîne d'approvisionnement :
+
+- `cargo deny check` (`deny.toml`) : advisories v2 (`yanked = warn`), licences autorisées (Apache-2.0 (+LLVM), BSD-3-Clause, CDLA-Permissive-2.0, ISC, MIT, MPL-2.0, Unicode-3.0, Zlib ; exception AGPL pour `tesla-logger`), `multiple-versions = warn`, `unknown-registry = deny`, `unknown-git = deny`, seul registre : crates.io.
+- `cargo audit` (`.cargo/audit.toml`) : scanne tout `Cargo.lock`, y compris `sqlx-mysql`/`sqlx-sqlite`/`rsa`/`libsqlite3-sys` que Cargo verrouille sans les compiler ; quatre advisories ignorés et motivés (`RUSTSEC-2023-0071`, `RUSTSEC-2026-0459`, `RUSTSEC-2026-0543`, `RUSTSEC-2026-0555`), mêmes entrées dans `deny.toml`.
+- Dependabot hebdomadaire (`.github/dependabot.yml`) : cargo (mineurs/patchs groupés), npm `/ui`, docker `/server`, github-actions. Dans `tesla-rs`, les actions GitHub sont épinglées par SHA de commit (`tailsa-app` : `ci.yml` et `publish.yml` par tag majeur, `android.yml` par SHA ; pas de Dependabot dans `tailsa-app`).
+- Images signées cosign (keyless) avec SBOM et provenance ; vérification :
+
+```sh
+cosign verify ghcr.io/jcollonville/tesla-logger:<tag> \
+  --certificate-identity-regexp 'https://github.com/jcollonville/tesla-rs/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+### 9.2 JavaScript / TypeScript
+
+| Dépôt | Exécution | Outillage |
+| --- | --- | --- |
+| `tailsa-app` (Node ≥ 22 requis, CI en Node 24) | `lit` ^3.3.3, `maplibre-gl` 6.20.0 (exact), `openapi-fetch` ^0.17, `@fontsource-variable/geist` ^5.3 | `vite` ^8.4, `typescript` ~5.9, `vitest` ^5.1, `happy-dom` ^21, `eslint` ^10 + `typescript-eslint`, `eslint-plugin-lit`, `eslint-plugin-lit-a11y`, `openapi-typescript` ^7.13 ; e2e : `playwright`, `@axe-core/playwright` |
+| `tesla-rs/ui` (Node ≥ 20, CI en 22) | aucune dépendance d'exécution | `vite` ^6.4, `jsdom` ^26 |
+
+Pas de dépendance JavaScript dans l'image du logger ni dans le sidecar (fichiers statiques + Caddy).
+
+### 9.3 Conteneurs et outils de build
+
+`rust:1.99.1-bookworm`, `debian:bookworm-slim`, `postgresql-client-17` (apt PGDG), `caddy:2`, `caddy:2-alpine`, `postgres:17`, `alpine/socat` ; Android : JDK 17 (Temurin), Gradle 8.11.1, Android Gradle Plugin 8.9.1, `androidbrowserhelper` 2.8.0.
+
+---
+
+## 10. Modèle de sécurité
+
+| Domaine | Mécanisme |
+| --- | --- |
+| Surface réseau | frontal TLS seul exposé ; Postgres, logger, sidecar sur réseau privé ; services internes via OpenVPN en prod |
+| Secrets Tesla | tokens et client secret chiffrés au repos (AES-256-GCM) ; clé = `TESLA_TOKEN_ENCRYPTION_KEY` ou `secret.key` généré (0600) dans le volume ; types `SecretString`, `Debug` redacté, redirections HTTP désactivées côté Tesla, HTTPS obligatoire sauf loopback |
+| Clé virtuelle | P-256, `private-key.pem` généré au premier démarrage (0600) ; scalaire et clé de session zéroïsés au drop ; MAC en temps constant |
+| Authentification | local par défaut (`AUTH_MODE`: `local`, `oidc`, `proxy` accepté par la config) ; Argon2id, TOTP requis par défaut, codes de secours, passkeys, throttling ([4.2](#42-sessions-jetons-et-protections-navigateur)) |
+| Sessions | `__Host-` + `Secure` + `HttpOnly` + `SameSite=Strict`, hachées en base, CSRF double soumission, contrôle `Sec-Fetch-Site`/`Origin` sur les écritures, `Origin` obligatoire sur le WebSocket |
+| OAuth | `state` lié au hachage de la session, TTL 10 min, 32 entrées, saut same-origin pour le cookie Strict, 303 final ; les pages OAuth sont `no-store` + `no-referrer` |
+| Rôles | `admin` / `user` ; accès véhicule `owner` / `viewer` ; jetons API en lecture seule ; commandes véhicule réservées à une session propriétaire ou admin ; les 5 actions sensibles redemandent le mot de passe (`current_password`) : jeton API `admin`, reset du mot de passe ou du 2FA d'autrui, suppression de compte, remplacement de son propre 2FA, sauvegarde. Le mode sudo est supprimé |
+| Last admin | modifications d'admin sous verrou des lignes admin ; rétrogradation ou reset ⇒ jetons API révoqués dans la même transaction |
+| Setup | code à 80 bits, comparaison en temps constant, délai de 2 s, blocage après 20 erreurs, route absente après installation |
+| Navigateur | CSP stricte sans inline ([3.3](#33-en-têtes-de-sécurité)), HSTS, XFO, nosniff, Permissions-Policy ; tuiles et rendus servis en même origine (le navigateur ne contacte aucun tiers) |
+| Mandataires | `X-Forwarded-*` crus seulement de `TRUSTED_PROXIES` |
+| Conteneurs | `no-new-privileges`, `cap_drop: ALL`, racine en lecture seule (logger, sidecar), utilisateur 10001 (logger) |
+| Journaux | redaction avant stockage ; pas de journal d'accès Caddy ; tuiles non journalisées ; pas de `sqlx=trace` en production |
+| Chaîne de build | actions épinglées par SHA (`tesla-rs`, `android.yml`), images signées, SBOM/provenance, `cargo deny`/`audit`, `npm audit` (Tailsa), `unsafe` interdit |
+| Android | garde-fou CI sur l'empreinte du certificat, keystore jamais dans le dépôt (`*.jks`, `*.keystore`, `*.p12`, `*.pfx` ignorés) |
+| Signalement | `SECURITY.md` : rapport privé GitHub ; seule la dernière version est supportée |
+
+---
+
+## 11. Observabilité et journaux
+
+- `tracing` + `tracing-subscriber` : couche `fmt` (sortie par défaut de `tracing-subscriber`, donc `docker compose logs tesla-logger`) filtrée par `RUST_LOG` (défaut `info,sqlx=warn,hyper=warn,h2=warn,rumqttc=warn,reqwest=warn`). Le `setup_code` est aussi écrit sur stderr.
+- Ligne de démarrage `fleet data source` avec `data_source=polling|telemetry` ; version du binaire au boot.
+- Une ligne `request` par requête (méthode, chemin, statut), sauf `/healthz`, la clé publique et `/tiles/*`.
+- Tampon mémoire de 400 lignes redactées (`logs.rs`), vide après redémarrage, exposé aux admins par `GET /api/v1/debug` avec l'état des sous-systèmes et les derniers appels Fleet (sans tokens ni VIN).
+- `GET /api/v1/info` (`api_version`, `server_version`, `server_revision` = sha du build), `GET /api/v1/system`, `GET /api/v1/fleet/usage` (consommation, coût estimé, plafonds, pause), santé de la télémétrie par véhicule (`telemetry_health.rs`, codes mots par Tailsa).
+- `audit_log` pour les événements d'identité et d'administration (`device.reuse`, `vehicle.command`, …).
+- Santé : `/healthz` + `HEALTHCHECK`/healthcheck Compose du logger, `pg_isready` pour Postgres ; ni le sidecar ni Caddy n'ont de sonde.
+- Notifications ntfy/webhook : `tesla-logger notify-test`.
+
+---
+
+## 12. Configuration (noms des variables)
+
+Le logger lit l'environnement puis un dotenv (`TESLA_LOGGER_ENV_FILE`, sinon `./.env`, fichier absent ignoré, variable du processus prioritaire). Réponses du wizard (`installation`) et surcharges runtime (`settings`, `vehicle_settings`) complètent, l'environnement l'emporte. Seul `DATABASE_URL` est obligatoire au démarrage. Valeurs, bornes et défauts : [`README.md`](../README.md#run-tesla-logger).
+
+| Groupe | Variables |
+| --- | --- |
+| Base et processus | `DATABASE_URL`, `TESLA_LISTEN_ADDR`, `TESLA_LOGGER_ENV_FILE`, `RUST_LOG`, `TESLA_TIMEZONE`, `TRUSTED_PROXIES` |
+| Application Tesla | `TESLA_CLIENT_ID`, `TESLA_CLIENT_SECRET`, `TESLA_FLEET_AUDIENCE`, `TESLA_DOMAIN`, `TESLA_PUBLIC_BASE_URL` |
+| Clés et fichiers | `TESLA_PRIVATE_KEY_PATH`, `TESLA_TOKEN_STORE_PATH`, `TESLA_TOKEN_ENCRYPTION_KEY`, `TESLA_DEM_DIR`, `TESLA_DEM_BASE_URL` |
+| Authentification | `TESLA_SETUP_CODE`, `TESLA_LOGGER_UI_PASSWORD`, `TOTP_REQUIRED`, `AUTH_MODE`, `AUTH_PROXY_ALLOWLIST` |
+| Sondage Fleet | `POLL_DRIVE_FALLBACK_SECS`, `POLL_CHARGE_SECS`, `POLL_PARKED_SECS`, `POLL_ASLEEP_SECS`, `POLL_BACKOFF_SECS`, `POLL_PARKED_LIVE_LIMIT`, `POLL_GPS_FALLBACK_SECS`, `POLL_TELEMETRY_FALLBACK_SECS` |
+| Budget Fleet | `FLEET_DATA_DAILY_CAP`, `FLEET_DATA_MONTHLY_CAP`, `FLEET_DATA_DYNAMIC_BUDGET`, `FLEET_DATA_MONTH_SEED`, `FLEET_DATA_MONTH_SEED_MONTH`, `FLEET_BLOCKED_PROBE_SECS` |
+| Détection des trajets | `DRIVE_END_GRACE_SECS`, `DRIVE_PARK_GRACE_SECS`, `DRIVE_P_CONFIRM_SECS`, `DRIVE_STOP_IN_GEAR_SECS` |
+| Télémétrie | `TELEMETRY_ENABLED`, `TELEMETRY_BIND`, `TELEMETRY_HOSTNAME`, `TELEMETRY_PORT`, `TELEMETRY_CERT_PATH`, `TELEMETRY_KEY_PATH`, `TELEMETRY_FRESH_SECS`, `TELEMETRY_CONFIG_CHECK_SECS`, `TELEMETRY_HANDSHAKE_TIMEOUT_SECS`, `TELEMETRY_IDLE_TIMEOUT_SECS`, `TELEMETRY_MAX_CONNECTIONS`, `TELEMETRY_PROXY_URL`, `TELEMETRY_PROXY_CA` |
+| Services annexes | `NOMINATIM_ENABLED`, `NOMINATIM_URL`, `NOMINATIM_CONTACT`, `NOMINATIM_MIN_INTERVAL_MS`, `CAR_RENDERS_ENABLED`, `TILE_UPSTREAM`, `ENERGY_PRICE_PER_KWH` |
+| Notifications | `NOTIFY_URL`, `NOTIFY_TARGET`, `NOTIFY_TOKEN`, `NOTIFY_EVENTS`, `NOTIFY_LOW_BATTERY_PCT`, `NOTIFY_UNLOCKED_AFTER_SECS`, `NOTIFY_LANGUAGE` |
+| MQTT | `MQTT_ENABLED`, `MQTT_HOST`, `MQTT_PORT`, `MQTT_USERNAME`, `MQTT_PASSWORD`, `MQTT_TOPIC_PREFIX` |
+| Import | `TESLAMATE_DATABASE_URL` (sous-commande `import-teslamate`) |
+| Build | `TESLA_LOGGER_REVISION` (ARG Docker, sha du commit) |
+| Compose seulement | `POSTGRES_PASSWORD`, `TESLA_LOGGER_VERSION`, `TAILSA_IMAGE`, `BACKUP_KEEP_DAYS`, `BACKUP_INTERVAL_SECS` ; build-arg du sidecar `TAILSA_WEB_IMAGE` |
+| Sidecar | `TESLA_DOMAIN` |
+| Tailsa (build / dev) | `TAILSA_REVISION` (build, `version.json` et nom de cache du service worker), `TAILSA_DEV_SERVER` (cible du proxy Vite), `VITE_TAILSA_LIGHT_DOM` |
+| `dev/up.sh` | voir [`dev/README.md`](../dev/README.md) |
+
+Ignorées avec avertissement : `OWNER_STREAM_ENABLED`, `TESLA_OWNER_TOKEN_STORE_PATH` (stream Owner supprimé).
+
+---
+
+## 13. Ports
+
+| Port | Où | Protocole | Exposition |
+| --- | --- | --- | --- |
+| 80, 443 (+ 443/udp) | frontal (Caddy du dépôt ; nginx en prod) | HTTP, HTTPS, HTTP/3 (Caddy) | publique ; 80 requis par ACME et par Tesla |
+| 4000 | `tesla-logger` | HTTP/1.1 + WebSocket | réseau Compose seulement ; `4000:4000` publié par `server/docker-compose.yml` (dev) |
+| 4443 | `tesla-logger` (récepteur) / `telemetry-port` | TCP, mTLS, WebSocket | publié par `telemetry-port` (profil `telemetry`), jamais derrière un proxy HTTP |
+| 80 | sidecar `tailsa` | HTTP | réseau Compose ; prod : liaison `127.0.0.1:8096` |
+| 5432 | `postgres` | PostgreSQL | réseau Compose ; non publié |
+| 55432 | Postgres de `dev/up.sh` | PostgreSQL | hôte de développement |
+| 5173 | Vite (Tailsa en dev) | HTTP | poste de développement |
+| 8734 | `examples/list-vehicles`, `lock-unlock` | HTTP loopback (callback OAuth) | `127.0.0.1` |
+| 1883 | broker MQTT (`MQTT_PORT`) | MQTT clair | sortant depuis le logger |
+
+---
+
+## 14. Écarts, points ouverts et documentation périmée
+
+Constats faits en lisant les dépôts ; aucun n'a été corrigé par ce document.
+
+**Code et configuration**
+
+1. **`/system/backup` fantôme.** Le logger n'a plus que `POST /api/v1/system/backup` ; l'ancien `GET /system/backup` est supprimé (CHANGELOG, test `the_backup_needs_an_admin_and_the_password`). Le chemin reste pourtant dans `deploy/Caddyfile`, dans la regex du service worker (`sw/service-worker.js`) et, d'après le principe « mêmes routes », dans la réplique nginx. Sans effet fonctionnel (retombe sur le 404 du logger), à retirer des trois endroits.
+2. **`latest` jamais publié.** `docker-compose.yml` et `install.sh` utilisent `TESLA_LOGGER_VERSION=latest` par défaut, mais `image.yml` ne pose `latest` et les tags semver que sur un tag `v*` ; le dépôt n'a aucun tag `v*` (seulement `ui-v0.1.0`). Un déploiement par défaut tirerait un tag absent. Non vérifié côté registre (lecture des paquets refusée avec le jeton disponible). La production déploie par `sha-<sha>`.
+3. **Release GitHub incomplète.** Le job `release` joint `docker-compose.yml`, `Caddyfile`, `install.sh` mais ni `Dockerfile.tailsa`, ni `tailsa.Caddyfile`, ni `web.lock`, alors que le compose en dépend. `install.sh` les télécharge depuis `main`, pas depuis le tag.
+4. **Sidecar moins durci que le logger.** `caddy:2-alpine` sans `USER` (root dans le conteneur), pas de `HEALTHCHECK` ; `caddy` ne dépend donc que du démarrage du sidecar. `cap_drop: ALL` sans `NET_BIND_SERVICE` avec écoute sur `:80` : fonctionne si le noyau/Docker autorise les ports < 1024 sans capacité (défaut de Docker récent) ; non couvert par la CI, qui lance le sidecar sans `cap_drop`.
+5. **Tags flottants** : `caddy:2`, `caddy:2-alpine`, `postgres:17`, `alpine/socat`, et logger par défaut en `latest`.
+6. **Deux documents OpenAPI.** `/api/openapi.yaml` est écrit à la main (15 chemins) ; `/api/openapi.json` est généré (`utoipa`, 66 chemins, v2.0.0) et seul celui-ci alimente le client TypeScript de Tailsa.
+7. **Description OpenAPI de `POST /api/v1/setup`** : « the logger restarts », alors que le code reboucle dans le même processus (`app::configure`).
+8. **Commentaire périmé dans `twa.rs`** : « Android opens `/app` » ; l'URL de démarrage du TWA est `/`.
+9. **`positions` : partitions jusqu'en 2035-12**, pas de création à l'exécution.
+
+**Documentation à mettre à jour** (décrit l'ancienne architecture où le logger servait l'UI) :
+
+- `README.md` racine : « Open `http://127.0.0.1:4000/` », mot de passe `TESLA_LOGGER_UI_PASSWORD`, page `/logs`, « Tailsa … served on `TESLA_LISTEN_ADDR` » ; `README.md` de `server/` : « Vehicle commands are not part of this server » (faux : `commands.rs`), page de statut et `/logs`, MapLibre servi depuis `/static/`.
+- `deploy/README.md` : ne mentionne ni le sidecar, ni `web.lock`, ni `Dockerfile.tailsa` ; « Only Caddy is published » reste vrai hors profil `telemetry`.
+- `tailsa-app` : `README.md`, `vite.config.ts`, `scripts/csp.ts` (CSP serveur avec `nonce`), `Dockerfile` et `docs/web-lock.md` (« the server image copies `/dist` »), commentaire de `publish.yml` (« tesla-rs #67 »), `e2e/README.md` (`TAILSA_WEB_DIR` n'existe plus côté serveur).
+
+**Dépôt contre production** : voir [8](#8-production). Le comportement produit (routes répliquées, en-têtes posés une fois, 401 sur CSV sans session) est cohérent avec le code ; le port `127.0.0.1:8096`, nginx et l'absence d'exposition de Postgres sont des informations d'exploitation non vérifiables ici.

@@ -77,11 +77,9 @@ export class ScreenOverview extends Screen {
         position: relative;
         display: block;
         min-height: 128px;
-        border-radius: var(--ts-radius);
         overflow: hidden;
         color: var(--ts-text);
         text-decoration: none;
-        background: var(--ts-surface-2);
       }
       a.where ts-mini-map {
         position: absolute;

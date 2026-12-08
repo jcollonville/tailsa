@@ -23,9 +23,6 @@ export class TsMiniMap extends LitElement {
         height: var(--mini-map-height, auto);
         border-radius: var(--mini-map-radius, 12px);
       }
-      .bg {
-        fill: var(--ts-surface-2);
-      }
       .road {
         fill: none;
         stroke: var(--ts-muted);
@@ -102,7 +99,6 @@ export class TsMiniMap extends LitElement {
     const cy = height / 2;
     const heading = model.heading;
     return svg`<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid slice" role="img" aria-label=${model.empty ? t("map.unknown") : t("map.at", this.place || t("rows.unknownPlace"))}>
-      <rect class="bg" width=${width} height=${height}></rect>
       ${model.empty ? nothing : model.roads.map((road) => svg`<path class="road" d=${road}></path>`)}
       ${model.moving ? svg`<circle class="pulse" cx=${cx} cy=${cy} r="26"></circle>` : nothing}
       ${model.empty

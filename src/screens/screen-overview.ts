@@ -268,6 +268,7 @@ export class ScreenOverview extends Screen {
       .soc {
         display: grid;
         justify-items: end;
+        margin: 0;
       }
       .soc strong {
         font-size: clamp(1.75rem, 1.4rem + 2vw, 2.5rem);

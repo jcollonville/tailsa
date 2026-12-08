@@ -1,0 +1,97 @@
+name: web image
+
+# Publishes Tailsa (web/) as ghcr.io/jcollonville/tailsa-web: a standalone, hardened static
+# server (web/Dockerfile). Deploy it pinned by digest: TAILSA_WEB_IMAGE in the deploy .env.
+# Tags: `main`, the full commit sha (no prefix), and X.Y.Z on a v* tag.
+#
+# On main, only commits that touch the image publish it (paths below): a server change
+# publishes tesla-logger (image.yml) and no tailsa-web. Path filters do not apply to tags.
+#
+# The package must let this repository write to it: package settings → Manage Actions
+# access → jcollonville/tesla-rs, role Write (it was created by jcollonville/tailsa-app).
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "web/**"
+      - "!web/android/**"
+      - "!web/e2e/**"
+      - "!web/docs/**"
+      - "!web/**/*.md"
+      - ".github/workflows/web-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-image-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/jcollonville/tailsa-web
+
+jobs:
+  publish:
+    name: build and push tailsa-web
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+        env:
+          TAILSA_REVISION: ${{ github.sha }}
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=main,enable={{is_default_branch}}
+            type=sha,format=long,prefix=
+            type=semver,pattern={{version}}
+      - id: push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: web
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Only files, no RUN: one build serves every platform.
+          platforms: linux/amd64,linux/arm64
+          provenance: false
+      - name: Digest to deploy
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          REVISION: ${{ github.sha }}
+        run: |
+          printf '%s' "$DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$' || { echo "::error::unexpected digest: $DIGEST"; exit 1; }
+          {
+            echo "### tailsa-web"
+            echo ""
+            echo "\`${IMAGE}@${DIGEST}\`"
+            echo ""
+            echo "Deploy: set \`TAILSA_WEB_IMAGE=${IMAGE}@${DIGEST}\` in .env, then \`docker compose pull tailsa && docker compose up -d --no-deps tailsa\`."
+            echo ""
+            echo "Revision: \`${REVISION}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

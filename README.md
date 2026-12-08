@@ -217,7 +217,7 @@ The Tesla CA bundles are the ones shipped with the reference server. This exampl
 
 Only `DATABASE_URL` is required to start. The logger is a **REST API** (plus OAuth,
 tiles, CSV, car renders and well-known Tesla paths). The UI is **Tailsa**
-(`jcollonville/tailsa-app`), served separately (Vite in development, the `tailsa`
+(`web/` in this repository, its own image `tailsa-web`), served separately (Vite in development, the `tailsa`
 Compose service in production). When the Tesla application settings
 (`TESLA_CLIENT_ID`, `TESLA_CLIENT_SECRET`, `TESLA_DOMAIN`, `TESLA_FLEET_AUDIENCE`) or the
 first account are missing, the logger exposes a **setup API**

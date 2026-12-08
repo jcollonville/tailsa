@@ -5,6 +5,7 @@
 #   dev/check.sh --skip-docker
 #   dev/check.sh --skip-msrv
 #   dev/check.sh --skip-ui
+#   dev/check.sh --skip-web
 #
 # tesla-logger database tests need DATABASE_URL and a role that can CREATE
 # DATABASE. CI uses postgres://tesla:tesla@localhost:5432/tesla_logger
@@ -18,13 +19,15 @@ cd "$ROOT"
 SKIP_DOCKER=0
 SKIP_MSRV=0
 SKIP_UI=0
+SKIP_WEB=0
 for arg in "$@"; do
   case "$arg" in
     --skip-docker) SKIP_DOCKER=1 ;;
     --skip-msrv) SKIP_MSRV=1 ;;
     --skip-ui) SKIP_UI=1 ;;
+    --skip-web) SKIP_WEB=1 ;;
     -h|--help)
-      sed -n '2,16p' "$0"
+      sed -n '2,17p' "$0"
       exit 0
       ;;
     *)
@@ -79,6 +82,16 @@ else
   step "ui package (skipped)"
 fi
 
+# --- web (Tailsa) -----------------------------------------------------------
+if [ "$SKIP_WEB" -eq 0 ]; then
+  step "web: contract, lint, typecheck, test, build"
+  need npm "Node.js 22 or newer (CI uses 24)"
+  (cd web && npm ci && npm run api:check && npm run lint && npm run typecheck && npm test && npm run build \
+    && npm audit --omit=dev --audit-level=high)
+else
+  step "web (skipped)"
+fi
+
 # --- supply-chain -----------------------------------------------------------
 step "cargo-deny and cargo-audit"
 need cargo-deny "cargo install cargo-deny --locked"
@@ -99,13 +112,23 @@ if [ "$SKIP_DOCKER" -eq 0 ]; then
       --build-arg "TESLA_LOGGER_REVISION=${revision}" .
   fi
   docker run --rm --entrypoint /bin/sh tesla-logger:ci -c '! test -e /usr/share/tailsa/web'
-  pin="$(grep -v '^#' web.lock | tr -d '[:space:]')"
-  docker buildx imagetools inspect "$pin" >/dev/null
+  pin="ghcr.io/jcollonville/tailsa-web@sha256:$(printf '0%.0s' $(seq 64))"
   dir="$(mktemp -d)"; cp deploy/docker-compose.yml "$dir"; : > "$dir/.env"
   ! TESLA_DOMAIN=tesla.example.com POSTGRES_PASSWORD=ci docker compose -f "$dir/docker-compose.yml" config -q 2>/dev/null
   TESLA_DOMAIN=tesla.example.com POSTGRES_PASSWORD=ci TAILSA_WEB_IMAGE="$pin" TESLA_LOGGER_VERSION=sha-ci \
     docker compose -f "$dir/docker-compose.yml" config -q
   rm -rf "$dir"
+  sh -n deploy/install.sh
+  if [ "$SKIP_WEB" -eq 0 ]; then
+    step "tailsa-web image"
+    docker build -t tailsa-web:ci web
+    test "$(docker run --rm --entrypoint id tailsa-web:ci -u)" = 10001
+    cid="$(docker run -d --rm -p 127.0.0.1:18080:8080 -e TESLA_DOMAIN=tesla.example.com \
+      --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:size=16m tailsa-web:ci)"
+    for _ in $(seq 1 20); do curl -fs -o /dev/null http://127.0.0.1:18080/ && break; sleep 1; done
+    web/docker/check-sidecar.sh http://127.0.0.1:18080 tesla.example.com || { docker stop "$cid" >/dev/null; exit 1; }
+    docker stop "$cid" >/dev/null
+  fi
 else
   step "server image builds (skipped)"
 fi

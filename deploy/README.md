@@ -25,8 +25,18 @@ curl -fsSLO https://raw.githubusercontent.com/jcollonville/tesla-rs/main/deploy/
 sh install.sh
 ```
 
-The script asks for the domain and time zone, generates the other secrets in `.env`
-(mode 0600), starts the stack and prints a **setup code**. Open `https://<domain>`,
+The script asks for the domain and time zone and generates the other secrets in `.env`
+(mode 0600). It then stops until you fill in the two image pins, which have no default:
+
+```sh
+# logger: a published commit of main (or a digest)
+TESLA_LOGGER_VERSION=sha-<full commit sha>
+# UI: an index digest, from the "web image" workflow run summary, or
+#   docker buildx imagetools inspect ghcr.io/jcollonville/tailsa-web:main   (Digest line)
+TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest>
+```
+
+Run `sh install.sh` again: it starts the stack and prints a **setup code**. Open `https://<domain>`,
 enter the code, then the Tesla application's client ID and secret, and choose your
 account. (Lost the code? `docker compose logs tesla-logger | grep setup_code`.)
 
@@ -42,8 +52,9 @@ The Tesla private key (`private-key.pem`) and the encryption key for stored toke
 docker compose pull && docker compose up -d
 ```
 
-The Tailsa UI is a separate image, pinned by digest in `.env` (`TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest>`,
-the first value comes from `web.lock`). A front-only release never touches the logger:
+The Tailsa UI (`web/` in this repository) is a separate image, pinned by digest in `.env`
+(`TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest>`). Both images are published
+from this repository, each only by the commits that change it. A front-only release never touches the logger:
 
 ```sh
 # set the new digest in .env, then

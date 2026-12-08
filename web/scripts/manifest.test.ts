@@ -331,8 +331,8 @@ describe("Android app (Trusted Web Activity)", () => {
       "E6:C5:0B:97:E5:24:4F:EF:CB:1B:E5:78:E7:A5:E4:00:BD:80:70:C9:B6:DB:54:21:0D:92:FD:7E:45:53:0B:B8",
     ]);
     for (const { value } of twa.fingerprints) expect(value).toMatch(/^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/);
-    const workflow = readFileSync(new URL("../.github/workflows/android.yml", import.meta.url), "utf8");
-    expect(workflow).toContain("android/twa-manifest.json");
+    const workflow = readFileSync(new URL("../../.github/workflows/android.yml", import.meta.url), "utf8");
+    expect(workflow).toContain("web/android/twa-manifest.json");
     expect(workflow).toContain(`apksigner" verify --print-certs`);
     expect(workflow).not.toMatch(/vars\.ANDROID_/);
   });

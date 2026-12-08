@@ -78,8 +78,9 @@ An update installs over the app if it is signed with the same key and has a high
 
 - `tailsa-release.jks` and its passwords: in Vaultwarden (attachment), never in the
   repository (`.gitignore` refuses `*.jks`, `*.keystore`, `*.p12`, `*.pfx`).
-- Public SHA-256 fingerprint: `android/twa-manifest.json` and `server/src/twa.rs`
-  (`FINGERPRINTS`) in tesla-rs, which serves it at `/.well-known/assetlinks.json`.
+- Public SHA-256 fingerprint: `web/android/twa-manifest.json` and `server/src/twa.rs`
+  (`FINGERPRINTS`), which the logger serves at `/.well-known/assetlinks.json`. A server test
+  (`twa::tests::matches_the_android_app_manifest`) fails if the two lists differ.
 
 ### Rotate the key
 
@@ -89,8 +90,8 @@ uninstalling and reinstalling on every phone.
 1. Create the new key:
    `keytool -genkeypair -v -keystore tailsa-release-2.jks -alias tailsa -keyalg RSA -keysize 4096 -validity 10000`,
    store it in Vaultwarden, read its fingerprint (`keytool -list -v … | grep SHA256`).
-2. tesla-rs PR: **add** the new fingerprint to `FINGERPRINTS` (keep the old one), then deploy.
-3. tailsa-app PR: add the new fingerprint to `fingerprints` in `android/twa-manifest.json`;
-   replace the 4 secrets of the `tailsa` environment.
+2. One PR: **add** the new fingerprint to `FINGERPRINTS` (keep the old one) and to `fingerprints`
+   in `web/android/twa-manifest.json`; deploy the logger. Replace the 4 secrets of the `tailsa`
+   environment (tesla-rs repository).
 4. Run the workflow, install the new APK (after uninstalling the old one).
-5. When no phone has the old app any more: remove the old fingerprint from both repositories.
+5. When no phone has the old app any more: remove the old fingerprint from both files.

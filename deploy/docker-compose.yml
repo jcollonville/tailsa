@@ -33,14 +33,14 @@ services:
       - tesla-logger
       - tailsa
 
-  # Lit UI (repository jcollonville/tailsa-app): a standalone static server published as
+  # Lit UI (web/ in this repository): a standalone static server published as
   # ghcr.io/jcollonville/tailsa-web, deployed on its own and pinned by digest, never built
   # here. A front release is: change TAILSA_WEB_IMAGE, `docker compose up -d tailsa`;
-  # rollback is the previous digest. install.sh takes the first pin from web.lock.
+  # rollback is the previous digest. No default: install.sh asks for it like TESLA_LOGGER_VERSION.
   # It sets the UI's security headers; the logger sends none (see docs/ARCHITECTURE.md).
   tailsa:
     <<: *hardening
-    image: ${TAILSA_WEB_IMAGE:?set TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest> in .env (see web.lock)}
+    image: ${TAILSA_WEB_IMAGE:?set TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest> in .env (web image workflow summary)}
     user: "10001:10001"
     read_only: true
     cap_drop: [ALL]

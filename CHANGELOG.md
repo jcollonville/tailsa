@@ -6,6 +6,17 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 ## Unreleased
 
 ### Changed
+- Tailsa moved into this repository: `web/` (imported from `jcollonville/tailsa-app` with its
+  history, `git subtree`), Android app in `web/android/`. One CI workflow with path filters
+  (`server`, `ui`, `web`) and an aggregate `ci-ok` check; `tailsa-web` is published by
+  `web-image.yml` and the logger by `image.yml`, each only for the commits that change it
+  (`tesla-logger:sha-<sha>` and `tailsa-web:<sha>` exist only for those commits). Same image
+  names, hardening and tags as before.
+- The API contract check runs against `server/openapi.json` of the same commit (no more fetch of
+  tesla-rs `main`, no copy in Tailsa); a change to it runs the web checks.
+- `web.lock` is removed. `deploy/install.sh` no longer pins the UI: like `TESLA_LOGGER_VERSION`,
+  `TAILSA_WEB_IMAGE` must be set in `.env` (`ghcr.io/jcollonville/tailsa-web@sha256:<digest>`,
+  format checked) before the stack starts.
 - `GET /api/openapi.yaml` and `server/openapi.yaml` (hand-written, 15 paths, not kept in sync) are
   removed: `GET /api/openapi.json`, generated from the code, is the only contract. Clients of the
   YAML document must switch to the JSON one.

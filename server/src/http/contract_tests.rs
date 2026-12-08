@@ -267,6 +267,78 @@ async fn summary_describes_the_car_for_the_overview() {
     assert!(body["last_drive"].is_null());
 }
 
+#[tokio::test]
+async fn summary_exposes_the_tyre_detail_beside_the_pressures() {
+    let Some(db) = TestDb::migrated("contract_summary_tyres").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let id = vehicle(&db, "5YJ3E1EA7KF000106", "Verte").await;
+    sqlx::query(
+        "INSERT INTO vehicle_state (
+            vehicle_id, activity, tpms_pressure_fl, tpms_pressure_fr, tpms_pressure_rl, tpms_pressure_rr,
+            tpms_last_seen_fl, tpms_last_seen_fr, tpms_last_seen_rl, tpms_last_seen_rr,
+            tpms_soft_warning_fl, tpms_soft_warning_fr, tpms_hard_warning_rl,
+            tpms_rcp_front_bar, tpms_rcp_rear_bar
+         ) VALUES (
+            $1, 'online', 2.4, 2.9, 2.9, 2.9,
+            '2026-12-08T09:00:00Z', '2026-12-08T09:01:00Z', NULL, '2026-12-08T09:03:00Z',
+            true, false, true,
+            2.9, 3.1
+         )",
+    )
+    .bind(id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let bearer = token(&db).await;
+    let (status, body) = call(
+        &state,
+        &format!("/api/v1/vehicles/{id}/summary"),
+        &[("authorization", &bearer)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The pressures keep their place and shape.
+    assert_eq!(body["live"]["tyres_bar"]["front_left"], 2.4);
+    let detail = &body["live"]["tyres_detail"];
+    assert_eq!(detail["front_left"]["last_seen_at"], "2026-12-08T09:00:00Z");
+    assert_eq!(detail["front_left"]["soft_warning"], true);
+    assert_eq!(detail["front_left"]["hard_warning"], Value::Null);
+    assert_eq!(detail["front_right"]["soft_warning"], false);
+    assert_eq!(detail["rear_left"]["last_seen_at"], Value::Null);
+    assert_eq!(detail["rear_left"]["hard_warning"], true);
+    assert_eq!(detail["rear_right"]["last_seen_at"], "2026-12-08T09:03:00Z");
+    assert_eq!(detail["recommended_front_bar"], 2.9);
+    assert_eq!(detail["recommended_rear_bar"], 3.1);
+}
+
+#[tokio::test]
+async fn summary_has_no_tyre_detail_until_the_car_reports_one() {
+    let Some(db) = TestDb::migrated("contract_summary_no_tyres").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let id = vehicle(&db, "5YJ3E1EA7KF000107", "Grise").await;
+    sqlx::query(
+        "INSERT INTO vehicle_state (vehicle_id, activity, tpms_pressure_fl) VALUES ($1, 'online', 2.9)",
+    )
+    .bind(id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let bearer = token(&db).await;
+    let (status, body) = call(
+        &state,
+        &format!("/api/v1/vehicles/{id}/summary"),
+        &[("authorization", &bearer)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["live"]["tyres_bar"]["front_left"], 2.9);
+    assert_eq!(body["live"]["tyres_detail"], Value::Null);
+}
+
 #[test]
 fn committed_openapi_json_matches_the_code() {
     let generated = super::contract::doc::openapi_json();

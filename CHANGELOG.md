@@ -44,6 +44,11 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   `climate_on`, `tyres_bar` and `update_available`.
 - tesla-vehicle-command: sentry, windows, charge port, defrost, steering wheel heater, rear
   trunk and frunk.
+- Tyre detail (migration `0023`, 14 nullable columns on `vehicle_state`, read from the
+  `vehicle_data` poll): the summary's `live.tyres_detail` gives, per wheel, `last_seen_at`,
+  `soft_warning` and `hard_warning`, plus `recommended_front_bar` and `recommended_rear_bar`.
+  It is `null` until the car reports one; `live.tyres_bar` is unchanged. `GET
+  /vehicles/{id}/state` carries the same columns. The telemetry subscription is unchanged.
 
 ### Fixes
 - The telemetry subscription now includes `Version` (installed firmware, re-sent

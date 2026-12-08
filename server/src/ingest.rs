@@ -1324,6 +1324,20 @@ pub(crate) fn observation_from_vehicle_data(data: VehicleData) -> Observation {
         obs.tpms_pressure_fr = bar(state.tpms_pressure_fr);
         obs.tpms_pressure_rl = bar(state.tpms_pressure_rl);
         obs.tpms_pressure_rr = bar(state.tpms_pressure_rr);
+        obs.tpms_last_seen_fl = tyre_seen_at(state.tpms_last_seen_pressure_time_fl, obs.at);
+        obs.tpms_last_seen_fr = tyre_seen_at(state.tpms_last_seen_pressure_time_fr, obs.at);
+        obs.tpms_last_seen_rl = tyre_seen_at(state.tpms_last_seen_pressure_time_rl, obs.at);
+        obs.tpms_last_seen_rr = tyre_seen_at(state.tpms_last_seen_pressure_time_rr, obs.at);
+        obs.tpms_soft_warning_fl = state.tpms_soft_warning_fl;
+        obs.tpms_soft_warning_fr = state.tpms_soft_warning_fr;
+        obs.tpms_soft_warning_rl = state.tpms_soft_warning_rl;
+        obs.tpms_soft_warning_rr = state.tpms_soft_warning_rr;
+        obs.tpms_hard_warning_fl = state.tpms_hard_warning_fl;
+        obs.tpms_hard_warning_fr = state.tpms_hard_warning_fr;
+        obs.tpms_hard_warning_rl = state.tpms_hard_warning_rl;
+        obs.tpms_hard_warning_rr = state.tpms_hard_warning_rr;
+        obs.tpms_rcp_front_bar = bar(state.tpms_rcp_front_value);
+        obs.tpms_rcp_rear_bar = bar(state.tpms_rcp_rear_value);
         if let Some(update) = state.software_update {
             obs.update_status = update.status;
         }
@@ -1344,6 +1358,18 @@ fn finite(value: Option<f64>) -> Option<f64> {
 
 fn bar(value: Option<f64>) -> Option<f64> {
     finite(value).filter(|pressure| *pressure >= 0.0)
+}
+
+/// Latest instant accepted ahead of the clock, for the car's own clock skew.
+const TYRE_CLOCK_SKEW: chrono::Duration = chrono::Duration::minutes(10);
+/// Earliest plausible TPMS reading (1 Jan 2015); anything older is a default value.
+const TYRE_EARLIEST: i64 = 1_420_070_400;
+
+/// A tyre reading time from the car: Unix seconds, kept only when it is a plausible past instant.
+fn tyre_seen_at(seconds: Option<i64>, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let seen =
+        DateTime::<Utc>::from_timestamp(seconds.filter(|seconds| *seconds >= TYRE_EARLIEST)?, 0)?;
+    (seen <= now.checked_add_signed(TYRE_CLOCK_SKEW)?).then_some(seen)
 }
 
 fn closure_code(value: Option<i64>) -> Option<i32> {
@@ -2352,6 +2378,70 @@ mod tests {
         assert_eq!(obs.is_user_present, Some(true));
         assert_eq!(obs.locked, Some(false));
         assert_eq!(obs.software_version.as_deref(), Some("2026.4"));
+    }
+
+    #[test]
+    fn the_tyre_detail_comes_from_the_vehicle_state() {
+        let data: tesla_fleet_api::VehicleData = serde_json::from_str(
+            r#"{
+                "id": 1,
+                "vin": "V",
+                "vehicle_state": {
+                    "tpms_last_seen_pressure_time_fl": 1700000000,
+                    "tpms_last_seen_pressure_time_fr": 1700000060,
+                    "tpms_last_seen_pressure_time_rl": 1700000120,
+                    "tpms_last_seen_pressure_time_rr": 1700000180,
+                    "tpms_soft_warning_fl": true,
+                    "tpms_soft_warning_rr": false,
+                    "tpms_hard_warning_fr": true,
+                    "tpms_rcp_front_value": 2.9,
+                    "tpms_rcp_rear_value": 3.1
+                }
+            }"#,
+        )
+        .unwrap();
+        let obs = super::observation_from_vehicle_data(data);
+        let at = |seconds| chrono::DateTime::<chrono::Utc>::from_timestamp(seconds, 0);
+        assert_eq!(obs.tpms_last_seen_fl, at(1_700_000_000));
+        assert_eq!(obs.tpms_last_seen_fr, at(1_700_000_060));
+        assert_eq!(obs.tpms_last_seen_rl, at(1_700_000_120));
+        assert_eq!(obs.tpms_last_seen_rr, at(1_700_000_180));
+        assert_eq!(obs.tpms_soft_warning_fl, Some(true));
+        assert_eq!(obs.tpms_soft_warning_rr, Some(false));
+        assert_eq!(obs.tpms_soft_warning_fr, None);
+        assert_eq!(obs.tpms_hard_warning_fr, Some(true));
+        assert_eq!(obs.tpms_rcp_front_bar, Some(2.9));
+        assert_eq!(obs.tpms_rcp_rear_bar, Some(3.1));
+    }
+
+    #[test]
+    fn a_tyre_time_must_be_a_plausible_past_instant() {
+        let now = chrono::DateTime::<chrono::Utc>::from_timestamp(1_700_000_000, 0).unwrap();
+        assert_eq!(
+            super::tyre_seen_at(Some(1_699_999_000), now),
+            chrono::DateTime::<chrono::Utc>::from_timestamp(1_699_999_000, 0)
+        );
+        // A few minutes of clock skew are tolerated, a day ahead is not.
+        assert!(super::tyre_seen_at(Some(1_700_000_300), now).is_some());
+        assert_eq!(
+            super::tyre_seen_at(Some(1_700_000_000 + 2 * 86_400), now),
+            None
+        );
+        for bad in [0, -1, 1_000, i64::MAX, i64::MIN] {
+            assert_eq!(super::tyre_seen_at(Some(bad), now), None, "{bad}");
+        }
+        assert_eq!(super::tyre_seen_at(None, now), None);
+    }
+
+    #[test]
+    fn a_negative_or_infinite_recommended_pressure_is_not_stored() {
+        let data: tesla_fleet_api::VehicleData = serde_json::from_str(
+            r#"{"id":1,"vin":"V","vehicle_state":{"tpms_rcp_front_value":-1,"tpms_rcp_rear_value":2.9}}"#,
+        )
+        .unwrap();
+        let obs = super::observation_from_vehicle_data(data);
+        assert_eq!(obs.tpms_rcp_front_bar, None);
+        assert_eq!(obs.tpms_rcp_rear_bar, Some(2.9));
     }
 
     #[test]

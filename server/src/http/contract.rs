@@ -215,6 +215,9 @@ pub(crate) struct LiveJson {
     pub climate_on: Option<bool>,
     /// Tyre pressures in bar, when the car reports them.
     pub tyres_bar: Option<super::overview::TyresJson>,
+    /// Per-wheel last measurement and TPMS warnings, and the recommended pressures, when the
+    /// car has reported any. Absent (null) from an older logger or before the first report.
+    pub tyres_detail: Option<super::overview::TyresDetailJson>,
     pub software_version: Option<String>,
     /// A software update is available, downloading or ready to install.
     pub update_available: bool,
@@ -333,6 +336,7 @@ pub(crate) async fn summary(
             sentry: car.sentry,
             climate_on: extra.climate_on,
             tyres_bar: extra.tyres,
+            tyres_detail: extra.tyres_detail,
             software_version: car.software_version,
             update_available: extra.update_available,
             charge_unknown: car.charge_unknown,

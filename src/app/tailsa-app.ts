@@ -14,6 +14,7 @@ import "../screens/screen-login.js";
 import "../screens/screen-users.js";
 import "../screens/screen-location.js";
 import "../screens/screen-controls.js";
+import "../screens/screen-tyres.js";
 import "../screens/screen-setup.js";
 import "../screens/screen-overview.js";
 import "../screens/screen-profile.js";
@@ -874,7 +875,7 @@ export class TailsaApp extends LitElement {
     }
     const name = this.route.name;
     const items: Section[] = [
-      { label: t("nav.overview"), short: t("nav.overviewShort"), icon: "gauge", href: href({ name: "overview", vehicle }), current: name === "overview" || name === "location" || name === "controls" },
+      { label: t("nav.overview"), short: t("nav.overviewShort"), icon: "gauge", href: href({ name: "overview", vehicle }), current: name === "overview" || name === "location" || name === "controls" || name === "tyres" },
       {
         label: t("nav.drives"),
         icon: "route",
@@ -1069,6 +1070,8 @@ export class TailsaApp extends LitElement {
         return html`<screen-location .api=${api} .vehicle=${route.vehicle}></screen-location>`;
       case "controls":
         return html`<screen-controls .api=${api} .vehicle=${route.vehicle}></screen-controls>`;
+      case "tyres":
+        return html`<screen-tyres .api=${api} .vehicle=${route.vehicle}></screen-tyres>`;
       case "drives":
       case "charges":
         return html`<screen-list .api=${api} .route=${route}></screen-list>`;

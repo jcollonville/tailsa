@@ -1816,6 +1816,7 @@ export interface components {
              */
             time_to_full_s?: number | null;
             tyres_bar?: components["schemas"]["TyresJson"] | null;
+            tyres_detail?: components["schemas"]["TyresDetailJson"] | null;
             /** @description A software update is available, downloading or ready to install. */
             update_available: boolean;
         };
@@ -2475,6 +2476,18 @@ export interface components {
             telemetry_skip_reason?: string | null;
             /** Format: double */
             time_to_full_charge_h?: number | null;
+            tpms_hard_warning_fl?: boolean | null;
+            tpms_hard_warning_fr?: boolean | null;
+            tpms_hard_warning_rl?: boolean | null;
+            tpms_hard_warning_rr?: boolean | null;
+            /** Format: date-time */
+            tpms_last_seen_fl?: string | null;
+            /** Format: date-time */
+            tpms_last_seen_fr?: string | null;
+            /** Format: date-time */
+            tpms_last_seen_rl?: string | null;
+            /** Format: date-time */
+            tpms_last_seen_rr?: string | null;
             /** Format: double */
             tpms_pressure_fl?: number | null;
             /** Format: double */
@@ -2483,6 +2496,14 @@ export interface components {
             tpms_pressure_rl?: number | null;
             /** Format: double */
             tpms_pressure_rr?: number | null;
+            /** Format: double */
+            tpms_rcp_front_bar?: number | null;
+            /** Format: double */
+            tpms_rcp_rear_bar?: number | null;
+            tpms_soft_warning_fl?: boolean | null;
+            tpms_soft_warning_fr?: boolean | null;
+            tpms_soft_warning_rl?: boolean | null;
+            tpms_soft_warning_rr?: boolean | null;
             update_status?: string | null;
             /** Format: date-time */
             updated_at?: string | null;
@@ -2626,6 +2647,35 @@ export interface components {
             current_password?: string | null;
             /** @description Draw a new secret even if one is pending (or to replace the current one). */
             reset?: boolean;
+        };
+        /** @description What the car says about one wheel, beside its pressure. */
+        TyreJson: {
+            /** @description The car flags a pressure severely outside its nominal range. */
+            hard_warning?: boolean | null;
+            /**
+             * Format: date-time
+             * @description When the car last measured this wheel.
+             */
+            last_seen_at?: string | null;
+            /** @description The car flags a pressure slightly outside its nominal range. */
+            soft_warning?: boolean | null;
+        };
+        /** @description Tyre detail from the car's TPMS; each field is null until the car has reported it. */
+        TyresDetailJson: {
+            front_left: components["schemas"]["TyreJson"];
+            front_right: components["schemas"]["TyreJson"];
+            rear_left: components["schemas"]["TyreJson"];
+            rear_right: components["schemas"]["TyreJson"];
+            /**
+             * Format: double
+             * @description Recommended cold pressure of the front tyres, in bar.
+             */
+            recommended_front_bar?: number | null;
+            /**
+             * Format: double
+             * @description Recommended cold pressure of the rear tyres, in bar.
+             */
+            recommended_rear_bar?: number | null;
         };
         /** @description Tyre pressures, in bar. */
         TyresJson: {

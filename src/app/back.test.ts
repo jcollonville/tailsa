@@ -14,6 +14,7 @@ describe("parentOf", () => {
 
   it("leads from a section to the overview, and from the overview to the fleet only with several cars", () => {
     expect(parentOf({ name: "stats", vehicle: 3, period: "month", count: 12 }, 1, none)).toEqual({ href: "/v/3", label: "nav.overview" });
+    expect(parentOf({ name: "tyres", vehicle: 3 }, 1, none)).toEqual({ href: "/v/3", label: "nav.overview" });
     expect(parentOf({ name: "overview", vehicle: 3 }, 1, none)).toBeNull();
     expect(parentOf({ name: "overview", vehicle: 3 }, 2, none)).toEqual({ href: "/", label: "nav.fleet" });
     expect(parentOf({ name: "home" }, 2, none)).toBeNull();

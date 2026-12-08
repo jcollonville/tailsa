@@ -21,6 +21,13 @@ describe("parseRoute", () => {
     expect(parseRoute("/v/3/connection", "")).toEqual({ name: "connection", vehicle: 3 });
   });
 
+  it("reads the tyres page of a car and nothing deeper", () => {
+    expect(parseRoute("/v/3/tyres", "")).toEqual({ name: "tyres", vehicle: 3 });
+    expect(href({ name: "tyres", vehicle: 3 })).toBe("/v/3/tyres");
+    expect(parseRoute("/v/3/tyres/fl", "")).toEqual({ name: "missing" });
+    expect(parseRoute("/v/0/tyres", "")).toEqual({ name: "missing" });
+  });
+
   it("reads the console list filters and the cursor", () => {
     expect(
       parseRoute(

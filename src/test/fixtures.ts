@@ -149,6 +149,8 @@ export const controls: Controls = {
   trunk_open: false,
 };
 
+const minutesAgo = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();
+
 export function summary(id: number): Summary {
   return {
     id,
@@ -169,6 +171,14 @@ export function summary(id: number): Summary {
       software_version: "2026.38.6",
       update_available: false,
       tyres_bar: { front_left: 2.9, front_right: 2.9, rear_left: 2.95, rear_right: 2.9 },
+      tyres_detail: {
+        front_left: { last_seen_at: minutesAgo(5), soft_warning: false, hard_warning: false },
+        front_right: { last_seen_at: minutesAgo(5), soft_warning: false, hard_warning: false },
+        rear_left: { last_seen_at: minutesAgo(6), soft_warning: false, hard_warning: false },
+        rear_right: { last_seen_at: minutesAgo(5), soft_warning: false, hard_warning: false },
+        recommended_front_bar: 2.9,
+        recommended_rear_bar: 2.9,
+      },
       charge_unknown: false,
       data_source: "polling",
     },

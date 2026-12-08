@@ -9,6 +9,7 @@ import "./screen-list.js";
 import "./screen-overview.js";
 import "./screen-location.js";
 import "./screen-controls.js";
+import "./screen-tyres.js";
 import "./screen-stats.js";
 import { bucketLabel, statsCharts } from "./stats-model.js";
 import { listRoute } from "../app/routes.js";
@@ -41,12 +42,54 @@ describe("overview", () => {
     expect(root.querySelector(".meta .vin")?.textContent).toContain(summary(1).vin);
     expect(root.querySelector(".meta .temp")).not.toBeNull();
     const links = [...root.querySelectorAll(".tiles a.tile-card")].map((a) => a.getAttribute("href"));
-    expect(links).toEqual(["/v/1/controls", "/v/1/charges", "/v/1/drives", expect.stringMatching(/^\/v\/1\/stats/)]);
+    expect(links).toEqual(["/v/1/controls", "/v/1/charges", "/v/1/drives", expect.stringMatching(/^\/v\/1\/stats/), "/v/1/tyres"]);
     const cards = root.querySelectorAll(".tiles .tile-card");
     expect(cards).toHaveLength(6);
     expect(cards[1]?.querySelector(".value")?.textContent.trim()).toBe(String(summary(1).totals.charges));
     expect(root.querySelector("h1.visually-hidden")).not.toBeNull();
     expect(a11yProblems(root)).toEqual([]);
+  });
+
+  it("opens the tyres page from a real link that keeps the figures", async () => {
+    const { root } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
+    const tile = root.querySelector<HTMLAnchorElement>('.tiles a.tile-card[href="/v/1/tyres"]');
+    expect(tile).not.toBeNull();
+    expect(tile?.querySelector(".name")?.textContent).toBe("Pneus");
+    expect(tile?.querySelector(".value")?.textContent).toContain("2,9");
+    expect(tile?.querySelector(".sub")?.textContent).toBe("Pression correcte");
+    expect(tile?.querySelector(".more")?.textContent).toContain("2,9 · 2,9 / 3,0 · 2,9");
+  });
+
+  it("asks to check the tyres when one is low, and has no link target without readings", async () => {
+    const low = await mount("screen-overview", {
+      api: fakeApi({
+        summary: (id) =>
+          Promise.resolve({ ...summary(id), live: { ...summary(id).live, tyres_bar: { front_left: 2.4, front_right: 2.9, rear_left: 2.9, rear_right: 2.9 } } }),
+      }),
+      vehicle: 1,
+    });
+    expect(low.root.querySelector('a[href="/v/1/tyres"] .sub.warn')?.textContent).toBe("À vérifier");
+    expect(low.root.querySelector('a[href="/v/1/tyres"] .value')?.textContent).toContain("2,4");
+    document.body.replaceChildren();
+    const warned = await mount("screen-overview", {
+      api: fakeApi({
+        summary: (id) => {
+          const live = summary(id).live;
+          const detail = live.tyres_detail;
+          const rear = detail?.rear_right;
+          if (!detail || !rear) throw new Error("fixture");
+          return Promise.resolve({ ...summary(id), live: { ...live, tyres_detail: { ...detail, rear_right: { ...rear, soft_warning: true } } } });
+        },
+      }),
+      vehicle: 1,
+    });
+    expect(warned.root.querySelector('a[href="/v/1/tyres"] .sub.warn')?.textContent).toBe("À vérifier");
+    document.body.replaceChildren();
+    const none = await mount("screen-overview", {
+      api: fakeApi({ summary: (id) => Promise.resolve({ ...summary(id), live: { ...summary(id).live, tyres_bar: null } }) }),
+      vehicle: 1,
+    });
+    expect(none.root.querySelector('a[href="/v/1/tyres"] .value')?.textContent).toBe("—");
   });
 
   it("marks a pending software update with a dot", async () => {
@@ -322,6 +365,212 @@ describe("stats", () => {
   it("splits charged energy into AC and DC series", () => {
     const charts = statsCharts([], [], "month", "UTC");
     expect(charts.map((chart) => chart.series.length)).toEqual([1, 1, 2, 1, 1, 1, 1]);
+  });
+});
+
+describe("tyres", () => {
+  /** `detail`: the car's `tyres_detail` (the fixture's by default; null as an older server sends it). */
+  const withTyres = (tyres: unknown, updatedAt?: string, detail?: unknown) =>
+    fakeApi({
+      summary: (id) =>
+        Promise.resolve({
+          ...summary(id),
+          ...(updatedAt === undefined ? {} : { updated_at: updatedAt }),
+          live: { ...summary(id).live, tyres_bar: tyres as never, ...(detail === undefined ? {} : { tyres_detail: detail as never }) },
+        }),
+    });
+  const iso = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const quiet = { soft_warning: false, hard_warning: false };
+  const even = { front_left: 2.9, front_right: 2.9, rear_left: 2.9, rear_right: 2.9 };
+
+  it("shows each wheel with its pressure in bar, its state and the time of the last data", async () => {
+    const { root } = await mount("screen-tyres", { api: fakeApi(), vehicle: 1 });
+    expect(root.querySelector("h1")?.textContent).toBe("Pneus");
+    const rows = [...root.querySelectorAll("ul.wheels > li")];
+    expect(rows.map((row) => row.getAttribute("data-wheel"))).toEqual(["front_left", "front_right", "rear_left", "rear_right"]);
+    expect(rows[0]?.querySelector(".name")?.textContent).toBe("Avant gauche");
+    expect(rows[3]?.querySelector(".name")?.textContent).toBe("Arrière droit");
+    expect(rows[2]?.querySelector(".value")?.textContent).toMatch(/^2,95\s?bar$/);
+    expect(rows[0]?.querySelector(".state")?.textContent).toContain("Pression correcte");
+    expect(root.querySelector(".updated")?.textContent).toMatch(/Mis à jour/);
+    expect(root.querySelector(".stale")).toBeNull();
+    expect(root.querySelector(".empty")).toBeNull();
+    expect(a11yProblems(root)).toEqual([]);
+  });
+
+  it("draws the car from above, drawn here, with the four pressures at the wheels", async () => {
+    const { root } = await mount("screen-tyres", { api: fakeApi(), vehicle: 1 });
+    const view = root.querySelector(".topview");
+    expect(view?.getAttribute("aria-hidden")).toBe("true");
+    expect(view?.querySelector("svg")).not.toBeNull();
+    expect(view?.querySelector("img")).toBeNull();
+    const pills = [...(view?.querySelectorAll(".pill") ?? [])];
+    expect(pills.map((pill) => pill.getAttribute("data-wheel"))).toEqual(["front_left", "front_right", "rear_left", "rear_right"]);
+    expect(pills.map((pill) => pill.querySelector("strong")?.textContent)).toEqual(["2,90", "2,90", "2,95", "2,90"]);
+  });
+
+  it("says in words, with an icon, which tyre needs a check", async () => {
+    const { root } = await mount("screen-tyres", {
+      api: withTyres({ front_left: 2.4, front_right: 3.2, rear_left: 2.85, rear_right: 3.2 }),
+      vehicle: 1,
+    });
+    const rows = [...root.querySelectorAll("ul.wheels > li")];
+    expect(rows.map((row) => row.getAttribute("data-status"))).toEqual(["low", "ok", "uneven", "ok"]);
+    expect(rows[0]?.querySelector(".state")?.textContent).toContain("Pression basse");
+    expect(rows[0]?.querySelector(".state svg")).not.toBeNull();
+    expect(rows[2]?.querySelector(".state")?.textContent).toContain("Plus basse que les autres");
+    expect(rows[2]?.querySelector(".gap")?.textContent).toMatch(/0,35\s?bar/);
+    expect(rows[1]?.querySelector(".gap")).toBeNull();
+    expect(root.querySelector('.pill[data-wheel="front_left"]')?.getAttribute("data-status")).toBe("low");
+    expect(root.querySelector('.pill[data-wheel="front_left"] svg')).not.toBeNull();
+    expect(root.querySelector('.pill[data-wheel="front_right"] svg')).not.toBeNull();
+  });
+
+  it("keeps a missing wheel as a dash", async () => {
+    const { root } = await mount("screen-tyres", {
+      api: withTyres({ front_left: 2.9, front_right: null, rear_left: 2.9, rear_right: 2.9 }),
+      vehicle: 1,
+    });
+    const row = root.querySelector('ul.wheels > li[data-wheel="front_right"]');
+    expect(row?.getAttribute("data-status")).toBe("unknown");
+    expect(row?.querySelector(".value")?.textContent).toBe("—");
+    expect(row?.querySelector(".state")?.textContent).toContain("Pas de mesure");
+    expect(root.querySelector('.pill[data-wheel="front_right"] strong')?.textContent).toBe("—");
+    expect(root.querySelector('.pill[data-wheel="front_right"] svg')).toBeNull();
+  });
+
+  it("warns when the readings may be old", async () => {
+    const old = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    const { root } = await mount("screen-tyres", { api: withTyres(even, old, null), vehicle: 1 });
+    const stale = root.querySelector(".stale");
+    expect(stale?.getAttribute("role")).toBe("status");
+    expect(stale?.textContent).toContain("peuvent dater");
+    expect(root.querySelectorAll("ul.wheels > li")).toHaveLength(4);
+  });
+
+  it("explains that there is nothing to show yet", async () => {
+    for (const tyres of [null, {}, { front_left: null }]) {
+      document.body.replaceChildren();
+      const { root } = await mount("screen-tyres", { api: withTyres(tyres), vehicle: 1 });
+      expect(root.querySelector(".empty")?.textContent).toContain("Aucune pression reçue");
+      expect(root.querySelector("ul.wheels")).toBeNull();
+      expect(root.querySelector(".topview")).toBeNull();
+    }
+  });
+
+  it("says the recommended pressure is unknown, instead of inventing one, when the car gave none", async () => {
+    const { root } = await mount("screen-tyres", { api: withTyres(even, undefined, null), vehicle: 1 });
+    const note = root.querySelector(".thresholds")?.textContent ?? "";
+    expect(note).toMatch(/2,6\s?bar/);
+    expect(note).toMatch(/0,3\s?bar/);
+    expect(note).toContain("pas encore envoyé la pression recommandée");
+    expect(root.querySelector(".reco")).toBeNull();
+    expect(root.querySelector(".seen")).toBeNull();
+    expect(root.querySelector(".warning")).toBeNull();
+    expect(root.querySelectorAll("ul.wheels > li")).toHaveLength(4);
+    expect(root.querySelector(".stale")).toBeNull();
+  });
+
+  it("shows when the car measured each wheel", async () => {
+    const { root } = await mount("screen-tyres", {
+      api: withTyres(even, undefined, {
+        front_left: { last_seen_at: iso(5), ...quiet },
+        front_right: { last_seen_at: iso(90), ...quiet },
+        rear_left: { last_seen_at: null, ...quiet },
+        recommended_front_bar: 2.9,
+        recommended_rear_bar: 2.9,
+      }),
+      vehicle: 1,
+    });
+    const seen = (wheel: string) => root.querySelector(`ul.wheels > li[data-wheel="${wheel}"] .seen`)?.textContent.replace(/\s/g, " ");
+    expect(seen("front_left")).toBe("Mesurée il y a 5 min");
+    expect(seen("front_right")).toBe("Mesurée il y a 1 h");
+    expect(seen("rear_left")).toBeUndefined();
+    expect(seen("rear_right")).toBeUndefined();
+  });
+
+  it("compares each wheel with the recommended pressure of its axle", async () => {
+    const { root } = await mount("screen-tyres", {
+      api: withTyres({ front_left: 2.8, front_right: 2.9, rear_left: 3.2, rear_right: 3.05 }, undefined, {
+        front_left: { last_seen_at: null, ...quiet },
+        front_right: { last_seen_at: null, ...quiet },
+        rear_left: { last_seen_at: null, ...quiet },
+        rear_right: { last_seen_at: null, ...quiet },
+        recommended_front_bar: 2.9,
+        recommended_rear_bar: 3.1,
+      }),
+      vehicle: 1,
+    });
+    const reco = (wheel: string) => root.querySelector(`ul.wheels > li[data-wheel="${wheel}"] .reco`)?.textContent.replace(/\s/g, " ");
+    expect(reco("front_left")).toMatch(/^Recommandée : 2,90 bar · 0,10 bar en dessous$/);
+    expect(reco("front_right")).toMatch(/^Recommandée : 2,90 bar · conforme$/);
+    expect(reco("rear_left")).toMatch(/^Recommandée : 3,10 bar · 0,10 bar au-dessus$/);
+    expect(reco("rear_right")).toMatch(/^Recommandée : 3,10 bar · conforme$/);
+    const note = root.querySelector(".thresholds")?.textContent ?? "";
+    expect(note).toMatch(/0,2\s?bar sous la pression recommandée/);
+    expect(note).not.toContain("pas encore envoyé");
+  });
+
+  it("flags a tyre under the recommended pressure even above the fixed threshold", async () => {
+    const { root } = await mount("screen-tyres", { api: withTyres({ ...even, front_left: 2.65 }), vehicle: 1 });
+    const row = root.querySelector('ul.wheels > li[data-wheel="front_left"]');
+    expect(row?.getAttribute("data-status")).toBe("low");
+    expect(row?.querySelector(".state")?.textContent).toContain("Pression basse");
+    expect(root.querySelector('.pill[data-wheel="front_left"] svg')).not.toBeNull();
+  });
+
+  it("states the car's own warnings with an icon and words, and says which is severe", async () => {
+    const { root } = await mount("screen-tyres", {
+      api: withTyres(even, undefined, {
+        front_left: { last_seen_at: null, soft_warning: true, hard_warning: false },
+        front_right: { last_seen_at: null, soft_warning: true, hard_warning: true },
+        rear_left: { last_seen_at: null, ...quiet },
+        rear_right: { last_seen_at: null, soft_warning: null, hard_warning: null },
+        recommended_front_bar: 2.9,
+        recommended_rear_bar: 2.9,
+      }),
+      vehicle: 1,
+    });
+    const row = (wheel: string) => root.querySelector(`ul.wheels > li[data-wheel="${wheel}"]`);
+    expect(row("front_left")?.getAttribute("data-status")).toBe("alert");
+    expect(row("front_left")?.querySelector(".warning")?.textContent).toContain("La voiture signale une pression à vérifier");
+    expect(row("front_left")?.querySelector(".warning svg")).not.toBeNull();
+    expect(row("front_left")?.querySelector(".warning")?.getAttribute("data-level")).toBe("soft");
+    expect(row("front_right")?.querySelector(".warning")?.textContent).toContain("très hors plage");
+    expect(row("front_right")?.querySelector(".warning")?.getAttribute("data-level")).toBe("hard");
+    expect(row("rear_left")?.querySelector(".warning")).toBeNull();
+    expect(row("rear_right")?.querySelector(".warning")).toBeNull();
+    expect(row("rear_left")?.getAttribute("data-status")).toBe("ok");
+    expect(a11yProblems(root)).toEqual([]);
+  });
+
+  it("warns when the car measured the pressures long ago, although the server heard from it just now", async () => {
+    const old = { last_seen_at: iso(3 * 24 * 60), ...quiet };
+    const { root } = await mount("screen-tyres", {
+      api: withTyres(even, new Date().toISOString(), { front_left: old, front_right: old, rear_left: old, rear_right: old, recommended_front_bar: 2.9, recommended_rear_bar: 2.9 }),
+      vehicle: 1,
+    });
+    expect(root.querySelector(".stale")?.textContent).toContain("peuvent dater");
+  });
+
+  it("still shows everything from an older server that sends no detail at all", async () => {
+    const api = fakeApi({
+      summary: (id) => {
+        const car = summary(id);
+        const live = { ...car.live };
+        delete live.tyres_detail;
+        return Promise.resolve({ ...car, live });
+      },
+    });
+    const { root } = await mount("screen-tyres", { api, vehicle: 1 });
+    expect(root.querySelectorAll("ul.wheels > li")).toHaveLength(4);
+    expect(root.querySelector(".reco, .seen, .warning")).toBeNull();
+    expect(root.querySelector(".topview")).not.toBeNull();
+  });
+
+  it("shows the server error", async () => {
+    const { root } = await mount("screen-tyres", { api: fakeApi({ summary: () => Promise.reject(new Error("boom")) }), vehicle: 1 });
+    expect(root.querySelector("[role=alert]")).not.toBeNull();
   });
 });
 

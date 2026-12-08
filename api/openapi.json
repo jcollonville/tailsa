@@ -5694,6 +5694,17 @@
               }
             ]
           },
+          "tyres_detail": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TyresDetailJson",
+                "description": "Per-wheel last measurement and TPMS warnings, and the recommended pressures, when the\ncar has reported any. Absent (null) from an older logger or before the first report."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "update_available": {
             "type": "boolean",
             "description": "A software update is available, downloading or ready to install."
@@ -7699,6 +7710,58 @@
             ],
             "format": "double"
           },
+          "tpms_hard_warning_fl": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tpms_hard_warning_fr": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tpms_hard_warning_rl": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tpms_hard_warning_rr": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tpms_last_seen_fl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "tpms_last_seen_fr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "tpms_last_seen_rl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "tpms_last_seen_rr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
           "tpms_pressure_fl": {
             "type": [
               "number",
@@ -7726,6 +7789,44 @@
               "null"
             ],
             "format": "double"
+          },
+          "tpms_rcp_front_bar": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "tpms_rcp_rear_bar": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "tpms_soft_warning_fl": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tpms_soft_warning_fr": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tpms_soft_warning_rl": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tpms_soft_warning_rr": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "update_status": {
             "type": [
@@ -8206,6 +8307,74 @@
           "reset": {
             "type": "boolean",
             "description": "Draw a new secret even if one is pending (or to replace the current one)."
+          }
+        }
+      },
+      "TyreJson": {
+        "type": "object",
+        "description": "What the car says about one wheel, beside its pressure.",
+        "properties": {
+          "hard_warning": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The car flags a pressure severely outside its nominal range."
+          },
+          "last_seen_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the car last measured this wheel."
+          },
+          "soft_warning": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The car flags a pressure slightly outside its nominal range."
+          }
+        }
+      },
+      "TyresDetailJson": {
+        "type": "object",
+        "description": "Tyre detail from the car's TPMS; each field is null until the car has reported it.",
+        "required": [
+          "front_left",
+          "front_right",
+          "rear_left",
+          "rear_right"
+        ],
+        "properties": {
+          "front_left": {
+            "$ref": "#/components/schemas/TyreJson"
+          },
+          "front_right": {
+            "$ref": "#/components/schemas/TyreJson"
+          },
+          "rear_left": {
+            "$ref": "#/components/schemas/TyreJson"
+          },
+          "rear_right": {
+            "$ref": "#/components/schemas/TyreJson"
+          },
+          "recommended_front_bar": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Recommended cold pressure of the front tyres, in bar."
+          },
+          "recommended_rear_bar": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Recommended cold pressure of the rear tyres, in bar."
           }
         }
       },

@@ -319,11 +319,23 @@ describe("<tailsa-app> on a phone", () => {
   });
 
   it("opens the location and controls pages of the car", async () => {
-    for (const [path, tag] of [["/v/1/location", "screen-location"], ["/v/1/controls", "screen-controls"]] as const) {
+    for (const [path, tag] of [["/v/1/location", "screen-location"], ["/v/1/controls", "screen-controls"], ["/v/1/tyres", "screen-tyres"]] as const) {
       const el = await start(path);
       expect(el.shadowRoot?.querySelector(tag)).not.toBeNull();
       el.remove();
     }
+  });
+
+  it("opens the tyres page from the overview card and goes back to the overview", async () => {
+    const el = await start("/v/1");
+    const root = el.shadowRoot;
+    const overview = root?.querySelector("screen-overview")?.shadowRoot;
+    overview?.querySelector<HTMLAnchorElement>('a.tile-card[href="/v/1/tyres"]')?.click();
+    await settle(el);
+    expect(location.pathname).toBe("/v/1/tyres");
+    expect(root?.querySelector("screen-tyres")).not.toBeNull();
+    expect(root?.querySelector("screen-overview")).toBeNull();
+    expect(root?.querySelector(".mobilebar a.up")?.getAttribute("href")).toBe("/v/1");
   });
 
   it("opens the profile hub from the account button", async () => {

@@ -28,7 +28,7 @@ export type Route =
   | { name: "users" }
   | { name: "connection"; vehicle: number | null }
   | { name: "overview"; vehicle: number }
-  | { name: "location" | "controls"; vehicle: number }
+  | { name: "location" | "controls" | "tyres"; vehicle: number }
   | ListRoute
   | { name: "drive" | "charge"; vehicle: number; id: number }
   | { name: "suspects" | "charge-new"; vehicle: number }
@@ -120,7 +120,7 @@ export function parseRoute(pathname: string, search: string): Route {
   const section = parts[2];
   if (section === undefined) return parts.length === 2 ? { name: "overview", vehicle } : { name: "missing" };
   if (section === "connection" && parts.length === 3) return { name: "connection", vehicle };
-  if ((section === "location" || section === "controls") && parts.length === 3) return { name: section, vehicle };
+  if ((section === "location" || section === "controls" || section === "tyres") && parts.length === 3) return { name: section, vehicle };
   if (section === "drives" && parts[3] === "suspects" && parts.length === 4) return { name: "suspects", vehicle };
   if (section === "charges" && parts[3] === "new" && parts.length === 4) return { name: "charge-new", vehicle };
   if ((section === "drives" || section === "charges") && parts.length <= 4) {
@@ -174,6 +174,7 @@ export function href(route: Route): string {
       return v(route.vehicle);
     case "location":
     case "controls":
+    case "tyres":
       return `${v(route.vehicle)}/${route.name}`;
     case "drive":
       return `${v(route.vehicle)}/drives/${String(route.id)}`;

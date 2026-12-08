@@ -6,6 +6,7 @@ import "../components/ts-car-image.js";
 import "../components/ts-mini-map.js";
 import { t } from "../i18n/i18n.js";
 import { duration, fmt, number, unit } from "../lib/format.js";
+import { tyreSummary } from "../lib/tyres.js";
 import { commandErrorText } from "../lib/controls.js";
 import { commandConfirmation } from "../lib/critical-commands.js";
 import { confirmDialog, openDialog, type Confirmation } from "../components/confirm.js";
@@ -707,9 +708,7 @@ export class ScreenOverview extends Screen {
     const charge = lastCharge !== null ? recentCharge(lastCharge, tz) : null;
     const period = car.last_30_days;
     const tyres = live.tyres_bar ?? null;
-    const pressures = tyres ? [tyres.front_left, tyres.front_right, tyres.rear_left, tyres.rear_right].filter((p): p is number => typeof p === "number") : [];
-    const low = pressures.length > 0 ? Math.min(...pressures) : null;
-    const tyresOk = low !== null && low >= 2.6 && Math.max(...pressures) - low <= 0.3;
+    const { lowest: low, ok: tyresOk } = tyreSummary(tyres, live.tyres_detail ?? null);
     const bar = (value: number | null | undefined) => (typeof value === "number" ? number(value, 1) : "—");
     const locked = typeof live.locked === "boolean" ? (live.locked ? t("ctl.lock.on") : t("ctl.lock.off")) : t("controls.unknownState");
     return html`<ul class="tiles">
@@ -753,7 +752,7 @@ export class ScreenOverview extends Screen {
         </a>
       </li>
       <li>
-        <div class="tile-card">
+        <a class="tile-card" href=${href({ name: "tyres", vehicle: v })}>
           <span class="ico" aria-hidden="true">${icon("tyre")}</span>
           <span class="name">${t("overview.tyres")}</span>
           <span class="value">${low !== null ? `${number(low, 1)} bar` : "—"}</span>
@@ -761,7 +760,7 @@ export class ScreenOverview extends Screen {
           ${tyres
             ? html`<span class="more">${bar(tyres.front_left)} · ${bar(tyres.front_right)} / ${bar(tyres.rear_left)} · ${bar(tyres.rear_right)}</span>`
             : nothing}
-        </div>
+        </a>
       </li>
       <li>
         <div class="tile-card">

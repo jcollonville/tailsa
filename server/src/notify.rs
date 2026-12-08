@@ -204,7 +204,7 @@ impl Notice {
     pub(crate) fn test(lang: Lang) -> Self {
         Self {
             kind: Kind::ChargeComplete,
-            title: title(lang, "tesla-logger", ("test", "test")),
+            title: title(lang, "Tailsa", ("test", "test")),
             message: lang
                 .pick("Notifications work.", "Les notifications fonctionnent.")
                 .to_owned(),
@@ -374,7 +374,7 @@ impl Sender {
     pub(crate) fn new(config: NotifyConfig) -> Result<Self, AppError> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(15))
-            .user_agent(concat!("tesla-logger/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("tailsa-server/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|err| AppError::message(err.to_string()))?;
         Ok(Self { http, config })

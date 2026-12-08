@@ -1,6 +1,6 @@
 [package]
-name = "tesla-logger"
-description = "Self-hosted archive of Tesla drives, charges, and vehicle state"
+name = "tailsa-server"
+description = "Tailsa server: self-hosted archive of Tesla drives, charges, and vehicle state"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

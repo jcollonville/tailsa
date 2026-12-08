@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local development: Postgres, the tesla-logger server and the Tailsa web app.
+# Local development: Postgres, the Tailsa server (tailsa-server) and the Tailsa web app.
 #
 #   dev/up.sh            start everything (Ctrl-C stops the server and the web app)
 #   dev/seed.sh          then fill the database with test data (in another terminal)
@@ -32,7 +32,7 @@ STOP_DB_ON_EXIT="${STOP_DB_ON_EXIT:-false}"
 SERVER_HOST="${SERVER_HOST:-127.0.0.1}"
 SERVER_PORT="${SERVER_PORT:-4000}"
 CARGO_PROFILE="${CARGO_PROFILE:-dev}"          # dev or release
-RUST_LOG="${RUST_LOG:-info,tesla_logger=debug}"
+RUST_LOG="${RUST_LOG:-info,tailsa_server=debug}"
 
 # Web app. FRONT_MODE=vite runs the Vite dev server (hot reload) in front of the
 # server; FRONT_MODE=dist builds Tailsa and lets the server serve it; FRONT_MODE=none
@@ -143,11 +143,11 @@ fi
 
 log "building the server (${CARGO_PROFILE})"
 if [ "$CARGO_PROFILE" = release ]; then
-  (cd "$ROOT" && cargo build -q --release -p tesla-logger)
-  BIN="${ROOT}/target/release/tesla-logger"
+  (cd "$ROOT" && cargo build -q --release -p tailsa-server)
+  BIN="${ROOT}/target/release/tailsa-server"
 else
-  (cd "$ROOT" && cargo build -q -p tesla-logger)
-  BIN="${ROOT}/target/debug/tesla-logger"
+  (cd "$ROOT" && cargo build -q -p tailsa-server)
+  BIN="${ROOT}/target/debug/tailsa-server"
 fi
 
 export DATABASE_URL RUST_LOG CAR_RENDERS_ENABLED NOMINATIM_ENABLED

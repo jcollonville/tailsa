@@ -1,4 +1,4 @@
-# tesla-logger
+# tailsa-server
 
 Self-hosted archive of Tesla drives, charges, and vehicle state. It is a clean-room program: TeslaMate is a behavioural reference only, and this project is not affiliated with Tesla, Inc.
 
@@ -21,7 +21,7 @@ Vehicle commands are not part of this server. Use `tesla-vehicle-command` separa
 
 ## Configure
 
-Copy `server/.env.example` to `server/.env` for Docker Compose. For `cargo run` on the host, the container hostnames and `/data` paths in that example do not apply; use the local file in the repository README. `tesla-logger` reads `TESLA_LOGGER_ENV_FILE` or `./.env`, and a process environment variable overrides the file. The Fleet redirect is always `https://<TESLA_DOMAIN>/auth/callback`.
+Copy `server/.env.example` to `server/.env` for Docker Compose. For `cargo run` on the host, the container hostnames and `/data` paths in that example do not apply; use the local file in the repository README. `tailsa-server` reads `TESLA_LOGGER_ENV_FILE` or `./.env`, and a process environment variable overrides the file. The Fleet redirect is always `https://<TESLA_DOMAIN>/auth/callback`.
 
 The UI password protects the status page, the logs page, and the OAuth start button. API calls use a bearer token created on that page (`Authorization: Bearer tl_...`). The WebSocket also accepts `access_token` in the query string; prefer the header so proxy logs do not store it. Recent application logs are kept in memory and shown at `/logs` after signing in. A request with no session is redirected to `/`, which is the sign-in page. Passwords, tokens, authorization headers, and websocket subscribe frames are redacted. The list resets when the process restarts.
 
@@ -59,7 +59,7 @@ docker compose -f server/docker-compose.yml run --rm tesla-logger repair-drive-e
 docker compose -f server/docker-compose.yml run --rm tesla-logger repair-drive-ends --apply
 ```
 
-Images are published to `ghcr.io/jcollonville/tesla-logger` on `main` and on version tags. The workflow builds the runner architecture (amd64). The Dockerfile itself is not architecture-specific.
+Images are published to `ghcr.io/jcollonville/tailsa-server` on `main` and on version tags. The workflow builds the runner architecture (amd64). The Dockerfile itself is not architecture-specific.
 
 ## Tailsa (UI, separate process)
 
@@ -67,7 +67,7 @@ Tailsa (`web/` in this repository) is the only UI. This package is a REST server
 
 ## API
 
-`GET /api/openapi.json` is the contract (OpenAPI 3.1, generated from the code with `utoipa` and committed as `server/openapi.json`; `UPDATE_OPENAPI=1 cargo test -p tesla-logger committed_openapi_json` refreshes it, and the test fails when it is stale). The older hand-written `GET /api/openapi.yaml` is gone (it described 15 paths and was not kept in sync); `/api/openapi.json` is the only contract. Read routes accept a bearer token or, from the same origin, a signed-in browser session (`__Host-tl_session`) whose setup is complete; with a session, anything but GET/HEAD also needs `X-CSRF-Token` from `GET /api/v1/me`. The WebSocket stays token-only. Authenticated routes:
+`GET /api/openapi.json` is the contract (OpenAPI 3.1, generated from the code with `utoipa` and committed as `server/openapi.json`; `UPDATE_OPENAPI=1 cargo test -p tailsa-server committed_openapi_json` refreshes it, and the test fails when it is stale). The older hand-written `GET /api/openapi.yaml` is gone (it described 15 paths and was not kept in sync); `/api/openapi.json` is the only contract. Read routes accept a bearer token or, from the same origin, a signed-in browser session (`__Host-tl_session`) whose setup is complete; with a session, anything but GET/HEAD also needs `X-CSRF-Token` from `GET /api/v1/me`. The WebSocket stays token-only. Authenticated routes:
 
 * `GET /api/v1/info` returns `api_version` (major, currently 2), `server_version`, `server_revision` (git sha from the `TESLA_LOGGER_REVISION` build argument)
 * `GET /api/v1/me` (session only) returns the user name, the admin flag, the last opened vehicle and the CSRF token (`sudo` is deprecated and always false)
@@ -105,7 +105,7 @@ MapLibre positions its canvas with style attributes, so the page policy allows `
 
 ```bash
 export DATABASE_URL=postgres://tesla:tesla@127.0.0.1:5432/tesla_logger
-cargo test -p tesla-logger
+cargo test -p tailsa-server
 ```
 
 Database tests create throwaway databases and skip when `DATABASE_URL` is unset outside CI.

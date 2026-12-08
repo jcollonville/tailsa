@@ -444,7 +444,7 @@ pub async fn fetch_tile(dir: &Path, base: &str, id: TileId) -> Result<PathBuf, A
     }
     let url = tile_url(base, id);
     let client = reqwest::Client::builder()
-        .user_agent("tesla-logger/fetch-dem")
+        .user_agent("tailsa-server/fetch-dem")
         .redirect(reqwest::redirect::Policy::limited(3))
         .timeout(std::time::Duration::from_secs(60))
         .build()

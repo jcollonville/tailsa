@@ -6,7 +6,7 @@ WORKDIR /src
 ARG TESLA_LOGGER_REVISION=unknown
 ENV TESLA_LOGGER_REVISION=${TESLA_LOGGER_REVISION}
 COPY . .
-RUN cargo build --release --locked -p tesla-logger
+RUN cargo build --release --locked -p tailsa-server
 
 FROM debian:bookworm-slim
 # Client only, from the signed PostgreSQL repo, so it matches the Postgres 17 server.
@@ -25,12 +25,14 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --create-home --home-dir /data logger \
     && chown -R logger:logger /data
-COPY --from=build /src/target/release/tesla-logger /usr/local/bin/tesla-logger
+COPY --from=build /src/target/release/tailsa-server /usr/local/bin/tailsa-server
+# Former name, kept for existing compose files and scripts (healthcheck, `exec … tesla-logger …`).
+RUN ln -s tailsa-server /usr/local/bin/tesla-logger
 USER logger
 WORKDIR /data
 EXPOSE 4000
 ENV TESLA_LISTEN_ADDR=0.0.0.0:4000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD ["tesla-logger", "healthcheck", "--url", "http://127.0.0.1:4000/healthz"]
-ENTRYPOINT ["tesla-logger"]
+    CMD ["tailsa-server", "healthcheck", "--url", "http://127.0.0.1:4000/healthz"]
+ENTRYPOINT ["tailsa-server"]
 CMD ["serve"]

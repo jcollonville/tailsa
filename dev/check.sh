@@ -4,10 +4,10 @@
 #   dev/check.sh
 #   dev/check.sh --skip-docker
 #   dev/check.sh --skip-msrv
-#   dev/check.sh --skip-ui
+#   dev/check.sh --skip-ha     (--skip-ui: former name)
 #   dev/check.sh --skip-web
 #
-# tesla-logger database tests need DATABASE_URL and a role that can CREATE
+# tailsa-server database tests need DATABASE_URL and a role that can CREATE
 # DATABASE. CI uses postgres://tesla:tesla@localhost:5432/tesla_logger
 # (Postgres 17). If it is unset, those tests skip outside CI; this script
 # then exits non-zero, because that is weaker than CI.
@@ -24,7 +24,7 @@ for arg in "$@"; do
   case "$arg" in
     --skip-docker) SKIP_DOCKER=1 ;;
     --skip-msrv) SKIP_MSRV=1 ;;
-    --skip-ui) SKIP_UI=1 ;;
+    --skip-ha|--skip-ui) SKIP_UI=1 ;;
     --skip-web) SKIP_WEB=1 ;;
     -h|--help)
       sed -n '2,17p' "$0"
@@ -45,7 +45,7 @@ need cargo
 need rustc
 
 if [ -z "${DATABASE_URL:-}" ]; then
-  die "DATABASE_URL is unset; tesla-logger database tests would skip. Export the CI fixture (postgres://tesla:tesla@localhost:5432/tesla_logger) or the dev/up.sh URL (postgres://tesla_logger:tesla-logger-dev@127.0.0.1:55432/tesla_logger)."
+  die "DATABASE_URL is unset; tailsa-server database tests would skip. Export the CI fixture (postgres://tesla:tesla@localhost:5432/tesla_logger) or the dev/up.sh URL (postgres://tesla_logger:tesla-logger-dev@127.0.0.1:55432/tesla_logger)."
 fi
 
 # --- fmt, clippy, test, docs ------------------------------------------------
@@ -74,12 +74,12 @@ fi
 
 # --- ui ---------------------------------------------------------------------
 if [ "$SKIP_UI" -eq 0 ]; then
-  step "ui package"
+  step "ha package"
   need npm "Node.js 22 or newer (CI uses 22)"
-  (cd ui && npm ci && npm test && npm run build)
-  git diff --exit-code -- ui/dist
+  (cd ha && npm ci && npm test && npm run build)
+  git diff --exit-code -- ha/dist
 else
-  step "ui package (skipped)"
+  step "ha package (skipped)"
 fi
 
 # --- web (Tailsa) -----------------------------------------------------------
@@ -105,17 +105,17 @@ if [ "$SKIP_DOCKER" -eq 0 ]; then
   need docker
   revision="$(git rev-parse HEAD)"
   if docker buildx version >/dev/null 2>&1; then
-    docker buildx build --load -t tesla-logger:ci -f server/Dockerfile \
+    docker buildx build --load -t tailsa-server:ci -f server/Dockerfile \
       --build-arg "TESLA_LOGGER_REVISION=${revision}" .
   else
-    docker build -t tesla-logger:ci -f server/Dockerfile \
+    docker build -t tailsa-server:ci -f server/Dockerfile \
       --build-arg "TESLA_LOGGER_REVISION=${revision}" .
   fi
-  docker run --rm --entrypoint /bin/sh tesla-logger:ci -c '! test -e /usr/share/tailsa/web'
+  docker run --rm --entrypoint /bin/sh tailsa-server:ci -c '! test -e /usr/share/tailsa/web'
   pin="ghcr.io/jcollonville/tailsa-web@sha256:$(printf '0%.0s' $(seq 64))"
   dir="$(mktemp -d)"; cp deploy/docker-compose.yml "$dir"; : > "$dir/.env"
   ! TESLA_DOMAIN=tesla.example.com POSTGRES_PASSWORD=ci docker compose -f "$dir/docker-compose.yml" config -q 2>/dev/null
-  TESLA_DOMAIN=tesla.example.com POSTGRES_PASSWORD=ci TAILSA_WEB_IMAGE="$pin" TESLA_LOGGER_VERSION=sha-ci \
+  TESLA_DOMAIN=tesla.example.com POSTGRES_PASSWORD=ci TAILSA_WEB_IMAGE="$pin" TAILSA_SERVER_VERSION=sha-ci \
     docker compose -f "$dir/docker-compose.yml" config -q
   rm -rf "$dir"
   sh -n deploy/install.sh

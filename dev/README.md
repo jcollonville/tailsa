@@ -7,7 +7,7 @@ Rust, Node.js 22 or newer, curl and Docker (or a Postgres you already run).
 Tailsa is `web/` in this repository.
 
 ```bash
-dev/up.sh       # Postgres + tesla-logger + Tailsa (Vite); Ctrl-C stops them
+dev/up.sh       # Postgres + tailsa-server + Tailsa web (Vite); Ctrl-C stops them
 dev/seed.sh     # in another terminal: test data and two users
 ```
 
@@ -28,9 +28,9 @@ environment.
 | `DB_IMAGE`, `DB_CONTAINER` | `postgres:17`, `tesla-logger-dev-db` | Container image and name |
 | `DATABASE_URL` | built from the above | Connection string given to the server |
 | `STOP_DB_ON_EXIT` | `false` | Stop the container on exit (the data stays in `.dev/pgdata`) |
-| `SERVER_HOST`, `SERVER_PORT` | `127.0.0.1`, `4000` | tesla-logger listen address |
+| `SERVER_HOST`, `SERVER_PORT` | `127.0.0.1`, `4000` | tailsa-server listen address |
 | `CARGO_PROFILE` | `dev` | `dev` or `release` build |
-| `RUST_LOG` | `info,tesla_logger=debug` | Server log filter |
+| `RUST_LOG` | `info,tailsa_server=debug` | Server log filter |
 | `FRONT_MODE` | `vite` | `vite` (hot reload, proxied to the server), `dist` (built and served by the server) or `none` |
 | `TAILSA_DIR` | `web` | Tailsa sources |
 | `WEB_HOST`, `WEB_PORT` | `localhost`, `5173` | Vite address |

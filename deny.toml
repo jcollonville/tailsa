@@ -37,7 +37,7 @@ allow = [
 
 # The libraries stay MIT OR Apache-2.0. The server is a separate AGPL program.
 exceptions = [
-    { allow = ["AGPL-3.0-only", "AGPL-3.0"], crate = "tesla-logger" },
+    { allow = ["AGPL-3.0-only", "AGPL-3.0"], crate = "tailsa-server" },
 ]
 
 [bans]

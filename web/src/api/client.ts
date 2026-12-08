@@ -387,7 +387,7 @@ export function createApi(options: ApiOptions = {}) {
       });
       if (response.status === 401) throw new AuthRequiredError();
       if (!response.ok || data === undefined) throw refusal(response.status, error?.error ?? response.statusText);
-      return { blob: data, filename: attachmentName(response, "tesla-logger.sql") };
+      return { blob: data, filename: attachmentName(response, "tailsa.sql") };
     },
     me: async () => {
       const me = await unwrap(client.GET("/api/v1/me"));

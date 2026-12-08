@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NNBSP, ago, dayLabel, duration, fmt, number, ofTheDay, place } from "./format.js";
 
-// Ported from tesla-rs ui/test/format.test.js: the same output as the console.
+// Ported from ha/test/format.test.js: the same output as the console.
 describe("format (French, as the console)", () => {
   it("formats numbers", () => {
     expect(number(1234.56, 1)).toBe(`1${NNBSP}234,6`);

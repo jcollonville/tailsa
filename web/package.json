@@ -1,8 +1,8 @@
 {
-  "name": "tailsa-app",
+  "name": "tailsa-web",
   "private": true,
   "version": "0.1.0",
-  "description": "Tailsa: web and mobile interface for the tesla-rs logger (web/ of jcollonville/tesla-rs)",
+  "description": "Tailsa web app (web/ of jcollonville/tailsa)",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "engines": {

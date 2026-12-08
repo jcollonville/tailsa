@@ -1,13 +1,13 @@
 #!/bin/sh
-# tesla-logger installer: asks a few questions, writes .env with generated secrets,
+# Tailsa installer: asks a few questions, writes .env with generated secrets,
 # then pulls and starts the stack. Safe to run again: an existing .env is kept.
 #
-#   curl -fsSLO https://raw.githubusercontent.com/jcollonville/tesla-rs/main/deploy/install.sh
+#   curl -fsSLO https://raw.githubusercontent.com/jcollonville/tailsa/main/deploy/install.sh
 #   sh install.sh
 set -eu
 
-REPO_RAW="${TESLA_LOGGER_RAW:-https://raw.githubusercontent.com/jcollonville/tesla-rs/main/deploy}"
-DIR="${TESLA_LOGGER_DIR:-$(pwd)}"
+REPO_RAW="${TAILSA_RAW:-${TESLA_LOGGER_RAW:-https://raw.githubusercontent.com/jcollonville/tailsa/main/deploy}}"
+DIR="${TAILSA_INSTALL_DIR:-${TESLA_LOGGER_DIR:-$(pwd)}}"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -56,9 +56,9 @@ TESLA_DOMAIN=$domain
 TESLA_PUBLIC_BASE_URL=https://$domain
 TESLA_TIMEZONE=$timezone
 POSTGRES_PASSWORD=$(random_hex 24)
-# Required: the logger image, e.g. sha-<full commit sha> (see the image workflow) or sha256:<digest>.
-# No default: an unpinned `latest` is never chosen for you.
-TESLA_LOGGER_VERSION=
+# Required: the server image ghcr.io/jcollonville/tailsa-server, e.g. sha-<full commit sha>
+# (see the image workflow) or sha256:<digest>. No default: an unpinned `latest` is never chosen for you.
+TAILSA_SERVER_VERSION=
 # Required: the Tailsa UI image pinned by digest, ghcr.io/jcollonville/tailsa-web@sha256:<64 hex>
 # (the "web image" workflow writes it in its run summary). A front release changes only this line.
 TAILSA_WEB_IMAGE=
@@ -69,11 +69,13 @@ fi
 mkdir -p backups
 chmod 700 backups
 
-grep -Eq '^TESLA_LOGGER_VERSION=.+' .env || die "set TESLA_LOGGER_VERSION in .env (e.g. sha-<full commit sha>); there is no default"
+# TESLA_LOGGER_VERSION is the former name, still accepted.
+grep -Eq '^(TAILSA_SERVER_VERSION|TESLA_LOGGER_VERSION)=.+' .env \
+    || die "set TAILSA_SERVER_VERSION in .env (e.g. sha-<full commit sha>); there is no default"
 grep -Eq '^TAILSA_WEB_IMAGE=ghcr\.io/jcollonville/tailsa-web@sha256:[0-9a-f]{64}$' .env \
     || die "set TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest> in .env (digest from the web image workflow summary, or: docker buildx imagetools inspect ghcr.io/jcollonville/tailsa-web:main); there is no default"
 
-say "starting tesla-logger…"
+say "starting Tailsa…"
 docker compose pull
 docker compose up -d
 

@@ -9,7 +9,7 @@
 //! public (it is printed by `keytool -list -v` and readable in any APK), so it
 //! lives here: a new signing key is a pull request, not a server setting.
 
-/// Android package of the Tailsa app (`web/android/twa-manifest.json`).
+/// Android package of the Tailsa app (`app/android/twa-manifest.json`).
 pub(crate) const PACKAGE: &str = "fr.b612.tailsa";
 
 /// SHA-256 fingerprints of the Tailsa signing certificates, upper-case `AA:BB:…`
@@ -84,7 +84,7 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/../app/android/twa-manifest.json"
         );
-        let text = std::fs::read_to_string(path).expect("web/android/twa-manifest.json");
+        let text = std::fs::read_to_string(path).expect("app/android/twa-manifest.json");
         let manifest: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
         assert_eq!(manifest["packageId"], PACKAGE);
         let listed: Vec<&str> = manifest["fingerprints"]

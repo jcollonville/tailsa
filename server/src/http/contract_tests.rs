@@ -369,7 +369,7 @@ fn committed_openapi_json_matches_the_code() {
     let committed = std::fs::read_to_string(path).unwrap_or_default();
     assert!(
         committed == generated,
-        "server/openapi.json is stale: run `UPDATE_OPENAPI=1 cargo test -p tesla-logger committed_openapi_json` and commit it"
+        "server/openapi.json is stale: run `UPDATE_OPENAPI=1 cargo test -p tailsa-server committed_openapi_json` and commit it"
     );
 }
 

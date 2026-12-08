@@ -422,8 +422,8 @@ pub(crate) mod doc {
     #[derive(OpenApi)]
     #[openapi(
         info(
-            title = "tesla-logger API",
-            description = "JSON API of the self-hosted tesla-rs logger, used by Tailsa and Home Assistant.",
+            title = "Tailsa server API",
+            description = "JSON API of the self-hosted Tailsa server, used by the Tailsa apps and Home Assistant.",
             license(name = "AGPL-3.0-only")
         ),
         paths(

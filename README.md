@@ -1,13 +1,24 @@
-# tesla-rs
+# Tailsa
 
-Unofficial Rust libraries for Tesla's [Fleet API](https://developer.tesla.com/docs/fleet-api), plus a self-hosted logger. This project is not affiliated with, endorsed by, or sponsored by Tesla, Inc.
+Self-hosted archive of drives, charges and vehicle state for Tesla cars, with its web app, Android app and Home Assistant components, plus unofficial Rust libraries for Tesla's [Fleet API](https://developer.tesla.com/docs/fleet-api). This project is not affiliated with, endorsed by, or sponsored by Tesla, Inc.
 
-The library crates are written to be reused by other programs. They do not depend on the logger. The example binaries call those crates and read the process environment. `tesla-logger` (`server/`) is a separate program: it stores drives, charges, and vehicle state in Postgres, polls the Fleet API, and can optionally receive Fleet Telemetry, and publish MQTT.
+| Folder | Component | Artifact |
+| --- | --- | --- |
+| `server/` | `tailsa-server`, the server (Rust, Postgres) | image `ghcr.io/jcollonville/tailsa-server` (also `tesla-logger` during the transition) |
+| `web/` | `tailsa-web`, the web app (Lit, TypeScript) | image `ghcr.io/jcollonville/tailsa-web` |
+| `app/` | `tailsa-app`, mobile apps (`app/android/`: Trusted Web Activity) | signed APK/AAB |
+| `ha/` | `tailsa-ha`, Home Assistant components | npm tarball (release `ha-v*`) |
+| `crates/`, `examples/` | Fleet API libraries and examples | crates |
+| `deploy/` | Compose, Caddy, `install.sh` | release files |
+
+The Home Assistant integration itself (HACS) stays in [`jcollonville/ha-tesla-logger`](https://github.com/jcollonville/ha-tesla-logger).
+
+The library crates are written to be reused by other programs. They do not depend on the logger. The example binaries call those crates and read the process environment. `tailsa-server` (`server/`) is a separate program: it stores drives, charges, and vehicle state in Postgres, polls the Fleet API, and can optionally receive Fleet Telemetry, and publish MQTT.
 
 ## Install (self-hosting)
 
 To run the logger, you do not need Rust: see [`deploy/`](deploy/README.md). One script
-sets up tesla-logger, Postgres, automatic HTTPS and daily backups on any Docker host
+sets up the Tailsa server and web app, Postgres, automatic HTTPS and daily backups on any Docker host
 (amd64 or arm64).
 
 To work on the code (Ubuntu setup, daily workflow, Tailsa deployment, and image
@@ -22,14 +33,14 @@ builds), see [CONTRIBUTING.md](CONTRIBUTING.md).
 | `crates/tesla-fleet-api` | Async Fleet API client (vehicles, live and cached data, wake, fleet status, telemetry config, charging history, partner registration) | implemented | MIT OR Apache-2.0 |
 | `crates/tesla-vehicle-command` | Virtual key, session handshake, and signed vehicle commands | implemented | MIT OR Apache-2.0 |
 | `crates/tesla-fleet-telemetry` | Fleet Telemetry protobuf decoding and mutual-TLS websocket receiver | implemented | MIT OR Apache-2.0 |
-| `server/` | `tesla-logger`, a self-hosted drive, charge, and state archive | implemented | AGPL-3.0-only |
+| `server/` | `tailsa-server`, a self-hosted drive, charge, and state archive | implemented | AGPL-3.0-only |
 | `examples/list-vehicles` | Loopback Fleet login, then a vehicle list | example | MIT OR Apache-2.0 |
 | `examples/lock-unlock` | Virtual-key `keygen`, `lock`, and `unlock` | example | MIT OR Apache-2.0 |
 | `examples/telemetry-receiver` | Print decoded Fleet Telemetry frames | example | MIT OR Apache-2.0 |
 
-`tesla-logger` is licensed separately from the libraries. See `server/README.md` and `server/LICENSE`.
+`tailsa-server` is licensed separately from the libraries. See `server/README.md` and `server/LICENSE`.
 
-`ui/` is `@jcollonville/tesla-logger-ui`, custom elements used by the Home Assistant card (`MIT OR Apache-2.0`). The Home Assistant card installs a pinned release tarball at build time. See `ui/README.md`.
+`ha/` is `@jcollonville/tailsa-ha` (formerly `@jcollonville/tesla-logger-ui`, in `ui/`), custom elements used by the Home Assistant card (`MIT OR Apache-2.0`). The Home Assistant card installs a pinned release tarball at build time. See `ha/README.md`.
 
 ## Run locally
 
@@ -41,26 +52,26 @@ For the whole stack with test data (Postgres, the server and the Tailsa web app)
 
 * Rust. `rust-toolchain.toml` pins the toolchain CI uses (1.99.1, with rustfmt and clippy). The workspace MSRV is 1.88 (`rust-version` in the root `Cargo.toml`). With rustup, the first `cargo` command in this directory installs the pinned toolchain.
 * A system linker (`cc` on Linux). The Fleet Telemetry and vehicle-command builds compile vendored protobuf with a bundled `protoc`; a system protobuf compiler is not required.
-* For `tesla-logger` only: Postgres 17 (the version in `server/docker-compose.yml` and in CI). Docker is optional and is only needed for Compose, or if you want Postgres in a container.
+* For `tailsa-server` only: Postgres 17 (the version in `server/docker-compose.yml` and in CI). Docker is optional and is only needed for Compose, or if you want Postgres in a container.
 * The examples need outbound HTTPS to Tesla. They do not need Postgres or Docker.
 
 ### Clone
 
 ```bash
-git clone https://github.com/jcollonville/tesla-rs.git
-cd tesla-rs
+git clone https://github.com/jcollonville/tailsa.git
+cd tailsa
 ```
 
 | Path | What it is |
 | --- | --- |
 | `crates/` | Library crates |
 | `examples/` | `list-vehicles`, `lock-unlock`, `telemetry-receiver` |
-| `server/` | `tesla-logger` binary, SQL migrations, `Dockerfile`, `docker-compose.yml`, `.env.example` |
-| `server/migrations/` | Applied by the `tesla-logger` binary at startup. There is no separate migrate command |
+| `server/` | `tailsa-server` binary, SQL migrations, `Dockerfile`, `docker-compose.yml`, `.env.example` |
+| `server/migrations/` | Applied by the `tailsa-server` binary at startup. There is no separate migrate command |
 
 ### Environment files
 
-Cargo does not load a `.env` file. The example binaries call `std::env::var` and never read a dotenv file. `tesla-logger` does read one, with its own parser (see below).
+Cargo does not load a `.env` file. The example binaries call `std::env::var` and never read a dotenv file. `tailsa-server` does read one, with its own parser (see below).
 
 `.env` is listed in `.gitignore`, so a file with that name is not committed. `*.pem` and `*.key` are ignored too. Token JSON files are not ignored; do not commit them.
 
@@ -78,7 +89,7 @@ cargo run -p list-vehicles
 
 `source .env` reads the file in the current directory. From the repository root, a file saved at `server/.env` is loaded with `source server/.env`.
 
-`tesla-logger` also reads a dotenv file on its own. The path is `TESLA_LOGGER_ENV_FILE`, or `.env` in the current directory when that variable is unset. A missing file is ignored. The parser:
+`tailsa-server` also reads a dotenv file on its own. The path is `TESLA_LOGGER_ENV_FILE`, or `.env` in the current directory when that variable is unset. A missing file is ignored. The parser:
 
 * skips blank lines and lines starting with `#`
 * accepts an `export ` prefix
@@ -105,7 +116,7 @@ Register every redirect URI you will actually use. The examples and the logger u
 | --- | --- |
 | `list-vehicles` and `lock-unlock`, default port | `http://127.0.0.1:8734/callback` |
 | Same examples with `TESLA_CALLBACK_PORT` or `TESLA_REDIRECT_URI` set | That exact URI. The default shape is `http://127.0.0.1:{port}/callback` |
-| `tesla-logger` Fleet login | `https://<TESLA_DOMAIN>/auth/callback` |
+| `tailsa-server` Fleet login | `https://<TESLA_DOMAIN>/auth/callback` |
 
 The logger always builds that Fleet redirect as `https://` plus `TESLA_DOMAIN` plus `/auth/callback`. `TESLA_PUBLIC_BASE_URL` does not change it.
 
@@ -191,7 +202,7 @@ Usage is `lock-unlock [keygen|lock|unlock]`. When the token file has no tokens, 
 
 ### Run `telemetry-receiver`
 
-This example is separate from `tesla-logger`'s `TELEMETRY_*` settings. It prints decoded frames and does not store them.
+This example is separate from `tailsa-server`'s `TELEMETRY_*` settings. It prints decoded frames and does not store them.
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
@@ -209,9 +220,9 @@ cargo run -p telemetry-receiver
 
 The Tesla CA bundles are the ones shipped with the reference server. This example does not prove that a live vehicle certificate chains to them.
 
-### Run tesla-logger
+### Run tailsa-server
 
-`tesla-logger` listens for HTTP, migrates Postgres, polls the Fleet API, and serves the status UI. It does not terminate TLS. Fleet login's redirect is still `https://<TESLA_DOMAIN>/auth/callback`, so a browser can finish that login only when an HTTPS front end for `TESLA_DOMAIN` forwards to this process (including `/.well-known/appspecific/com.tesla.3p.public-key.pem`). Tailsa, the API, `/healthz` and that public-key path are served on `TESLA_LISTEN_ADDR` over HTTP.
+`tailsa-server` listens for HTTP, migrates Postgres, polls the Fleet API, and serves the status UI. It does not terminate TLS. Fleet login's redirect is still `https://<TESLA_DOMAIN>/auth/callback`, so a browser can finish that login only when an HTTPS front end for `TESLA_DOMAIN` forwards to this process (including `/.well-known/appspecific/com.tesla.3p.public-key.pem`). Tailsa, the API, `/healthz` and that public-key path are served on `TESLA_LISTEN_ADDR` over HTTP.
 
 #### Logger environment
 
@@ -277,7 +288,7 @@ Optional:
 | `NOTIFY_LANGUAGE` | `en` | Language of the notification title and message: `en` or `fr` |
 | `NOMINATIM_ENABLED` | `true` | Reverse geocoding. The URL must be `https` when enabled |
 | `NOMINATIM_URL` | `https://nominatim.openstreetmap.org` | Nominatim base URL |
-| `NOMINATIM_CONTACT` | unset | Included in the User-Agent: `tesla-logger/0.1 (self-hosted; …)` |
+| `NOMINATIM_CONTACT` | unset | Included in the User-Agent: `tailsa-server/0.1 (self-hosted; …)` |
 | `NOMINATIM_MIN_INTERVAL_MS` | `1100` | Minimum delay between Nominatim requests |
 | `CAR_RENDERS_ENABLED` | `true` | Official Tesla car pictures on the overview and at `GET /api/v1/vehicles/{id}/car.png` (read token, numeric vehicle id). The server fetches each one once from `static-assets.tesla.com` (option codes only, no VIN) and serves it from the `car-renders` folder next to `TESLA_TOKEN_STORE_PATH`; the browser never contacts Tesla. `false` keeps the drawn silhouettes and the API returns 404 |
 | `MQTT_ENABLED` | `false` | Home Assistant discovery over plain MQTT |
@@ -303,7 +314,7 @@ Optional:
 | `TESLA_TIMEZONE` | `Europe/Paris` | IANA zone for `/api/v1/vehicles/{id}/stats/series` bucket boundaries. ISO weeks start on Monday |
 | `ENERGY_PRICE_PER_KWH` | unset | Used as `charges.cost` when that column is null, for `charge_cost` and `cost_per_km` |
 
-`POSTGRES_PASSWORD` is read by Docker Compose, not by `tesla-logger`. `TESLAMATE_DATABASE_URL` is read only by the `import-teslamate` subcommand.
+`POSTGRES_PASSWORD` is read by Docker Compose, not by `tailsa-server`. `TESLAMATE_DATABASE_URL` is read only by the `import-teslamate` subcommand.
 
 Booleans and integers that are unset use the defaults. An empty value in the dotenv file is treated as unset.
 
@@ -351,10 +362,10 @@ TELEMETRY_ENABLED=false
 Migrations are compiled into the binary (`server/migrations/`) and run when the server starts, before it accepts connections. `import-teslamate` migrates the destination database as well.
 
 ```bash
-TESLA_LOGGER_ENV_FILE=server/.env cargo run -p tesla-logger
+TESLA_LOGGER_ENV_FILE=server/.env cargo run -p tailsa-server
 ```
 
-That is the `serve` command. `cargo run -p tesla-logger -- serve` is the same. The process logs `fleet data source` with `data_source=polling` or `data_source=telemetry`, and the socket address. Stop it with Ctrl-C.
+That is the `serve` command. `cargo run -p tailsa-server -- serve` is the same. The process logs `fleet data source` with `data_source=polling` or `data_source=telemetry`, and the socket address. Stop it with Ctrl-C.
 
 #### Fleet Telemetry (optional)
 
@@ -390,7 +401,7 @@ From the repository root, with `server/.env` filled in from `server/.env.example
 docker compose -f server/docker-compose.yml up -d --build
 ```
 
-Compose reads `server/.env` (the `env_file` path is relative to the compose file). For the `tesla-logger` service it overrides:
+Compose reads `server/.env` (the `env_file` path is relative to the compose file). For the `tesla-logger` service (the Tailsa server; the service keeps its former name) it overrides:
 
 | Variable | Value inside the container |
 | --- | --- |
@@ -413,66 +424,66 @@ docker compose -f server/docker-compose.yml down
 
 To publish a different host port, change the left-hand side of `4000:4000` in the compose file. The process inside the container still listens on `4000` unless you also change the `TESLA_LISTEN_ADDR` override.
 
-The image build is `server/Dockerfile` (Rust 1.99.1, then a Debian slim runtime). Published images are `ghcr.io/jcollonville/tesla-logger` on `main` and on version tags.
+The image build is `server/Dockerfile` (Rust 1.99.1, then a Debian slim runtime). Published images are `ghcr.io/jcollonville/tailsa-server` on `main` and on version tags.
 
 Import from an existing TeslaMate database (read-only role) is documented in `server/README.md`. `import-tesla-mate` is an alias of `import-teslamate`.
 
 Recompute stored ends of closed drives. The end becomes the first exact 0 km/h sample of the final zero run; later samples of that run are detached and not deleted. A missing speed inside the run does not move the start and does not break the run. A drive with no 0 km/h sample, or a 0 km/h sample followed by movement, is left unchanged. The command is not run by `serve`. Without `--apply` it only prints counts and drive ids (no coordinates, VIN, or secrets). Positions that already have a null `drive_id` are not attached again. Each drive is one transaction, and a second `--apply` changes nothing.
 
 ```bash
-cargo run -p tesla-logger -- repair-drive-ends
-cargo run -p tesla-logger -- repair-drive-ends --apply
+cargo run -p tailsa-server -- repair-drive-ends
+cargo run -p tailsa-server -- repair-drive-ends --apply
 ```
 
 Rebuild one drive from positions that a discard left without a drive (`drive_id` is null). The window is given in RFC 3339 and is at most 24 hours. The command refuses a window that overlaps an existing drive of the vehicle or holds fewer than two detached positions. The drive takes the source of its first position, and its summary and end come from the same code that closes live drives. Without `--apply` it runs in a read-only transaction and only prints counts (no coordinates, VIN, or secrets). With `--apply` everything is one transaction; start and end addresses are then looked up with the configured Nominatim settings, best effort.
 
 ```bash
-cargo run -p tesla-logger -- rebuild-drive --vehicle-id 1 --from 2026-01-01T10:00:00Z --to 2026-01-01T10:20:00Z
-cargo run -p tesla-logger -- rebuild-drive --vehicle-id 1 --from 2026-01-01T10:00:00Z --to 2026-01-01T10:20:00Z --apply
+cargo run -p tailsa-server -- rebuild-drive --vehicle-id 1 --from 2026-01-01T10:00:00Z --to 2026-01-01T10:20:00Z
+cargo run -p tailsa-server -- rebuild-drive --vehicle-id 1 --from 2026-01-01T10:00:00Z --to 2026-01-01T10:20:00Z --apply
 ```
 
 Merge the live charges that start in a window into the oldest one, for a charge that an earlier version split into several rows. The window is RFC 3339 and at most 24 hours. The command refuses an open charge, a pause between two charges longer than 10 minutes, and a drive inside the charges. The other rows are soft-deleted (`deleted_at`, with a note naming the kept charge): their samples are copied to the kept charge and their positions, plus the detached points in the pauses, are attached to it. Energy comes from the charge energy counter, or else from the charger power integrated over time; the position is the last fix up to the end of the charge. Without `--apply` it runs in a read-only transaction and only prints ids, times, energy and state of charge (no coordinates, VIN, or secrets). A second `--apply` only recomputes the summary.
 
 ```bash
-cargo run -p tesla-logger -- rebuild-charge --vehicle-id 1 --from 2026-01-01T01:25:00Z --to 2026-01-01T03:55:00Z
-cargo run -p tesla-logger -- rebuild-charge --vehicle-id 1 --from 2026-01-01T01:25:00Z --to 2026-01-01T03:55:00Z --apply
+cargo run -p tailsa-server -- rebuild-charge --vehicle-id 1 --from 2026-01-01T01:25:00Z --to 2026-01-01T03:55:00Z
+cargo run -p tailsa-server -- rebuild-charge --vehicle-id 1 --from 2026-01-01T01:25:00Z --to 2026-01-01T03:55:00Z --apply
 ```
 
 Re-derive the start of closed drives that have neither a start geofence nor a start address (shown as "Lieu inconnu"). After sleep, Fleet Telemetry reconnects with gear and speed before any `Location`, so such a drive opened without a fix. Its start becomes the last stored fix before the drive (where the car was parked) when that fix is within 1 km of the drive's first fix; otherwise the first fix. The geofence is set from that place. Live drives use the same rule since this fix. Without `--apply` it runs in a read-only transaction and only prints drive ids, start times, the distance moved and the geofence name (no coordinates, VIN, or secrets). With `--apply` everything is one transaction; start addresses are then looked up with the configured Nominatim settings, best effort. A second `--apply` skips the starts that now have a geofence.
 
 ```bash
-cargo run -p tesla-logger -- repair-drive-starts
-cargo run -p tesla-logger -- repair-drive-starts --apply
+cargo run -p tailsa-server -- repair-drive-starts
+cargo run -p tailsa-server -- repair-drive-starts --apply
 ```
 
 Delete unattached `positions` rows that have no coordinates (idle telemetry resends of SoC, odometer or gear). Rows attached to a drive or a charge are never deleted, even when their coordinates are null: those are mid-session samples. The command is not run by `serve`. Without `--apply` it runs in a read-only transaction and only prints counts (no coordinates, VIN, or secrets). A second `--apply` deletes nothing.
 
 ```bash
-cargo run -p tesla-logger -- prune-empty-positions
-cargo run -p tesla-logger -- prune-empty-positions --apply
+cargo run -p tailsa-server -- prune-empty-positions
+cargo run -p tailsa-server -- prune-empty-positions --apply
 ```
 
 Fill the missing temperature averages (`outside_temp_avg_c`, `inside_temp_avg_c`) of closed drives from their points, with the same mean as the drive close. Only drives whose points carry a temperature get one: drives recorded by the retired Owner stream, or by Fleet Telemetry before `InsideTemp` and `OutsideTemp` were subscribed, have none and stay empty. An existing average (for example one imported from TeslaMate) is never replaced, and open drives are left to the logger. Drives are written in batches of `--batch` (default 200), each in its own transaction with a 5 s lock timeout. Without `--apply` it runs in a read-only transaction and only prints counts. A second `--apply` writes nothing.
 
 ```bash
-cargo run -p tesla-logger -- fill-drive-temps
-cargo run -p tesla-logger -- fill-drive-temps --apply
+cargo run -p tailsa-server -- fill-drive-temps
+cargo run -p tailsa-server -- fill-drive-temps --apply
 ```
 
 Fill missing altitudes from local HGT tiles, then missing drive gain and loss, on the same model. Only **drive** positions whose `elevation_m` is still empty and that have coordinates are looked up (`drive_id IS NOT NULL`); an existing value is never replaced. Writes go by batches of drives (`WHERE drive_id = ANY($1) AND elevation_m IS NULL`), so they can use `positions_drive_time_idx`. Gain and loss are written only when both are empty, using a 3 m hysteresis against the last accepted altitude, ignoring a single step of 100 m or more (a 2000 % grade over 5 m, typical of a void or a tile seam), and adopting a new reference after two consecutive jumps on the same side without counting them, so a gap then a resume 120 m higher does not freeze the rest of the drive. Tiles are never downloaded at runtime or by this command. Without `--apply` the command only prints counts (drive positions missing elevation, how many of those have a local tile, drives missing gain/loss, how many of those can already be filled, and how many could be filled after the positions are written — `after filling positions: up to N drives`). With `--apply`, write in batches of `--batch` (default 200) drives, each in its own transaction with a 5 s lock timeout. With `--only-missing-gain`, both the position fill and the gain/loss update are limited to closed, not-deleted drives whose gain and loss are both still empty (and that have at least one point without altitude). Other drives are left untouched, including scattered empty points on drives that already have an elevation gain. Without the flag the command still considers every drive position with an empty altitude. Jean should approve a `--apply` after a database dump.
 
 ```bash
-cargo run -p tesla-logger -- fill-drive-elevation
-cargo run -p tesla-logger -- fill-drive-elevation --only-missing-gain
-cargo run -p tesla-logger -- fill-drive-elevation --only-missing-gain --apply
+cargo run -p tailsa-server -- fill-drive-elevation
+cargo run -p tailsa-server -- fill-drive-elevation --only-missing-gain
+cargo run -p tailsa-server -- fill-drive-elevation --only-missing-gain --apply
 ```
 
 Download SRTM-style HGT tiles into `TESLA_DEM_DIR` (default `data/dem`, or `/data/dem` in the Compose image). The logger never fetches tiles on its own: `fetch-dem` is the only download path. Pass tile names (`N48E002`), or `--bbox LAT_MIN,LON_MIN,LAT_MAX,LON_MAX`. `--from-drives` only prints the names of tiles that cover existing drive points (no coordinates, no download); pass that list back to `fetch-dem` afterwards. Files come from the public AWS Open Data Terrain Tiles bucket (`TESLA_DEM_BASE_URL`, default `https://s3.amazonaws.com/elevation-tiles-prod/skadi`), as gzip skadi HGT. After decompression the size must be 3601² or 1201² × 2 bytes, or the file is rejected. Writes are atomic. See [Tilezen/joerd attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md): Terrain Tiles combine SRTM, EU-DEM and other public sources.
 
 ```bash
-cargo run -p tesla-logger -- fetch-dem --from-drives
-cargo run -p tesla-logger -- fetch-dem N48E002 N48E003
-cargo run -p tesla-logger -- fetch-dem --bbox 48,2,49,3
+cargo run -p tailsa-server -- fetch-dem --from-drives
+cargo run -p tailsa-server -- fetch-dem N48E002 N48E003
+cargo run -p tailsa-server -- fetch-dem --bbox 48,2,49,3
 ```
 
 ### Check the setup
@@ -490,7 +501,7 @@ A healthy process prints `ok`. If Postgres is down the status is `503` and the b
 The same check as a one-shot command, against the default URL `http://127.0.0.1:4000/healthz`:
 
 ```bash
-cargo run -p tesla-logger -- healthcheck
+cargo run -p tailsa-server -- healthcheck
 ```
 
 `healthcheck` does not load the rest of the configuration.
@@ -523,7 +534,7 @@ A successful run prints one line per vehicle (`name`, VIN, state) or `no vehicle
 | What you see | What it means |
 | --- | --- |
 | `error: environment variable not found` from `list-vehicles`, `lock-unlock`, or `telemetry-receiver` | A required variable is unset. `std::env::var` does not include the name. For `list-vehicles` the required names are `TESLA_CLIENT_ID` and `TESLA_CLIENT_SECRET`. Loading `.env` with `source` is required; `cargo run` does not do it. |
-| `error: missing environment variable TESLA_…` from `tesla-logger` | That variable is absent or empty after dotenv parsing. The name is in the message. |
+| `error: missing environment variable TESLA_…` from `tailsa-server` | That variable is absent or empty after dotenv parsing. The name is in the message. |
 | `error: unknown fleet api region` | `TESLA_REGION` is not `na`, `eu`, `cn`, or one of the aliases above. |
 | `sign in again with TESLA_REGION set to the account region` | The token was minted for the default or configured region and that Fleet host rejected it. Set `TESLA_REGION` to the account region and sign in again. |
 | Browser never hits the loopback callback, then `error: timed out waiting for the oauth callback` | The redirect URI is not the one registered on the application, or nothing reached `http://127.0.0.1:{port}/callback` within 300 seconds. |
@@ -559,10 +570,10 @@ Local setup, daily workflow, migrations, Tailsa deployment, and image builds: [C
 * MSRV 1.88 (`rust-version` in the workspace)
 * `rust-toolchain.toml` pins the current stable toolchain used by CI (1.99.1)
 
-Tests use a local mock server and do not call Tesla. `tesla-logger` database tests create throwaway databases and skip when `DATABASE_URL` is unset outside CI. CI sets `DATABASE_URL=postgres://tesla:tesla@localhost:5432/tesla_logger` against Postgres 17. That role is the test fixture; the Compose file uses a different role, `tesla_logger`.
+Tests use a local mock server and do not call Tesla. `tailsa-server` database tests create throwaway databases and skip when `DATABASE_URL` is unset outside CI. CI sets `DATABASE_URL=postgres://tesla:tesla@localhost:5432/tesla_logger` against Postgres 17. That role is the test fixture; the Compose file uses a different role, `tesla_logger`.
 
 ## License
 
 Library crates are dual-licensed under `MIT OR Apache-2.0`. Copyright 2026 Jean Collonvillé.
 
-`tesla-logger` is `AGPL-3.0-only`.
+`tailsa-server` is `AGPL-3.0-only`.

@@ -57,7 +57,7 @@ function serviceWorker(): Plugin {
 
 const devServer = process.env["TAILSA_DEV_SERVER"] ?? "http://127.0.0.1:4000";
 
-// Served by the tesla-rs server at the root. The build must not need any inline
+// Served at the root of the Tailsa origin. The build must not need any inline
 // script or style: the server CSP is `script-src 'self' 'nonce-…'; style-src 'self'`.
 export default defineConfig({
   base: "/",
@@ -76,7 +76,7 @@ export default defineConfig({
   server: {
     proxy: {
       // Keep the browser Host (e.g. localhost:5174). A string target would set
-      // changeOrigin: true, rewrite Host to the backend, and tesla-rs would reject
+      // changeOrigin: true, rewrite Host to the backend, and the server would reject
       // POSTs as cross-origin (Origin still points at the Vite page).
       "/api": { target: devServer, changeOrigin: false },
       "/tiles": { target: devServer, changeOrigin: false },

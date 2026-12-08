@@ -1,7 +1,7 @@
 # Tailsa
 
-Web and mobile interface for the self-hosted tesla-rs logger (formerly "Tesla Logger" console). It lives in
-`web/` of [jcollonville/tesla-rs](https://github.com/jcollonville/tesla-rs); it was imported from
+Web interface of Tailsa, the self-hosted Tesla drive and charge archive (formerly the "Tesla Logger" console).
+It lives in `web/` of [jcollonville/tailsa](https://github.com/jcollonville/tailsa); it was imported from
 `jcollonville/tailsa-app` (to be archived) with its history.
 
 Tailsa is a Lit + TypeScript single-page app. Its build is published as a standalone, hardened
@@ -70,7 +70,7 @@ no longer looks like production.
 - Tyres (`/v/{id}/tyres`, `src/lib/tyres.ts`): the overview's tyres card opens the page. It reads
   `live.tyres_bar` (bar, one value per wheel), `live.tyres_detail` (per wheel: time of the last
   measure and the car's soft/hard warnings; recommended cold pressure per axle) and the car's
-  `updated_at` from the summary. `tyres_detail` is null from a server that predates tesla-rs
+  `updated_at` from the summary. `tyres_detail` is null from a server that predates
   migration `0023` or before the car reports it: the page then drops those lines and keeps the rest.
   Tesla's compositor has no top view, so the car is drawn in `screen-tyres.ts`. State per wheel is
   shown by icon and text, not colour alone: low (more than 0.2 bar under the axle's recommended
@@ -104,4 +104,4 @@ On `main`, a commit that changes the app runs the `web image` workflow (`.github
 at the repository root): it pushes `ghcr.io/jcollonville/tailsa-web` (tags `main` and the full commit sha)
 and writes the index digest to the run summary. Deploy it with `TAILSA_WEB_IMAGE=<image>@<digest>` in the
 host's `.env`. A change that touches the API and the app is one pull request; deploy the logger first.
-The Android app: `docs/android.md`, workflow `.github/workflows/android.yml`.
+The Android app wraps this web app: `app/android/` at the repository root (`app/README.md`).

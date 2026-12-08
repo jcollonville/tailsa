@@ -12,7 +12,6 @@ import type {
   DriveDetail,
   DriveRow,
   DriveTotals,
-  Info,
   Me,
   Security,
   Session,
@@ -26,7 +25,15 @@ import type {
   Wheels,
 } from "../api/client.js";
 
-export const info: Info = { api_version: 2, server_version: "0.1.0", server_revision: "test" };
+/**
+ * Deliberately not typed `Info`: it must satisfy the logger contract both before and after
+ * `api_minor` joined it (the contract CI job runs against the latest logger).
+ */
+export const info = { api_version: 2, api_minor: 0, server_version: "0.1.0", server_revision: "test" };
+export const infoOf = (changes: { api_version?: number; api_minor?: number; server_version?: string } = {}) => ({
+  ...info,
+  ...changes,
+});
 export const me: Me = { username: "demo", admin: false, sudo: false, last_vehicle: 1, csrf: "csrf-test" };
 export const session: Session = {
   signed_in: true,

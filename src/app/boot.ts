@@ -1,6 +1,7 @@
 import {
   AuthRequiredError,
   compatibility,
+  minorWarning,
   totpRequired,
   type Info,
   type Me,
@@ -9,7 +10,7 @@ import {
   type Vehicle,
 } from "../api/client.js";
 import { t } from "../i18n/i18n.js";
-import { API_VERSION } from "../api/version.js";
+import { API_MINOR, API_VERSION } from "../api/version.js";
 
 export interface BootApi {
   setup(): Promise<Needs | null>;
@@ -26,15 +27,16 @@ export type BootState =
   | { kind: "setup"; session: Session }
   | { kind: "incompatible"; message: string }
   | { kind: "error"; message: string }
-  | { kind: "ready"; info: Info; me: Me; vehicles: Vehicle[] };
+  | { kind: "ready"; info: Info; me: Me; vehicles: Vehicle[]; warning?: string };
 
 /**
  * Startup: first-run install when the setup API says so, then who is signed in
  * (`/api/v1/session` answers without a session), then the version check through
  * `/api/v1/info`, then the user and the vehicles. Without a session, `info()` is
  * still tried once: a remembered device renews the session there (see `createApi`).
+ * A logger on the right major but older than `requiredMinor` only adds a `warning`.
  */
-export async function boot(api: BootApi): Promise<BootState> {
+export async function boot(api: BootApi, requiredMinor: number = API_MINOR): Promise<BootState> {
   try {
     try {
       const needs = await api.setup();
@@ -61,7 +63,8 @@ export async function boot(api: BootApi): Promise<BootState> {
     const compat = compatibility(info, API_VERSION);
     if (!compat.ok) return { kind: "incompatible", message: compat.message };
     const [me, vehicles] = await Promise.all([api.me(), api.vehicles()]);
-    return { kind: "ready", info, me, vehicles };
+    const warning = minorWarning(info, requiredMinor);
+    return { kind: "ready", info, me, vehicles, ...(warning === null ? {} : { warning }) };
   } catch (error) {
     if (error instanceof AuthRequiredError) return { kind: "login", totp_required: true };
     return { kind: "error", message: t("common.errOffline") };

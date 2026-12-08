@@ -325,6 +325,14 @@ export class TailsaApp extends LitElement {
         font-size: var(--ts-text-sm);
         font-weight: 550;
       }
+      .compat-banner {
+        margin: var(--ts-space-2) var(--ts-gutter) 0;
+        padding: 10px 16px;
+        border-radius: var(--ts-radius);
+        background: var(--ts-dc-soft);
+        color: var(--ts-text);
+        font-size: var(--ts-text-sm);
+      }
       .link-banner.ok {
         background: var(--ts-charge-soft);
       }
@@ -828,12 +836,18 @@ export class TailsaApp extends LitElement {
       <a class="skip-link" href="#contenu" @click=${this.skipToMain}>${t("nav.skip")}</a>
       <header>${this.header()}</header>
       ${this.mobileBar()}
-      ${this.linkBanner()}
+      ${this.linkBanner()}${this.compatBanner()}
       <main id="contenu" tabindex="-1">
         ${this.crumb()}${this.flash === "" ? nothing : html`<p class="flash notice" role="status">${this.flash}</p>`}${this.body()}
       </main>
       <p class="visually-hidden" role="status" aria-live="polite">${this.announce}</p>
     `;
+  }
+
+  /** Logger older than the API minor this build needs: informs, never blocks. */
+  private compatBanner(): TemplateResult | typeof nothing {
+    const warning = this.state.kind === "ready" ? this.state.warning : undefined;
+    return warning === undefined ? nothing : html`<p class="compat-banner" role="status">${warning}</p>`;
   }
 
   private linkBanner(): TemplateResult | typeof nothing {

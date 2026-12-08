@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, AuthRequiredError, compatibility, createApi, refusalMessage, totpRequired } from "./client.js";
+import { infoOf } from "../test/fixtures.js";
+import { ApiError, AuthRequiredError, compatibility, createApi, minorWarning, refusalMessage, totpRequired } from "./client.js";
 
 describe("totpRequired", () => {
   it("defaults to required when the flag is absent", () => {
@@ -199,13 +200,13 @@ describe("refusalMessage", () => {
 
 describe("compatibility", () => {
   it("accepts the same API major version", () => {
-    expect(compatibility({ api_version: 1, server_version: "0.1.0", server_revision: "abc" }, 1)).toEqual({
+    expect(compatibility(infoOf({ api_version: 1 }), 1)).toEqual({
       ok: true,
     });
   });
 
   it("explains a mismatch in French", () => {
-    const result = compatibility({ api_version: 2, server_version: "0.3.0", server_revision: "abc" }, 1);
+    const result = compatibility(infoOf({ server_version: "0.3.0" }), 1);
     expect(result.ok).toBe(false);
     expect(result.ok ? "" : result.message).toContain("version 2");
   });
@@ -322,5 +323,21 @@ describe("remembered device", () => {
     await api.vehicles();
     await api.vehicles();
     expect(count(REFRESH)).toBe(2);
+  });
+});
+
+describe("minorWarning", () => {
+  it("is silent when the logger has the minor Tailsa needs or more", () => {
+    expect(minorWarning({ server_version: "0.3.0", api_minor: 2 }, 2)).toBeNull();
+    expect(minorWarning({ server_version: "0.3.0", api_minor: 5 }, 2)).toBeNull();
+  });
+
+  it("warns when the logger is older than the minor Tailsa needs", () => {
+    expect(minorWarning({ server_version: "0.3.0", api_minor: 1 }, 2)).toContain("0.3.0");
+  });
+
+  it("reads a logger that predates api_minor as minor 0", () => {
+    expect(minorWarning({ server_version: "0.2.0" }, 0)).toBeNull();
+    expect(minorWarning({ server_version: "0.2.0" }, 1)).not.toBeNull();
   });
 });

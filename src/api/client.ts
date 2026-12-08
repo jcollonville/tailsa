@@ -1,6 +1,7 @@
 import createClient, { type Middleware } from "openapi-fetch";
 import type { components, paths } from "./schema.js";
 import { t } from "../i18n/i18n.js";
+import { API_VERSION } from "./version.js";
 
 export type Schemas = components["schemas"];
 export type Info = Schemas["InfoJson"];
@@ -500,4 +501,13 @@ export function compatibility(info: Info, expected: number): Compatibility {
     ok: false,
     message: t("boot.incompatible", info.server_version, info.api_version, expected),
   };
+}
+
+/**
+ * Non-blocking notice: the logger predates the additive API revision this build needs, so
+ * some features may be missing. A logger older than `api_minor` counts as minor 0.
+ */
+export function minorWarning(info: Pick<Info, "server_version"> & { api_minor?: number }, required: number): string | null {
+  const minor = info.api_minor ?? 0;
+  return minor < required ? t("boot.serverOlder", info.server_version, `${API_VERSION}.${minor}`, `${API_VERSION}.${required}`) : null;
 }

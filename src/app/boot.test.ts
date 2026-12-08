@@ -2,15 +2,14 @@
 import { describe, expect, it } from "vitest";
 import {
   AuthRequiredError,
-  type Info,
   type Me,
   type Needs,
   type Session,
   type Vehicle,
 } from "../api/client.js";
+import { infoOf } from "../test/fixtures.js";
 import { boot, type BootApi } from "./boot.js";
 
-const info: Info = { api_version: 2, server_version: "0.1.0", server_revision: "abc" };
 const me: Me = { username: "jean", admin: true, sudo: false, last_vehicle: 2, csrf: "t" };
 const vehicles = [{ id: 2, vin: "V", car_render: false }] as Vehicle[];
 const signedIn: Session = {
@@ -31,7 +30,7 @@ function api(overrides: Partial<BootApi> = {}): BootApi {
   return {
     setup: () => Promise.resolve(null),
     session: () => Promise.resolve(signedIn),
-    info: () => Promise.resolve(info),
+    info: () => Promise.resolve(infoOf()),
     me: () => Promise.resolve(me),
     vehicles: () => Promise.resolve(vehicles),
     ...overrides,
@@ -40,7 +39,7 @@ function api(overrides: Partial<BootApi> = {}): BootApi {
 
 describe("boot", () => {
   it("is ready with the user and vehicles when everything answers", async () => {
-    expect(await boot(api())).toEqual({ kind: "ready", info, me, vehicles });
+    expect(await boot(api())).toEqual({ kind: "ready", info: infoOf(), me, vehicles });
   });
 
   it("asks to sign in when there is no session and no remembered device", async () => {
@@ -71,8 +70,19 @@ describe("boot", () => {
   });
 
   it("stops on an API major version mismatch", async () => {
-    const state = await boot(api({ info: () => Promise.resolve({ ...info, api_version: 3 }) }));
+    const state = await boot(api({ info: () => Promise.resolve(infoOf({ api_version: 3 })) }));
     expect(state.kind).toBe("incompatible");
+  });
+
+  it("opens with a warning when the logger is older than the minor Tailsa needs", async () => {
+    const state = await boot(api(), 3);
+    expect(state.kind).toBe("ready");
+    expect(state.kind === "ready" ? state.warning : "").toContain("0.1.0");
+  });
+
+  it("opens without a warning when the logger has the minor Tailsa needs", async () => {
+    const state = await boot(api({ info: () => Promise.resolve(infoOf({ api_minor: 3 })) }), 3);
+    expect(state.kind === "ready" ? state.warning : "missing").toBeUndefined();
   });
 
   it("reports other failures without details", async () => {

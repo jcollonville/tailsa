@@ -1091,6 +1091,9 @@ export const en: Messages = {
   "boot.incompatible": (server, version, expected) =>
     `The server (${server}) speaks API version ${String(version)}, Tailsa expects version ${String(expected)}. Reload the page; if the message stays, the server image and the Tailsa image do not match.`,
 
+  "boot.serverOlder": (server, have, need) =>
+    `The server (${server}, API ${have}) is older than Tailsa expects (API ${need}): some features may be missing until it is updated.`,
+
   // Refusals (accounts, Tesla connection)
   "refusal.credentials": "Wrong credentials or code.",
   "refusal.tooMany": "Too many attempts: try again in a few minutes.",

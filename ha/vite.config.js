@@ -5,7 +5,7 @@ export default {
     lib: {
       entry: resolve("src/index.js"),
       formats: ["es"],
-      fileName: () => "tesla-logger-ui.js",
+      fileName: () => "tailsa-ha.js",
     },
     outDir: "dist",
     emptyOutDir: true,

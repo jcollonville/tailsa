@@ -1,8 +1,8 @@
-# `@jcollonville/tesla-logger-ui`
+# `@jcollonville/tailsa-ha`
 
-Shared presentation for the Tesla Logger console and the Home Assistant card. Custom elements, no network calls, no authentication. The console serves the built bundle from the same origin. The Home Assistant card must vendor it at **build time**. It must not load the script from a Tesla Logger server at runtime.
+Shared presentation for the Tailsa Home Assistant card. Custom elements, no network calls, no authentication. The Home Assistant card must vendor it at **build time**. It must not load the script from a Tailsa server at runtime.
 
-The package is `MIT OR Apache-2.0`, the same licence as the library crates. `tesla-logger` itself stays AGPL-3.0-only and may embed this package. The built bundle has no third-party runtime code, so a Home Assistant card can vendor it under MIT. `vite` and `jsdom` are development dependencies only and are not included in the published tarball.
+The package is `MIT OR Apache-2.0`, the same licence as the library crates. `tailsa-server` itself stays AGPL-3.0-only. The built bundle has no third-party runtime code, so a Home Assistant card can vendor it under MIT. `vite` and `jsdom` are development dependencies only and are not included in the published tarball.
 
 ## Elements
 
@@ -49,17 +49,19 @@ ha-card {
 
 Set `theme="dark"` when the card should ignore the OS scheme.
 
-## Install in ha-tesla-logger
+## Install in the Home Assistant card (`jcollonville/ha-tesla-logger`)
 
 Releases are GitHub release assets, not a runtime script and not GitHub Packages (that registry requires a token even for public packages).
 
-1. Pick a tag `ui-vX.Y.Z` (the `package.json` version with an `ui-v` prefix).
+1. Pick a tag `ha-vX.Y.Z` (the `package.json` version with an `ha-v` prefix). Up to 0.1.0 the package was
+   `@jcollonville/tesla-logger-ui` (tags `ui-v*`, bundle `dist/tesla-logger-ui.js`); the elements (`tl-*`),
+   their properties and the `--tl-*` tokens are unchanged.
 2. Download the tarball and `SHA256SUMS` from that release.
 3. Check the sum, then install the tarball:
 
 ```bash
 sha256sum -c SHA256SUMS
-npm install ./jcollonville-tesla-logger-ui-X.Y.Z.tgz
+npm install ./jcollonville-tailsa-ha-X.Y.Z.tgz
 ```
 
 Or, in `package.json`, pin the release asset directly:
@@ -67,7 +69,7 @@ Or, in `package.json`, pin the release asset directly:
 ```json
 {
   "dependencies": {
-    "@jcollonville/tesla-logger-ui": "https://github.com/jcollonville/tesla-rs/releases/download/ui-v0.1.0/jcollonville-tesla-logger-ui-0.1.0.tgz"
+    "@jcollonville/tailsa-ha": "https://github.com/jcollonville/tailsa/releases/download/ha-v0.2.0/jcollonville-tailsa-ha-0.2.0.tgz"
   }
 }
 ```
@@ -75,8 +77,8 @@ Or, in `package.json`, pin the release asset directly:
 Verify that URL's bytes against `SHA256SUMS` in CI before publishing the card.
 
 ```js
-import "@jcollonville/tesla-logger-ui";
-import "@jcollonville/tesla-logger-ui/tokens.css";
+import "@jcollonville/tailsa-ha";
+import "@jcollonville/tailsa-ha/tokens.css";
 
 const card = document.createElement("tl-vehicle-card");
 card.locale = hass.locale.language;
@@ -86,24 +88,15 @@ card.unavailable = hass.localize("ui.tesla_logger.image_unavailable");
 card.data = stateFromApi;
 ```
 
-`defineElements()` runs on import. The card bundle must include this module. Do not add a `<script src="https://…tesla-logger…">`.
-
-Until the first `ui-v*` tag exists, build a tarball from this directory:
-
-```bash
-npm ci
-npm test
-npm run build
-npm pack
-```
+`defineElements()` runs on import. The card bundle must include this module. Do not add a `<script src="https://…">` that loads it from a Tailsa server.
 
 ## Develop
 
 ```bash
-cd ui
+cd ha
 npm ci
 npm test
 npm run build
 ```
 
-`server/` embeds `dist/tesla-logger-ui.js`. CI fails if that file drifts from the source. Open `demo/index.html` via a static server (`npx serve ui`) to look at fixtures. Fixtures use invented place names and projected map paths. They contain no VIN, token, address, coordinate, or Tesla render.
+`dist/tailsa-ha.js` is committed; CI fails if it drifts from the source. Open `demo/index.html` via a static server (`npx serve ha`) to look at fixtures. Fixtures use invented place names and projected map paths. They contain no VIN, token, address, coordinate, or Tesla render.

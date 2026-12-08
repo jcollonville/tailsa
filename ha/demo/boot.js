@@ -1,4 +1,4 @@
-import "../dist/tesla-logger-ui.js";
+import "../dist/tailsa-ha.js";
 
 const overview = document.querySelector("#overview");
 

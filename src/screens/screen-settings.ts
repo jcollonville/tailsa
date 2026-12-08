@@ -5,6 +5,7 @@ import { field, focusFirstError, formStyles, text, type FieldErrors } from "../c
 import { autoWheelLabel, settingGroup, settingLabel, settingSource, settingValue, wheelLabel } from "../lib/describe.js";
 import { localePreference, setLocalePreference, t, type LocalePreference } from "../i18n/i18n.js";
 import { setThemePreference, themePreference, type ThemePreference } from "../app/theme-preference.js";
+import { TEXT_SIZES, setTextSizePreference, textSizePreference, type TextSize } from "../app/text-size-preference.js";
 import { Screen, type Load, type RefreshOptions } from "./common.js";
 
 /** A refusal about the value itself, shown next to the field rather than above the form. */
@@ -46,6 +47,13 @@ export function checkSetting(spec: EditableSetting, value: string): string | nul
   }
 }
 
+const TEXT_SIZE_LABELS = {
+  xsmall: "prefs.textXsmall",
+  small: "prefs.textSmall",
+  medium: "prefs.textMedium",
+  large: "prefs.textLarge",
+} as const satisfies Record<TextSize, string>;
+
 /** Settings: the effective values (read for all), and the admin form to change one without a restart. */
 export class ScreenSettings extends Screen {
   static override styles = [
@@ -56,6 +64,62 @@ export class ScreenSettings extends Screen {
         display: grid;
         gap: 16px;
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+      }
+      fieldset.text-size {
+        margin: 16px 0 0;
+        padding: 0;
+        border: 0;
+        min-width: 0;
+      }
+      fieldset.text-size legend {
+        padding: 0;
+        margin-bottom: 6px;
+        font-size: var(--ts-text-sm);
+        font-weight: 500;
+      }
+      .text-size-options {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 4px;
+        padding: 4px;
+        border-radius: var(--ts-radius-pill);
+        background: var(--ts-surface-2);
+      }
+      .text-size-option {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 4px 6px;
+        border-radius: var(--ts-radius-pill);
+        text-align: center;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      /* Phones: two rows of two, so « Très petit » stays on one line at every text size. */
+      @media (max-width: 479.98px) {
+        .text-size-options {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          border-radius: var(--ts-radius);
+        }
+      }
+      .text-size-option:has(input:checked) {
+        background: var(--ts-surface);
+        box-shadow: var(--ts-shadow-1), inset 0 0 0 1px var(--ts-control-border);
+        font-weight: 600;
+      }
+      .text-size-option:has(input:focus-visible) {
+        outline: 3px solid var(--ts-focus);
+        outline-offset: 1px;
+      }
+      /* Native radio kept for keyboard and screen readers, visually replaced by the segment. */
+      .text-size-option input {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: 0;
+        opacity: 0;
       }
       .wheel-layout {
         display: grid;
@@ -204,6 +268,7 @@ export class ScreenSettings extends Screen {
   private display() {
     const language = localePreference();
     const theme = themePreference();
+    const textSize = textSizePreference();
     return html`<section class="card" aria-labelledby="display">
       <h2 id="display">${t("prefs.title")}</h2>
       <p class="muted">${t("prefs.hint")}</p>
@@ -225,8 +290,25 @@ export class ScreenSettings extends Screen {
           </select>
         </div>
       </div>
+      <fieldset class="text-size">
+        <legend>${t("prefs.textSize")}</legend>
+        <div class="text-size-options">
+          ${TEXT_SIZES.map(
+            (size) => html`<label class="text-size-option">
+              <input type="radio" name="pref-text-size" value=${size} .checked=${textSize === size} @change=${this.onTextSize} />
+              <span>${t(TEXT_SIZE_LABELS[size])}</span>
+            </label>`,
+          )}
+        </div>
+      </fieldset>
     </section>`;
   }
+
+  private readonly onTextSize = (event: Event) => {
+    if (!(event.target instanceof HTMLInputElement)) return;
+    setTextSizePreference(event.target.value as TextSize);
+    this.requestUpdate();
+  };
 
   private readonly onLanguage = (event: Event) => {
     if (!(event.target instanceof HTMLSelectElement)) return;

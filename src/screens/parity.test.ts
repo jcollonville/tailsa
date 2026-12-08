@@ -493,7 +493,7 @@ describe("admin screens", () => {
 
   describe("wheels shown on the car render", () => {
     const cars = vehicles.map((car) => ({ ...car, car_render: car.id === 1 }));
-    const radios = (root: ShadowRoot) => [...root.querySelectorAll<HTMLInputElement>("fieldset input[type=radio]")];
+    const radios = (root: ShadowRoot) => [...root.querySelectorAll<HTMLInputElement>("fieldset.wheel-picker input[type=radio]")];
     const preview = (root: ShadowRoot) => root.querySelector("ts-car-image.wheel-preview")?.getAttribute("src") ?? "";
     const previewAlt = (root: ShadowRoot) =>
       root.querySelector("ts-car-image.wheel-preview")?.shadowRoot?.querySelector("img")?.getAttribute("alt") ?? "";
@@ -508,15 +508,15 @@ describe("admin screens", () => {
       const api = fakeApi({ wheels: (id) => (asked.push(id), Promise.resolve(wheels)) });
       const { root } = await mount("screen-settings", { api, vehicles: cars });
       expect(asked).toEqual([1]);
-      expect(root.querySelectorAll("fieldset")).toHaveLength(1);
-      expect(root.querySelector("fieldset legend")?.textContent).toBe("Jantes affichées");
+      expect(root.querySelectorAll("fieldset.wheel-picker")).toHaveLength(1);
+      expect(root.querySelector("fieldset.wheel-picker legend")?.textContent).toBe("Jantes affichées");
       expect(radios(root).map((input) => input.value)).toEqual(["", "WY18B", "WY19B", "WY20P"]);
       expect(radios(root)[0]?.checked).toBe(true);
-      const labels = [...root.querySelectorAll("fieldset label")].map((label) => label.textContent.trim());
+      const labels = [...root.querySelectorAll("fieldset.wheel-picker label")].map((label) => label.textContent.trim());
       expect(labels[0]).toBe("Automatique (d'après la voiture : Gemini 19 pouces)");
       expect(labels[3]).toBe("Induction 20 pouces, noires");
-      for (const img of root.querySelectorAll("fieldset img")) expect(img.getAttribute("alt")).toBe("");
-      expect(root.querySelector("fieldset label")?.contains(root.querySelector("fieldset img"))).toBe(true);
+      for (const img of root.querySelectorAll("fieldset.wheel-picker img")) expect(img.getAttribute("alt")).toBe("");
+      expect(root.querySelector("fieldset.wheel-picker label")?.contains(root.querySelector("fieldset.wheel-picker img"))).toBe(true);
       expect(preview(root)).toBe("/api/v1/vehicles/1/car.png?wheel=WY19B");
       expect(previewAlt(root)).toBe("Aperçu : Voiture A, Automatique (d'après la voiture : Gemini 19 pouces)");
       const css = ScreenSettings.styles.map((sheet) => sheet.cssText).join("\n");
@@ -564,11 +564,11 @@ describe("admin screens", () => {
     it("is read-only for a user who cannot edit, and absent when no car has a render", async () => {
       const api = fakeApi({ wheels: () => Promise.resolve({ ...wheels, can_edit: false }) });
       const { root } = await mount("screen-settings", { api, vehicles: cars });
-      expect(root.querySelector("fieldset")?.hasAttribute("disabled")).toBe(true);
+      expect(root.querySelector("fieldset.wheel-picker")?.hasAttribute("disabled")).toBe(true);
       expect([...root.querySelectorAll("form.wheels button")]).toHaveLength(0);
       document.body.replaceChildren();
       const none = await mount("screen-settings", { api: fakeApi(), vehicles });
-      expect(none.root.querySelector("fieldset")).toBeNull();
+      expect(none.root.querySelector("fieldset.wheel-picker")).toBeNull();
     });
   });
 
@@ -652,5 +652,44 @@ describe("charge detail", () => {
     expect(root.querySelector<HTMLInputElement>("#cost")?.value).toBe("6.3");
     expect(root.querySelector<HTMLInputElement>("#is_dc")?.checked).toBe(true);
     expect(root.querySelector<HTMLInputElement>("#charger_type")?.value).toBe("Superchargeur");
+  });
+});
+
+describe("text size in Settings", () => {
+  const group = (root: ShadowRoot) => root.querySelector<HTMLFieldSetElement>("fieldset.text-size");
+  const radios = (root: ShadowRoot) => [...(group(root)?.querySelectorAll<HTMLInputElement>("input[type=radio]") ?? [])];
+
+  afterEach(() => {
+    localStorage.clear();
+    delete document.documentElement.dataset["textSize"];
+  });
+
+  it("offers a radio group « Taille du texte » with the four sizes, Moyen checked by default", async () => {
+    const { root } = await mount("screen-settings", { api: fakeApi(), vehicles: [] });
+    expect(group(root)?.querySelector("legend")?.textContent.trim()).toBe("Taille du texte");
+    expect(radios(root).map((input) => input.value)).toEqual(["xsmall", "small", "medium", "large"]);
+    expect(radios(root).map((input) => input.closest("label")?.textContent.trim())).toEqual([
+      "Très petit",
+      "Petit",
+      "Moyen",
+      "Grand",
+    ]);
+    expect(radios(root).filter((input) => input.checked).map((input) => input.value)).toEqual(["medium"]);
+    expect(a11yProblems(root)).toEqual([]);
+  });
+
+  it("shows the saved choice as checked", async () => {
+    localStorage.setItem("tailsa.text-size", "large");
+    const { root } = await mount("screen-settings", { api: fakeApi(), vehicles: [] });
+    expect(radios(root).filter((input) => input.checked).map((input) => input.value)).toEqual(["large"]);
+  });
+
+  it("applies the choice at once and remembers it on this device", async () => {
+    const { el, root } = await mount("screen-settings", { api: fakeApi(), vehicles: [] });
+    radios(root).find((input) => input.value === "xsmall")?.click();
+    await settleEl(el);
+    expect(document.documentElement.dataset["textSize"]).toBe("xsmall");
+    expect(localStorage.getItem("tailsa.text-size")).toBe("xsmall");
+    expect(radios(root).filter((input) => input.checked).map((input) => input.value)).toEqual(["xsmall"]);
   });
 });

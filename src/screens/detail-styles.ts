@@ -110,6 +110,11 @@ export const detailStyles = css`
   .curves > h2 {
     margin: 0;
   }
+  /* Curve choices wrap onto more rows instead of scrolling out of sight (hidden scrollbar). */
+  .curves .segmented {
+    flex-wrap: wrap;
+    border-radius: var(--ts-radius);
+  }
   .curves .segmented button {
     flex: 1 0 auto;
   }

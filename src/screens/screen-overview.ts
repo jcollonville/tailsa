@@ -398,24 +398,22 @@ export class ScreenOverview extends Screen {
         font-size: var(--ts-text-sm);
         font-variant-numeric: tabular-nums;
       }
+      /* Label and value side by side; when the label (« Consommation ») does not fit, the
+         value moves to the next line, right-aligned, instead of cutting the label. */
       .tile-card .lines div {
         display: flex;
+        flex-wrap: wrap;
         justify-content: space-between;
-        gap: 6px;
+        align-items: baseline;
+        gap: 0 6px;
         min-width: 0;
       }
       .tile-card .lines dt {
-        min-width: 0;
         color: var(--ts-muted);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
       }
       .tile-card .lines dd {
+        margin: 0 0 0 auto;
         white-space: nowrap;
-      }
-      .tile-card .lines dd {
-        margin: 0;
         font-weight: 600;
       }
       .tile-card .badge {

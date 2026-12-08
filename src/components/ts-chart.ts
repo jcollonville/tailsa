@@ -59,7 +59,7 @@ export class TsChart extends LitElement {
       }
       .axis {
         fill: var(--ts-muted);
-        font-size: 11px;
+        font-size: 0.6875rem;
         font-variant-numeric: tabular-nums;
       }
       .cursor line {

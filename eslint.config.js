@@ -24,7 +24,7 @@ export default tseslint.config(
     ...tseslint.configs.disableTypeChecked,
   },
   {
-    files: ["sw/**/*.js"],
+    files: ["sw/**/*.js", "public/**/*.js"],
     ...tseslint.configs.disableTypeChecked,
     languageOptions: {
       globals: { ...globals.serviceworker },

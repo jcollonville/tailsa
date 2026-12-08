@@ -53,7 +53,7 @@ export class TsMiniMap extends LitElement {
       }
       .scale text {
         fill: var(--ts-text);
-        font-size: 12px;
+        font-size: 0.75rem;
         dominant-baseline: middle;
       }
       .pulse {

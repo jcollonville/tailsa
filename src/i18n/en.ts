@@ -74,6 +74,11 @@ export const en: Messages = {
   "prefs.dark": "Dark",
   "prefs.fr": "Français",
   "prefs.en": "English",
+  "prefs.textSize": "Text size",
+  "prefs.textXsmall": "Very small",
+  "prefs.textSmall": "Small",
+  "prefs.textMedium": "Medium",
+  "prefs.textLarge": "Large",
 
   // Settings
   "settings.title": "Settings",

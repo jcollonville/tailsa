@@ -324,3 +324,27 @@ describe("stats", () => {
     expect(charts.map((chart) => chart.series.length)).toEqual([1, 1, 2, 1, 1, 1, 1]);
   });
 });
+
+describe("labels and curve choices stay readable", () => {
+  const cssOf = (tag: string) => {
+    const ctor = customElements.get(tag) as unknown as { styles?: unknown; elementStyles?: { cssText: string }[] };
+    const sheets = ctor.elementStyles ?? [];
+    return sheets.map((sheet) => sheet.cssText).join("\n");
+  };
+  const rule = (css: string, selector: string) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return [...css.matchAll(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, "g"))].map((m) => m[1] ?? "").join("\n");
+  };
+
+  it("lets the value of a « 30 derniers jours » line wrap under its label instead of cutting the label", () => {
+    const css = cssOf("screen-overview");
+    expect(rule(css, ".tile-card .lines div")).toMatch(/flex-wrap:\s*wrap/);
+    expect(rule(css, ".tile-card .lines dt")).not.toMatch(/text-overflow:\s*ellipsis|white-space:\s*nowrap/);
+  });
+
+  it("wraps the curve choices of a drive or charge instead of scrolling them out of sight", () => {
+    for (const tag of ["screen-drive", "screen-charge"]) {
+      expect(rule(cssOf(tag), ".curves .segmented"), tag).toMatch(/flex-wrap:\s*wrap/);
+    }
+  });
+});

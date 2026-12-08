@@ -26,6 +26,7 @@ import { shared } from "../theme/shared.js";
 import { LocaleController, t } from "../i18n/i18n.js";
 import { parentOf, type Parent } from "./back.js";
 import { applyThemePreference } from "./theme-preference.js";
+import { applyTextSizePreference } from "./text-size-preference.js";
 import { boot, type BootState } from "./boot.js";
 import { clickTarget } from "./navigation.js";
 import { modelName } from "../lib/describe.js";
@@ -500,6 +501,7 @@ export class TailsaApp extends LitElement {
     super();
     new LocaleController(this);
     applyThemePreference();
+    applyTextSizePreference();
     this.api = null;
     this.state = { kind: "loading" };
     this.route = parseRoute(location.pathname, location.search);

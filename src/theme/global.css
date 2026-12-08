@@ -57,12 +57,8 @@
   --ts-hairline: color-mix(in srgb, var(--ts-text) 11%, transparent);
 }
 
-/* Phones: a slightly smaller base (15 px at the default text size) and tighter blocks, so a
-   screen holds more; the user's text size setting still scales everything. */
+/* Phones: tighter blocks and slightly smaller small-text tokens, so a screen holds more. */
 @media (max-width: 639.98px) {
-  html {
-    font-size: 87.5%;
-  }
   :root {
     --ts-text-xs: 0.6875rem;
     --ts-text-sm: 0.8125rem;
@@ -80,7 +76,6 @@ body {
   background: var(--ts-bg);
   color: var(--ts-text);
   font-family: var(--ts-font);
-  font-size: 100%;
   line-height: 1.5;
   font-feature-settings: "ss01";
   -webkit-text-size-adjust: 100%;
@@ -88,4 +83,26 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   text-rendering: optimizeLegibility;
+}
+
+/*
+ * Text size chosen in Settings (`data-text-size` on <html>, applied before the first paint by
+ * /text-size.js). One root font-size: every rem follows. Percentages of the browser's default,
+ * so the browser or OS text size and zoom still apply. Moyen (the default) is one step
+ * (6.25 % = 1 px) below the former 16 px root; Grand is that former size.
+ */
+:root {
+  --ts-root-font-size: 93.75%;
+}
+:root[data-text-size="xsmall"] {
+  --ts-root-font-size: 81.25%;
+}
+:root[data-text-size="small"] {
+  --ts-root-font-size: 87.5%;
+}
+:root[data-text-size="large"] {
+  --ts-root-font-size: 100%;
+}
+html {
+  font-size: var(--ts-root-font-size);
 }

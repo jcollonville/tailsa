@@ -81,6 +81,11 @@ export const fr = {
   "prefs.dark": "Sombre",
   "prefs.fr": "Français",
   "prefs.en": "English",
+  "prefs.textSize": "Taille du texte",
+  "prefs.textXsmall": "Très petit",
+  "prefs.textSmall": "Petit",
+  "prefs.textMedium": "Moyen",
+  "prefs.textLarge": "Grand",
 
   // Settings
   "settings.title": "Réglages",

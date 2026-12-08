@@ -118,7 +118,7 @@ export class TsRouteMap extends LitElement {
         border-radius: 11px;
         background: color-mix(in srgb, var(--ts-surface) 70%, transparent);
         color: var(--ts-muted);
-        font-size: 10px;
+        font-size: 0.625rem;
         line-height: 22px;
       }
       .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button {

@@ -96,6 +96,44 @@ export const CONTROLS: readonly Control[] = [
   { id: "wake", icon: "power", kind: "action", command: "wake" },
 ];
 
+/** Which `age_s` entry dates the state a control shows, and when that state gets old. */
+const AGE: Partial<Record<ControlId, { key: keyof Controls["age_s"]; staleAfterS: number }>> = {
+  lock: { key: "locked", staleAfterS: 300 },
+  climate: { key: "climate_on", staleAfterS: 300 },
+  defrost: { key: "preconditioning", staleAfterS: 300 },
+  sentry: { key: "sentry", staleAfterS: 900 },
+  windows: { key: "windows_open", staleAfterS: 900 },
+  frunk: { key: "frunk_open", staleAfterS: 900 },
+  trunk: { key: "trunk_open", staleAfterS: 900 },
+  charge_port: { key: "charge_port_open", staleAfterS: 900 },
+  charging: { key: "charging", staleAfterS: 900 },
+  charge_limit: { key: "charge_limit_pct", staleAfterS: 1800 },
+};
+
+/** How long after a command the page waits for the car to confirm it. */
+export const CONFIRM_WAIT_MS = 90_000;
+
+/**
+ * How much the shown state can be trusted:
+ * - `fresh`: the car reported it recently;
+ * - `stale`: the last report is older than the control's threshold (`seconds` old);
+ * - `unconfirmed`: the car never reported it (a value assumed after a command);
+ * - `waiting`: a command was sent and no newer report came yet.
+ */
+export type Freshness = { kind: "fresh" } | { kind: "stale"; seconds: number } | { kind: "unconfirmed" } | { kind: "waiting" };
+
+/** `null` for a control without a state, or when the state is unknown anyway. */
+export function freshness(control: Control, state: Controls, sentAt?: number, now: number = Date.now()): Freshness | null {
+  const age = AGE[control.id];
+  if (age === undefined) return null;
+  const known = control.kind === "toggle" ? control.active(state) : control.kind === "action" ? (control.active?.(state) ?? null) : control.kind === "stepper" ? control.current(state) : null;
+  if (known === null) return null;
+  const seconds = state.age_s[age.key] ?? null;
+  if (sentAt !== undefined && now - sentAt < CONFIRM_WAIT_MS && (seconds === null || seconds * 1000 > now - sentAt)) return { kind: "waiting" };
+  if (seconds === null) return { kind: "unconfirmed" };
+  return seconds > age.staleAfterS ? { kind: "stale", seconds } : { kind: "fresh" };
+}
+
 /** Shown until the user picks: the controls people use most. */
 export const DEFAULT_CONTROLS: readonly ControlId[] = ["lock", "climate", "temperature", "frunk", "trunk", "charge_port", "sentry", "windows"];
 

@@ -12,70 +12,6 @@
     "version": "2.0.0"
   },
   "paths": {
-    "/api/v1/setup": {
-      "get": {
-        "tags": [
-          "setup"
-        ],
-        "operationId": "setup_status",
-        "responses": {
-          "200": {
-            "description": "What the first-run wizard still needs",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Needs"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Setup already finished; the normal API is running"
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "setup"
-        ],
-        "operationId": "setup_submit",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetupForm"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Setup saved; the logger restarts with the new configuration"
-          },
-          "422": {
-            "description": "Wrong code or invalid fields",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many wrong setup codes",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/accounts": {
       "post": {
         "tags": [
@@ -1629,6 +1565,70 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/setup": {
+      "get": {
+        "tags": [
+          "setup"
+        ],
+        "operationId": "setup_status",
+        "responses": {
+          "200": {
+            "description": "What the first-run wizard still needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Needs"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Setup already finished; the normal API is running"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "operationId": "setup_submit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Setup saved; the logger restarts with the new configuration"
+          },
+          "422": {
+            "description": "Wrong code or invalid fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong setup codes",
             "content": {
               "application/json": {
                 "schema": {
@@ -3337,58 +3337,6 @@
   },
   "components": {
     "schemas": {
-      "Needs": {
-        "type": "object",
-        "description": "What the wizard still has to ask for.",
-        "required": [
-          "tesla",
-          "admin"
-        ],
-        "properties": {
-          "admin": {
-            "type": "boolean"
-          },
-          "domain": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "`TESLA_DOMAIN` already set (environment or earlier answer): not asked again."
-          },
-          "tesla": {
-            "type": "boolean"
-          }
-        }
-      },
-      "SetupForm": {
-        "type": "object",
-        "properties": {
-          "client_id": {
-            "type": "string"
-          },
-          "client_secret": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string"
-          },
-          "domain": {
-            "type": "string"
-          },
-          "password": {
-            "type": "string"
-          },
-          "password_again": {
-            "type": "string"
-          },
-          "region": {
-            "type": "string"
-          },
-          "username": {
-            "type": "string"
-          }
-        }
-      },
       "AccessChangeJson": {
         "type": "object",
         "required": [
@@ -4250,14 +4198,103 @@
           }
         }
       },
+      "ControlAges": {
+        "type": "object",
+        "description": "Seconds since the car itself last reported each control state (telemetry or `vehicle_data`).\n`null`: never confirmed, the value was assumed after a command or inferred (car asleep).",
+        "properties": {
+          "charge_limit_pct": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "charge_port_open": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "charging": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "climate_on": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "frunk_open": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "locked": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "plugged_in": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "preconditioning": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "sentry": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "trunk_open": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "windows_open": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The oldest of the four windows."
+          }
+        }
+      },
       "ControlsJson": {
         "type": "object",
         "description": "Whether this user can send commands to the car, and why not.",
         "required": [
           "available",
-          "charging"
+          "charging",
+          "age_s"
         ],
         "properties": {
+          "age_s": {
+            "$ref": "#/components/schemas/ControlAges",
+            "description": "Seconds since the car confirmed each value above."
+          },
           "available": {
             "type": "boolean"
           },
@@ -5553,17 +5590,6 @@
           },
           "server_version": {
             "type": "string"
-          },
-          "web": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/WebBuildJson",
-                "description": "Build of the Tailsa web app embedded in this server, if any."
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         }
       },
@@ -5590,9 +5616,14 @@
         "required": [
           "update_available",
           "charge_unknown",
-          "data_source"
+          "data_source",
+          "age_s"
         ],
         "properties": {
+          "age_s": {
+            "$ref": "#/components/schemas/ControlAges",
+            "description": "Seconds since the car confirmed each control state; `null` when never confirmed."
+          },
           "charge_energy_added_kwh": {
             "type": [
               "number",
@@ -5972,6 +6003,29 @@
               "null"
             ],
             "format": "double"
+          }
+        }
+      },
+      "Needs": {
+        "type": "object",
+        "description": "What the wizard still has to ask for.",
+        "required": [
+          "tesla",
+          "admin"
+        ],
+        "properties": {
+          "admin": {
+            "type": "boolean"
+          },
+          "domain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`TESLA_DOMAIN` already set (environment or earlier answer): not asked again."
+          },
+          "tesla": {
+            "type": "boolean"
           }
         }
       },
@@ -7233,6 +7287,35 @@
             "items": {
               "$ref": "#/components/schemas/SettingJson"
             }
+          }
+        }
+      },
+      "SetupForm": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_secret": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "password_again": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
           }
         }
       },
@@ -8581,28 +8664,6 @@
             "format": "double"
           },
           "vin": {
-            "type": "string"
-          }
-        }
-      },
-      "WebBuildJson": {
-        "type": "object",
-        "required": [
-          "version",
-          "revision",
-          "api"
-        ],
-        "properties": {
-          "api": {
-            "type": "integer",
-            "format": "int32",
-            "description": "API major version the web build was compiled against.",
-            "minimum": 0
-          },
-          "revision": {
-            "type": "string"
-          },
-          "version": {
             "type": "string"
           }
         }

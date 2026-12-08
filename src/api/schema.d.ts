@@ -4,22 +4,6 @@
  */
 
 export interface paths {
-    "/api/v1/setup": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["setup_status"];
-        put?: never;
-        post: operations["setup_submit"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/accounts": {
         parameters: {
             query?: never;
@@ -608,6 +592,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["setup_status"];
+        put?: never;
+        post: operations["setup_submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stats": {
         parameters: {
             query?: never;
@@ -1080,23 +1080,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description What the wizard still has to ask for. */
-        Needs: {
-            admin: boolean;
-            /** @description `TESLA_DOMAIN` already set (environment or earlier answer): not asked again. */
-            domain?: string | null;
-            tesla: boolean;
-        };
-        SetupForm: {
-            client_id?: string;
-            client_secret?: string;
-            code?: string;
-            domain?: string;
-            password?: string;
-            password_again?: string;
-            region?: string;
-            username?: string;
-        };
         AccessChangeJson: {
             /** @description `owner`, `viewer`, or null to remove the access. */
             role?: string | null;
@@ -1364,8 +1347,41 @@ export interface components {
              */
             validated: number;
         };
+        /**
+         * @description Seconds since the car itself last reported each control state (telemetry or `vehicle_data`).
+         *     `null`: never confirmed, the value was assumed after a command or inferred (car asleep).
+         */
+        ControlAges: {
+            /** Format: int32 */
+            charge_limit_pct?: number | null;
+            /** Format: int32 */
+            charge_port_open?: number | null;
+            /** Format: int32 */
+            charging?: number | null;
+            /** Format: int32 */
+            climate_on?: number | null;
+            /** Format: int32 */
+            frunk_open?: number | null;
+            /** Format: int32 */
+            locked?: number | null;
+            /** Format: int32 */
+            plugged_in?: number | null;
+            /** Format: int32 */
+            preconditioning?: number | null;
+            /** Format: int32 */
+            sentry?: number | null;
+            /** Format: int32 */
+            trunk_open?: number | null;
+            /**
+             * Format: int32
+             * @description The oldest of the four windows.
+             */
+            windows_open?: number | null;
+        };
         /** @description Whether this user can send commands to the car, and why not. */
         ControlsJson: {
+            /** @description Seconds since the car confirmed each value above. */
+            age_s: components["schemas"]["ControlAges"];
             available: boolean;
             /** Format: double */
             charge_limit_pct?: number | null;
@@ -1773,7 +1789,6 @@ export interface components {
             api_version: number;
             server_revision: string;
             server_version: string;
-            web?: components["schemas"]["WebBuildJson"] | null;
         };
         /** @description Keyset cursor for the next page of a filtered list. */
         ListCursorJson: {
@@ -1783,6 +1798,8 @@ export interface components {
         };
         /** @description What the car reports now, beyond its status. */
         LiveJson: {
+            /** @description Seconds since the car confirmed each control state; `null` when never confirmed. */
+            age_s: components["schemas"]["ControlAges"];
             /** Format: double */
             charge_energy_added_kwh?: number | null;
             /** @description The plug state is too old to trust. */
@@ -1916,6 +1933,13 @@ export interface components {
             energy_charged_kwh: number;
             /** Format: double */
             wh_per_km?: number | null;
+        };
+        /** @description What the wizard still has to ask for. */
+        Needs: {
+            admin: boolean;
+            /** @description `TESLA_DOMAIN` already set (environment or earlier answer): not asked again. */
+            domain?: string | null;
+            tesla: boolean;
         };
         NewTokenJson: {
             /** @description Your password, required when `scopes` contains `admin`. */
@@ -2333,6 +2357,16 @@ export interface components {
             editable: components["schemas"]["EditableSettingJson"][];
             rows: components["schemas"]["SettingJson"][];
         };
+        SetupForm: {
+            client_id?: string;
+            client_secret?: string;
+            code?: string;
+            domain?: string;
+            password?: string;
+            password_again?: string;
+            region?: string;
+            username?: string;
+        };
         SignInJson: {
             password: string;
             /** @description Remember this device (only after a full sign-in with a second factor). */
@@ -2746,15 +2780,6 @@ export interface components {
             speed_kmh?: number | null;
             vin: string;
         };
-        WebBuildJson: {
-            /**
-             * Format: int32
-             * @description API major version the web build was compiled against.
-             */
-            api: number;
-            revision: string;
-            version: string;
-        };
         /** @description `wheel` is required: a code to pick it, `null` for Automatic. */
         WheelChoiceJson: {
             wheel?: string | null;
@@ -2791,73 +2816,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    setup_status: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description What the first-run wizard still needs */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Needs"];
-                };
-            };
-            /** @description Setup already finished; the normal API is running */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    setup_submit: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetupForm"];
-            };
-        };
-        responses: {
-            /** @description Setup saved; the logger restarts with the new configuration */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Wrong code or invalid fields */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Too many wrong setup codes */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
     add_account: {
         parameters: {
             query?: never;
@@ -4109,6 +4067,73 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    setup_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the first-run wizard still needs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Needs"];
+                };
+            };
+            /** @description Setup already finished; the normal API is running */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setup_submit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupForm"];
+            };
+        };
+        responses: {
+            /** @description Setup saved; the logger restarts with the new configuration */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Wrong code or invalid fields */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many wrong setup codes */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -5,17 +5,34 @@ import { formStyles } from "../components/forms.js";
 import { icon } from "../components/icons.js";
 import "../components/toast.js";
 import type { Toast } from "../components/toast.js";
-import { CONTROLS, commandErrorText, saveShownControls, shownControls, tk, type Control, type ControlId } from "../lib/controls.js";
+import { CONTROLS, commandErrorText, freshness, saveShownControls, shownControls, tk, type Control, type ControlId, type Freshness } from "../lib/controls.js";
 import { commandConfirmation } from "../lib/critical-commands.js";
-import { number } from "../lib/format.js";
+import { duration, number } from "../lib/format.js";
 import { t } from "../i18n/i18n.js";
 import { Screen, type Load, type RefreshOptions } from "./common.js";
 
 /**
  * Remote controls as cards, like the Tesla app: tap a card to lock, open, turn on… Edit picks
  * which cards this device shows. The state comes from the car; after a command the page reads
- * it again.
+ * it again at once, then about 2 s and 12 s later (the server reads the car back at 10 s and
+ * 30 s). A state the car has not confirmed lately is dimmed and says how old it is.
  */
+
+/** Quiet re-reads after a command, in ms. */
+const FOLLOW_UP_MS: readonly number[] = [2_000, 12_000];
+
+function freshnessNote(state: Freshness | null): string {
+  switch (state?.kind) {
+    case "stale":
+      return t("controls.seen", duration(state.seconds));
+    case "unconfirmed":
+      return t("controls.unconfirmed");
+    case "waiting":
+      return t("controls.waiting");
+    default:
+      return "";
+  }
+}
 export class ScreenControls extends Screen {
   static override styles = [
     ...Screen.styles,
@@ -155,6 +172,20 @@ export class ScreenControls extends Screen {
         font-size: var(--ts-text-sm);
         color: var(--ts-muted);
       }
+      /* An old or unconfirmed state: muted card and icon, and the age in words (not colour only). */
+      .control.stale,
+      .control.stale.active,
+      .control.stale.warn {
+        background: var(--ts-surface);
+        border-style: dashed;
+      }
+      .control.stale .tile {
+        opacity: 0.55;
+        filter: grayscale(1);
+      }
+      .control.stale .state {
+        font-style: italic;
+      }
     `,
   ];
   static override properties = {
@@ -167,6 +198,7 @@ export class ScreenControls extends Screen {
     values: { state: true },
     confirmation: { state: true },
     toast: { state: true },
+    sentAt: { state: true },
   };
 
   declare vehicle: number;
@@ -184,6 +216,11 @@ export class ScreenControls extends Screen {
   private opener: HTMLElement | null = null;
   /** Small floating message about the last command (pending, sent or failed). */
   declare toast: Toast | null;
+  /** When each control's last successful command was sent (ms), to wait for its confirmation. */
+  declare sentAt: Partial<Record<ControlId, number>>;
+  /** Quiet re-reads after a command, in ms. */
+  followUpMs: readonly number[] = FOLLOW_UP_MS;
+  private followUps: ReturnType<typeof setTimeout>[] = [];
 
   constructor() {
     super();
@@ -195,6 +232,13 @@ export class ScreenControls extends Screen {
     this.values = {};
     this.confirmation = null;
     this.toast = null;
+    this.sentAt = {};
+  }
+
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    for (const timer of this.followUps) clearTimeout(timer);
+    this.followUps = [];
   }
 
   override updated() {
@@ -247,8 +291,12 @@ export class ScreenControls extends Screen {
     }
     const disabled = !state.available || this.busy;
     const sending = this.pending === control.id;
+    const fresh = freshness(control, state, this.sentAt[control.id]);
+    const note = freshnessNote(fresh);
+    const stale = note === "" ? "" : " stale";
+    const withNote = (text: string) => (note === "" ? text : text === "" ? note : `${text} · ${note}`);
     const stateLine = (text: string) =>
-      html`<p class="state">${sending ? html`<span class="busy-label">${t("controls.sending")}</span>` : text}</p>`;
+      html`<p class="state">${sending ? html`<span class="busy-label">${t("controls.sending")}</span>` : withNote(text)}</p>`;
     switch (control.kind) {
       case "toggle": {
         const active = control.active(state);
@@ -261,12 +309,12 @@ export class ScreenControls extends Screen {
         const next: CommandName = active === true ? control.off : control.on;
         const doLabel = tk(`ctl.${control.id}.${active === true ? "doOff" : "doOn"}`);
         const warn = control.id === "lock" && active === false;
-        return html`<div class=${warn ? "control warn" : active === true && control.id !== "lock" ? "control active" : "control"}>
+        return html`<div class=${(warn ? "control warn" : active === true && control.id !== "lock" ? "control active" : "control") + stale}>
           <span class="tile" aria-hidden="true">${icon(control.id === "lock" && active === false ? "lock-open" : control.icon)}</span>
           <h2>${label}</h2>
           ${stateLine(text)}
           <span class="do" aria-hidden="true">${doLabel}</span>
-          <button type="button" class="cover" aria-label=${`${doLabel} · ${label} (${text})`} ?disabled=${disabled || unplugged}
+          <button type="button" class="cover" aria-label=${`${doLabel} · ${label} (${withNote(text)})`} ?disabled=${disabled || unplugged}
             @click=${(event: Event) => { this.request(event, control.id, next); }}></button>
         </div>`;
       }
@@ -274,12 +322,12 @@ export class ScreenControls extends Screen {
         const active = control.active?.(state) ?? null;
         const text = active === null ? (control.id === "wake" ? t("controls.billed") : "") : tk(`ctl.${control.id}.${active ? "on" : "off"}`);
         const doLabel = tk(`ctl.${control.id}.do`);
-        return html`<div class=${active === true ? "control warn" : "control"}>
+        return html`<div class=${(active === true ? "control warn" : "control") + stale}>
           <span class="tile" aria-hidden="true">${icon(control.icon)}</span>
           <h2>${label}</h2>
           ${stateLine(text)}
           <span class="do" aria-hidden="true">${doLabel}</span>
-          <button type="button" class="cover" aria-label=${`${doLabel} · ${label}`} ?disabled=${disabled}
+          <button type="button" class="cover" aria-label=${note === "" ? `${doLabel} · ${label}` : `${doLabel} · ${label} (${withNote(text)})`} ?disabled=${disabled}
             @click=${(event: Event) => { this.request(event, control.id, control.command); }}></button>
         </div>`;
       }
@@ -344,6 +392,8 @@ export class ScreenControls extends Screen {
     const label = tk(`ctl.${id}`);
     try {
       const result = await api.command(this.vehicle, command, value);
+      this.sentAt = { ...this.sentAt, [id]: Date.now() };
+      this.scheduleFollowUps();
       this.toast = { tone: "success", text: result.woke ? `${t("controls.sent", label)} ${t("controls.woke")}` : t("controls.sent", label) };
     } catch (error) {
       this.toast = {
@@ -355,6 +405,16 @@ export class ScreenControls extends Screen {
       this.pending = null;
     }
     await this.refresh({ quiet: true });
+  }
+
+  /** The car applies a command in a few seconds: read its state again, quietly. */
+  private scheduleFollowUps() {
+    for (const timer of this.followUps) clearTimeout(timer);
+    this.followUps = this.followUpMs.map((ms) =>
+      setTimeout(() => {
+        void this.refresh({ quiet: true });
+      }, ms),
+    );
   }
 
   private readonly onToastDismiss = () => {

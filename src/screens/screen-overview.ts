@@ -524,6 +524,10 @@ export class ScreenOverview extends Screen {
   private ptrDelta = 0;
   private ptrBusy = false;
 
+  /** Quiet re-reads after a quick command, in ms. */
+  followUpMs: readonly number[] = [2_000, 12_000];
+  private followUps: ReturnType<typeof setTimeout>[] = [];
+
   constructor() {
     super();
     this.vehicle = 0;
@@ -549,6 +553,8 @@ export class ScreenOverview extends Screen {
 
   override disconnectedCallback() {
     super.disconnectedCallback();
+    for (const timer of this.followUps) clearTimeout(timer);
+    this.followUps = [];
     this.removeEventListener("touchstart", this.onTouchStart);
     this.removeEventListener("touchmove", this.onTouchMove);
     this.removeEventListener("touchend", this.onTouchEnd);
@@ -873,6 +879,13 @@ export class ScreenOverview extends Screen {
     this.toast = { tone: "pending", text: asleep ? t("controls.toast.waking") : t("controls.toast.sending") };
     try {
       const result = await api.command(this.vehicle, command);
+      // The car applies it in a few seconds: read the state again quietly, twice.
+      for (const timer of this.followUps) clearTimeout(timer);
+      this.followUps = this.followUpMs.map((ms) =>
+        setTimeout(() => {
+          void this.refresh({ quiet: true });
+        }, ms),
+      );
       this.toast = { tone: "success", text: result.woke ? `${t("controls.sent", commandVerb(command))} ${t("controls.woke")}` : t("controls.sent", commandVerb(command)) };
     } catch (error) {
       this.toast = { tone: "error", text: error instanceof ApiError && error.status === 422 ? commandErrorText(error.message) : t("controls.error.failed") };

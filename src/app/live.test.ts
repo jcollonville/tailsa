@@ -107,7 +107,8 @@ describe("live feed", () => {
     expect(feed.mode).toBe("socket");
     expect(feed.status).toBe("online");
     vi.advanceTimersByTime(120_000);
-    expect(changes).toEqual([null]);
+    // Polling stopped: one re-read for the reconnect, then the 45 s re-reads of an open socket.
+    expect(changes).toEqual([null, null, null, null]);
   });
 
   it("reports status changes and reconnects on demand", () => {
@@ -158,8 +159,8 @@ describe("live feed", () => {
     expect(signature({ vehicle_id: 3, activity: "online", battery_level: 55.9, odometer_km: 1234.5 })).toEqual({
       vehicle: 3,
       key: "online|55|1234",
-      switches: {},
+      controls: {},
     });
-    expect(signature({ vehicle_id: 3, climate_on: true, locked: false })?.switches).toEqual({ climate_on: true, locked: false });
+    expect(signature({ vehicle_id: 3, climate_on: true, locked: false })?.controls).toEqual({ climate_on: "true", locked: "false" });
   });
 });

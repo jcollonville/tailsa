@@ -147,6 +147,19 @@ export const controls: Controls = {
   windows_open: false,
   frunk_open: false,
   trunk_open: false,
+  age_s: {
+    locked: 30,
+    sentry: 30,
+    climate_on: 30,
+    preconditioning: 30,
+    charge_port_open: 30,
+    charging: 30,
+    charge_limit_pct: 30,
+    plugged_in: 30,
+    windows_open: 30,
+    frunk_open: 30,
+    trunk_open: 30,
+  },
 };
 
 const minutesAgo = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -181,6 +194,7 @@ export function summary(id: number): Summary {
       },
       charge_unknown: false,
       data_source: "polling",
+      age_s: { locked: 30, sentry: 30, climate_on: 30 },
     },
     place: { name: "Maison", short: "Maison", geofence: true, detail: "1 Rue de l'Exemple, Villetest" },
     month: { distance_km: 500, drives: 12, wh_per_km: 150, energy_charged_kwh: 80, cost: null },

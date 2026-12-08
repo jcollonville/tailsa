@@ -1,8 +1,9 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { API_MINOR, API_VERSION } from "../src/api/version.js";
-import { contractProblems, parseContractVersion } from "./contract.js";
+import { CONTRACT_PATH, contractProblems, parseContractVersion } from "./contract.js";
 
 const doc = (version: string) => JSON.stringify({ openapi: "3.1.0", info: { title: "x", version } });
 
@@ -38,10 +39,14 @@ describe("contractProblems", () => {
   });
 });
 
-describe("the committed contract (api/openapi.json)", () => {
+describe("the contract of this commit (server/openapi.json)", () => {
+  it("is the logger's own file: Tailsa keeps no copy", () => {
+    expect(existsSync(new URL("../api/openapi.json", import.meta.url))).toBe(false);
+    expect(CONTRACT_PATH).toBe(fileURLToPath(new URL("../../server/openapi.json", import.meta.url)));
+  });
+
   it("has the major Tailsa speaks and a minor that covers the one it requires", () => {
-    const text = readFileSync(new URL("../api/openapi.json", import.meta.url), "utf8");
-    const { major, minor } = parseContractVersion(text);
+    const { major, minor } = parseContractVersion(readFileSync(CONTRACT_PATH, "utf8"));
     expect(major).toBe(API_VERSION);
     expect(minor).toBeGreaterThanOrEqual(API_MINOR);
   });

@@ -2,7 +2,7 @@
   "name": "tailsa-app",
   "private": true,
   "version": "0.1.0",
-  "description": "Tailsa: web and mobile interface for the tesla-rs logger",
+  "description": "Tailsa: web and mobile interface for the tesla-rs logger (web/ of jcollonville/tesla-rs)",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "engines": {
@@ -17,9 +17,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
-    "api:generate": "openapi-typescript api/openapi.json -o src/api/schema.d.ts",
-    "api:sync": "node scripts/sync-openapi.ts",
-    "api:check": "npm run api:generate && git diff --exit-code -- src/api/schema.d.ts"
+    "api:generate": "openapi-typescript ../server/openapi.json -o src/api/schema.d.ts",
+    "api:check": "npm run api:generate && node scripts/check-contract.ts && git diff --exit-code -- src/api/schema.d.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",

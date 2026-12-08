@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { API_MINOR, API_VERSION } from "../src/api/version.ts";
-import { contractProblems, parseContractVersion } from "./contract.ts";
+import { CONTRACT_PATH, contractProblems, parseContractVersion } from "./contract.ts";
 
-// Run after `npm run api:sync -- main`: api/openapi.json is then the contract of the latest logger.
-const logger = parseContractVersion(readFileSync(new URL("../api/openapi.json", import.meta.url), "utf8"));
+// The logger of the same commit: server/openapi.json.
+const logger = parseContractVersion(readFileSync(CONTRACT_PATH, "utf8"));
 const problems = contractProblems(logger, { major: API_VERSION, minor: API_MINOR });
 if (problems.length > 0) {
   console.error(`contract: ${problems.join("\n")}`);

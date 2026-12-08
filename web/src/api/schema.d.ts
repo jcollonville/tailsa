@@ -1784,6 +1784,12 @@ export interface components {
         InfoJson: {
             /**
              * Format: int32
+             * @description Additive revision within the major version; a client built for a higher minor may
+             *     lack some features. Absent from loggers older than minor 1.
+             */
+            api_minor: number;
+            /**
+             * Format: int32
              * @description Major API version; Tailsa refuses to run against another one.
              */
             api_version: number;

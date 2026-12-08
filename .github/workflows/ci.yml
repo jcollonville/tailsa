@@ -130,5 +130,6 @@ jobs:
           pin="ghcr.io/jcollonville/tailsa-web@sha256:$(printf '0%.0s' $(seq 64))"
           dir="$(mktemp -d)"; cp deploy/docker-compose.yml "$dir"; : > "$dir/.env"
           ! docker compose -f "$dir/docker-compose.yml" config -q 2>/dev/null
-          TAILSA_WEB_IMAGE="$pin" docker compose -f "$dir/docker-compose.yml" config --format json \
-            | jq -e --arg pin "$pin" '[.services[] | select(has("build"))] == [] and .services.tailsa.image == $pin and .services.tailsa.user == "10001:10001" and .services.tailsa.read_only == true'
+          ! TAILSA_WEB_IMAGE="$pin" docker compose -f "$dir/docker-compose.yml" config -q 2>/dev/null
+          TAILSA_WEB_IMAGE="$pin" TESLA_LOGGER_VERSION=sha-ci docker compose -f "$dir/docker-compose.yml" config --format json \
+            | jq -e --arg pin "$pin" '[.services[] | select(has("build"))] == [] and .services.tailsa.image == $pin and .services.tailsa.user == "10001:10001" and .services.tailsa.read_only == true and ([.services[].image | select(test("@sha256:") | not)] | map(select(startswith("ghcr.io/jcollonville/tesla-logger:") | not)) == [])'

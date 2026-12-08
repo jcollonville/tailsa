@@ -1,6 +1,7 @@
 services:
   postgres:
-    image: postgres:17
+    # postgres:17 (index digest), pinned
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
     restart: unless-stopped
     environment:
       POSTGRES_USER: tesla_logger
@@ -15,7 +16,7 @@ services:
       retries: 10
 
   tesla-logger:
-    image: ghcr.io/jcollonville/tesla-logger:latest
+    image: tesla-logger:local
     build:
       context: ..
       dockerfile: server/Dockerfile

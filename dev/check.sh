@@ -103,7 +103,7 @@ if [ "$SKIP_DOCKER" -eq 0 ]; then
   docker buildx imagetools inspect "$pin" >/dev/null
   dir="$(mktemp -d)"; cp deploy/docker-compose.yml "$dir"; : > "$dir/.env"
   ! TESLA_DOMAIN=tesla.example.com POSTGRES_PASSWORD=ci docker compose -f "$dir/docker-compose.yml" config -q 2>/dev/null
-  TESLA_DOMAIN=tesla.example.com POSTGRES_PASSWORD=ci TAILSA_WEB_IMAGE="$pin" \
+  TESLA_DOMAIN=tesla.example.com POSTGRES_PASSWORD=ci TAILSA_WEB_IMAGE="$pin" TESLA_LOGGER_VERSION=sha-ci \
     docker compose -f "$dir/docker-compose.yml" config -q
   rm -rf "$dir"
 else

@@ -62,8 +62,9 @@ TESLA_DOMAIN=$domain
 TESLA_PUBLIC_BASE_URL=https://$domain
 TESLA_TIMEZONE=$timezone
 POSTGRES_PASSWORD=$(random_hex 24)
-# Pin a release (e.g. 1.0.0) instead of following latest.
-TESLA_LOGGER_VERSION=latest
+# Required: the logger image, e.g. sha-<full commit sha> (see the image workflow) or sha256:<digest>.
+# No default: an unpinned `latest` is never chosen for you.
+TESLA_LOGGER_VERSION=
 # The Tailsa UI image, pinned by digest. A front release changes only this line.
 TAILSA_WEB_IMAGE=$pin
 BACKUP_KEEP_DAYS=14
@@ -73,6 +74,7 @@ fi
 mkdir -p backups
 chmod 700 backups
 
+grep -Eq '^TESLA_LOGGER_VERSION=.+' .env || die "set TESLA_LOGGER_VERSION in .env (e.g. sha-<full commit sha>); there is no default"
 grep -q '^TAILSA_WEB_IMAGE=' .env || die "add TAILSA_WEB_IMAGE=$pin to .env (the UI is no longer built locally)"
 
 say "starting tesla-logger…"

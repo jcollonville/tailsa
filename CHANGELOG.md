@@ -9,6 +9,9 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 - `GET /api/openapi.yaml` and `server/openapi.yaml` (hand-written, 15 paths, not kept in sync) are
   removed: `GET /api/openapi.json`, generated from the code, is the only contract. Clients of the
   YAML document must switch to the JSON one.
+- Images pinned by digest in `deploy/docker-compose.yml`: `caddy:2`, `postgres:17`, `alpine/socat`.
+  `TESLA_LOGGER_VERSION` has no `latest` default any more: set it (e.g. `sha-<full commit sha>`),
+  `docker compose` refuses to start without it.
 - The Tailsa UI is deployed on its own: the Compose `tailsa` service runs the published
   `ghcr.io/jcollonville/tailsa-web` image pinned by digest (`TAILSA_WEB_IMAGE`), no longer a
   local build from `web.lock` (`deploy/Dockerfile.tailsa`, `deploy/tailsa.Caddyfile` and

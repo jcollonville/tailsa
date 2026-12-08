@@ -42,6 +42,18 @@ The Tesla private key (`private-key.pem`) and the encryption key for stored toke
 docker compose pull && docker compose up -d
 ```
 
+The Tailsa UI is a separate image, pinned by digest in `.env` (`TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest>`,
+the first value comes from `web.lock`). A front-only release never touches the logger:
+
+```sh
+# set the new digest in .env, then
+docker compose pull tailsa && docker compose up -d tailsa
+# rollback: put the previous digest back and run the same two commands
+```
+
+When a change touches both, update `TESLA_LOGGER_VERSION` first (backward compatible API), then the UI.
+`GET /api/v1/info` reports `api_version` and `api_minor`; Tailsa warns when the logger is older than it expects.
+
 To stay on a release, set `TESLA_LOGGER_VERSION=1.2.3` in `.env`. To verify an image:
 
 ```sh
@@ -79,7 +91,7 @@ then `docker compose --profile telemetry up -d`.
 
 ## Security notes
 
-* Only Caddy is published. Postgres and the logger's port 4000 stay on the Compose network.
+* Only Caddy is published. Postgres, the logger's port 4000 and the UI container (8080, uid 10001, read-only, no capability) stay on the Compose network.
 * The logger runs as uid 10001 with a read-only root file system, no capabilities and
   `no-new-privileges`.
 * `X-Forwarded-*` headers are believed only from `TRUSTED_PROXIES` (`private` here, i.e.

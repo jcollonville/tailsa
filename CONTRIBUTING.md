@@ -112,22 +112,17 @@ En tête du fichier : objet, impact sur les données, et un rollback exécutable
 
 Toute migration passe par le DBA (salle Tailsa) **avant** le merge.
 
-## Tailsa et `web.lock`
+## Tailsa : déploiement indépendant, `web.lock` et version d'API
 
-tesla-logger ne sert plus l'UI. Le front de production est l'image sidecar construite par `deploy/Dockerfile.tailsa` à partir du `/dist` de `ghcr.io/jcollonville/tailsa-web`, dont le **digest d'index multi-arch** est écrit dans `web.lock` (une ligne non commentée). En local, `dev/up.sh` (mode `vite`) sert le checkout `../tailsa-app` : `web.lock` n'intervient pas.
+tesla-logger ne sert plus l'UI. Le front de production est l'image `ghcr.io/jcollonville/tailsa-web` (serveur statique autonome et durci, publié par `tailsa-app`), déployée telle quelle par le service Compose `tailsa`, **épinglée par digest** dans `TAILSA_WEB_IMAGE` (`.env` de l'hôte). Aucun build tesla-rs n'intervient : une release front = changer ce digest et `docker compose up -d tailsa` ; retour arrière = le digest précédent. En local, `dev/up.sh` (mode `vite`) sert le checkout `../tailsa-app`.
 
-Un push dans `tailsa-app` publie `tailsa-web` mais ne change pas le déploiement Compose. Tant que `web.lock` n'est pas mis à jour et que l'image `tesla-logger-tailsa` (ou `TAILSA_IMAGE`) n'est pas reconstruite/déployée, les modifications Tailsa restent invisibles en prod.
+`web.lock` (une ligne non commentée, digest d'index multi-arch) n'est plus qu'une **référence « testé ensemble »** pour les releases groupées, et le premier pin d'une nouvelle installation (`deploy/install.sh`). La CI vérifie seulement que l'image existe.
 
-1. CI et publish de `tailsa-app` verts sur le commit visé.
-2. Prendre le digest d'index (pas le digest amd64 d'une plateforme) :
+Version d'API (`server/src/http/contract.rs`, publiée par `GET /api/v1/info` et dans `info.version` de `server/openapi.json`) :
 
-   ```bash
-   gh run list -R jcollonville/tailsa-app --workflow=publish --branch=main --limit 5
-   docker buildx imagetools inspect ghcr.io/jcollonville/tailsa-web@sha256:<digest>
-   ```
-
-3. Remplacer la ligne non commentée de `web.lock`, PR, squash merge.
-4. Le push sur `main` relance le build de `tesla-logger`. Attendre l'image avant de demander le déploiement (sysadmin, go explicite).
+- changement **additif** (route, champ de réponse, paramètre optionnel, valeur d'enum acceptée en sortie) : incrémenter `API_MINOR`, puis `UPDATE_OPENAPI=1 cargo test -p tesla-logger committed_openapi_json` ;
+- changement **incompatible** (suppression ou renommage, champ requis ajouté en entrée, type ou sémantique modifiés, route restreinte) : incrémenter `API_VERSION` et remettre `API_MINOR` à 0 ; à éviter, préférer ajouter puis déprécier ;
+- ordre : une modification qui touche le back et le front se déploie **back d'abord** (rétrocompatible), puis le front (voir `docs/ARCHITECTURE.md`, « Déploiement découplé du front »).
 
 ## Images tesla-logger
 
@@ -136,7 +131,7 @@ Workflow [`.github/workflows/image.yml`](.github/workflows/image.yml), déclench
 - un **push sur `main`** (après merge) ;
 - un tag `v*`.
 
-Un push de branche ou une PR ne publie pas d'image. La CI de PR construit l'image (`push: false`) pour valider le Dockerfile et `web.lock`. Pas de filtre de chemins : tout push sur `main` publie, y compris un changement de documentation.
+Un push de branche ou une PR ne publie pas d'image. La CI de PR construit l'image (`push: false`) pour valider le Dockerfile du logger, le compose et l'existence du digest de `web.lock`. Pas de filtre de chemins : tout push sur `main` publie, y compris un changement de documentation.
 
 Build natif `linux/amd64` et `linux/arm64`, manifest multi-arch, attestations SBOM/provenance, signature cosign keyless. Un échec d'architecture annule le lot (`fail-fast`).
 

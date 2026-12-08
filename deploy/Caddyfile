@@ -17,6 +17,6 @@
 		reverse_proxy tesla-logger:4000
 	}
 	handle {
-		reverse_proxy tailsa:80
+		reverse_proxy tailsa:8080
 	}
 }

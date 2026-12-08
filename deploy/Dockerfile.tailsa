@@ -1,7 +1,0 @@
-# syntax=docker/dockerfile:1
-# Static Tailsa UI for Compose. Pin with web.lock (TAILSA_WEB_IMAGE build-arg).
-ARG TAILSA_WEB_IMAGE=scratch
-FROM ${TAILSA_WEB_IMAGE} AS web
-FROM caddy:2-alpine
-COPY --from=web /dist /srv
-COPY tailsa.Caddyfile /etc/caddy/Caddyfile

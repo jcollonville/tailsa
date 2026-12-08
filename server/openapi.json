@@ -9,7 +9,7 @@
     "license": {
       "name": "AGPL-3.0-only"
     },
-    "version": "2.0.0"
+    "version": "2.1.0"
   },
   "paths": {
     "/api/v1/accounts": {
@@ -5575,10 +5575,17 @@
         "type": "object",
         "required": [
           "api_version",
+          "api_minor",
           "server_version",
           "server_revision"
         ],
         "properties": {
+          "api_minor": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Additive revision within the major version; a client built for a higher minor may\nlack some features. Absent from loggers older than minor 1.",
+            "minimum": 0
+          },
           "api_version": {
             "type": "integer",
             "format": "int32",

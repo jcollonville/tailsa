@@ -88,10 +88,8 @@ cargo audit
 
 # --- docker (CI job: push: false) ------------------------------------------
 if [ "$SKIP_DOCKER" -eq 0 ]; then
-  step "server and Tailsa sidecar images build"
+  step "server image build and compose"
   need docker
-  pin="$(grep -v '^#' web.lock | tr -d '[:space:]')"
-  pin="${pin:-scratch}"
   revision="$(git rev-parse HEAD)"
   if docker buildx version >/dev/null 2>&1; then
     docker buildx build --load -t tesla-logger:ci -f server/Dockerfile \
@@ -101,16 +99,13 @@ if [ "$SKIP_DOCKER" -eq 0 ]; then
       --build-arg "TESLA_LOGGER_REVISION=${revision}" .
   fi
   docker run --rm --entrypoint /bin/sh tesla-logger:ci -c '! test -e /usr/share/tailsa/web'
-  if [ "$pin" != "scratch" ]; then
-    if docker buildx version >/dev/null 2>&1; then
-      docker buildx build --load -t tesla-logger-tailsa:ci -f deploy/Dockerfile.tailsa \
-        --build-arg "TAILSA_WEB_IMAGE=${pin}" deploy
-    else
-      docker build -t tesla-logger-tailsa:ci -f deploy/Dockerfile.tailsa \
-        --build-arg "TAILSA_WEB_IMAGE=${pin}" deploy
-    fi
-    docker run --rm --entrypoint /bin/sh tesla-logger-tailsa:ci -c 'test -f /srv/index.html && cat /srv/version.json'
-  fi
+  pin="$(grep -v '^#' web.lock | tr -d '[:space:]')"
+  docker buildx imagetools inspect "$pin" >/dev/null
+  dir="$(mktemp -d)"; cp deploy/docker-compose.yml "$dir"; : > "$dir/.env"
+  ! TESLA_DOMAIN=tesla.example.com POSTGRES_PASSWORD=ci docker compose -f "$dir/docker-compose.yml" config -q 2>/dev/null
+  TESLA_DOMAIN=tesla.example.com POSTGRES_PASSWORD=ci TAILSA_WEB_IMAGE="$pin" \
+    docker compose -f "$dir/docker-compose.yml" config -q
+  rm -rf "$dir"
 else
   step "server image builds (skipped)"
 fi

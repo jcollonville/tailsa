@@ -96,6 +96,90 @@ fn clock_minute(minutes: Option<i32>) -> Option<u16> {
 pub(crate) struct Place {
     pub name: String,
     pub detail: Option<String>,
+    /// The name is a geofence's (Home, Work…), not an address.
+    pub geofence: bool,
+}
+
+/// French and English street types, and their usual abbreviation. French ones lead
+/// the name (`Rue du Port`), English ones end it (`Harbour Street`).
+const LEADING_STREET_TYPES: [(&str, &str); 14] = [
+    ("rue", "R."),
+    ("avenue", "Av."),
+    ("boulevard", "Bd"),
+    ("place", "Pl."),
+    ("chemin", "Ch."),
+    ("impasse", "Imp."),
+    ("allée", "All."),
+    ("route", "Rte"),
+    ("quai", "Q."),
+    ("square", "Sq."),
+    ("faubourg", "Fg"),
+    ("résidence", "Rés."),
+    ("lotissement", "Lot."),
+    ("cours", "Crs"),
+];
+const TRAILING_STREET_TYPES: [(&str, &str); 5] = [
+    ("street", "St"),
+    ("road", "Rd"),
+    ("avenue", "Ave"),
+    ("lane", "Ln"),
+    ("boulevard", "Blvd"),
+];
+
+fn abbreviate_street(name: &str) -> String {
+    let mut words: Vec<String> = name.split_whitespace().map(str::to_owned).collect();
+    if let Some(first) = words.first_mut() {
+        let lower = first.to_lowercase();
+        if let Some((_, short)) = LEADING_STREET_TYPES.iter().find(|(long, _)| *long == lower) {
+            (*short).clone_into(first);
+            return words.join(" ");
+        }
+    }
+    if words.len() > 1
+        && let Some(last) = words.last_mut()
+    {
+        let lower = last.to_lowercase();
+        if let Some((_, short)) = TRAILING_STREET_TYPES
+            .iter()
+            .find(|(long, _)| *long == lower)
+        {
+            (*short).clone_into(last);
+        }
+    }
+    words.join(" ")
+}
+
+fn is_street(part: &str) -> bool {
+    let first = part.split_whitespace().next().unwrap_or("").to_lowercase();
+    let last = part.split_whitespace().last().unwrap_or("").to_lowercase();
+    LEADING_STREET_TYPES.iter().any(|(long, _)| *long == first)
+        || TRAILING_STREET_TYPES.iter().any(|(long, _)| *long == last)
+}
+
+impl Place {
+    /// One short line for the car card: the geofence name, or the abbreviated street and
+    /// the town (`R. des Lilas, Boves`).
+    pub(crate) fn short(&self) -> String {
+        if self.geofence {
+            return self.name.clone();
+        }
+        let street = abbreviate_street(&self.name);
+        let town = self.detail.as_deref().and_then(|detail| {
+            detail
+                .split(',')
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+                .find(|part| {
+                    !part.chars().any(|ch| ch.is_ascii_digit())
+                        && !is_street(part)
+                        && *part != self.name
+                })
+        });
+        match town {
+            Some(town) => format!("{street}, {town}"),
+            None => street,
+        }
+    }
 }
 
 const HOUSE_SUFFIXES: [&str; 3] = ["quater", "bis", "ter"];
@@ -218,7 +302,11 @@ fn label_address(address: &str) -> Option<Place> {
     } else {
         Some(joined.join(", "))
     };
-    Some(Place { name, detail })
+    Some(Place {
+        name,
+        detail,
+        geofence: false,
+    })
 }
 
 impl Place {
@@ -232,10 +320,12 @@ impl Place {
             (Some(fence), Some(address)) if fence != address => Some(Self {
                 name: fence.to_owned(),
                 detail: Some(format_address(address)),
+                geofence: true,
             }),
             (Some(fence), _) => Some(Self {
                 name: fence.to_owned(),
                 detail: None,
+                geofence: true,
             }),
             (None, Some(address)) => label_address(address),
             (None, None) => None,
@@ -246,6 +336,30 @@ impl Place {
 #[cfg(test)]
 mod tests {
     use super::{Place, Schedule, schedule};
+
+    #[test]
+    fn short_places_keep_the_geofence_or_abbreviate_the_street_and_add_the_town() {
+        let fence = Place::from(Some("12, Rue des Lilas, Boves, France"), Some("Home")).unwrap();
+        assert_eq!(fence.short(), "Home");
+        let street = Place::from(
+            Some(
+                "Rue des Déportés Résistants, Boves, Amiens, Somme, Hauts-de-France, 80440, France",
+            ),
+            None,
+        )
+        .unwrap();
+        assert_eq!(street.short(), "R. des Déportés Résistants, Boves");
+        let numbered = Place::from(Some("200, Avenue du Parc, Lyon, France"), None).unwrap();
+        assert_eq!(numbered.short(), "Av. du Parc, Lyon");
+        let english = Place::from(Some("10, Harbour Street, Bristol, England"), None).unwrap();
+        assert_eq!(english.short(), "Harbour St, Bristol");
+        let poi = Place::from(
+            Some("E.Leclerc Drive, 200, Rue du Phare, Boves, Amiens"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(poi.short(), "E.Leclerc Drive, Boves");
+    }
 
     #[test]
     fn schedule_uses_the_car_clock_and_hides_when_off() {

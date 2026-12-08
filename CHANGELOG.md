@@ -29,6 +29,22 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   temporary and which account is yours. Device labels are the raw user agent (empty if none);
   the app words them.
 
+### Remote controls
+- `POST /api/v1/vehicles/{id}/commands` sends a signed command through the virtual key: lock,
+  unlock, climate on/off, cabin temperature, defrost, steering wheel heater, sentry, frunk,
+  trunk, charge port, charge start/stop and limit, vent/close windows, honk, flash lights, wake.
+  An owner (vehicle access) or an admin only; a sleeping car is woken first (billable). Refusals
+  answer `422` with a code (`key_not_paired`, `busy`, `vehicle_unavailable`, `not_connected`,
+  `failed`, `refused: <reason>`); every command is audited (`vehicle.command`).
+- `GET /api/v1/vehicles/{id}/controls`: whether commands are available (and why not) and the
+  state they act on.
+- `GET /api/v1/vehicles/{id}/location`: position, heading, place and written address.
+- The summary adds `vin`, `last_30_days`, `totals` (drives, distance, charges, energy added),
+  `place.short` (geofence name, or the abbreviated street and town), and in `live`
+  `climate_on`, `tyres_bar` and `update_available`.
+- tesla-vehicle-command: sentry, windows, charge port, defrost, steering wheel heater, rear
+  trunk and frunk.
+
 ### Fixes
 - The telemetry subscription now includes `Version` (installed firmware, re-sent
   every 15 minutes). `software_version` was only updated from a `vehicle_data`

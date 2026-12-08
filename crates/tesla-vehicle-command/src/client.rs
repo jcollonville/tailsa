@@ -231,6 +231,76 @@ impl<T: CommandTransport> Vehicle<T> {
         self.command(Domain::Infotainment, &commands::flash()).await
     }
 
+    /// Turns Sentry Mode on or off.
+    ///
+    /// # Errors
+    ///
+    /// Returns protocol, application, or transport errors.
+    pub async fn set_sentry_mode(&mut self, on: bool) -> Result<(), CommandError> {
+        self.command(Domain::Infotainment, &commands::sentry(on))
+            .await
+    }
+
+    /// Vents (`true`) or closes (`false`) the windows.
+    ///
+    /// # Errors
+    ///
+    /// Returns protocol, application, or transport errors.
+    pub async fn windows(&mut self, vent: bool) -> Result<(), CommandError> {
+        self.command(Domain::Infotainment, &commands::windows(vent))
+            .await
+    }
+
+    /// Opens (`true`) or closes (`false`) the charge port door.
+    ///
+    /// # Errors
+    ///
+    /// Returns protocol, application, or transport errors.
+    pub async fn charge_port(&mut self, open: bool) -> Result<(), CommandError> {
+        self.command(Domain::Infotainment, &commands::charge_port(open))
+            .await
+    }
+
+    /// Turns defrost (maximum preconditioning) on or off.
+    ///
+    /// # Errors
+    ///
+    /// Returns protocol, application, or transport errors.
+    pub async fn set_defrost(&mut self, on: bool) -> Result<(), CommandError> {
+        self.command(Domain::Infotainment, &commands::defrost(on))
+            .await
+    }
+
+    /// Turns the steering wheel heater on or off.
+    ///
+    /// # Errors
+    ///
+    /// Returns protocol, application, or transport errors.
+    pub async fn set_steering_wheel_heater(&mut self, on: bool) -> Result<(), CommandError> {
+        self.command(Domain::Infotainment, &commands::steering_wheel_heater(on))
+            .await
+    }
+
+    /// Opens the rear trunk, or closes it on vehicles with a powered liftgate.
+    ///
+    /// # Errors
+    ///
+    /// Returns protocol, application, or transport errors.
+    pub async fn actuate_rear_trunk(&mut self) -> Result<(), CommandError> {
+        self.command(Domain::VehicleSecurity, &commands::rear_trunk())
+            .await
+    }
+
+    /// Opens the front trunk.
+    ///
+    /// # Errors
+    ///
+    /// Returns protocol, application, or transport errors.
+    pub async fn open_front_trunk(&mut self) -> Result<(), CommandError> {
+        self.command(Domain::VehicleSecurity, &commands::front_trunk())
+            .await
+    }
+
     /// Authenticates `payload` for `domain` and returns the decrypted response bytes.
     ///
     /// Application-layer success is not checked. Use [`Self::send_routable`] for a full message.

@@ -11,6 +11,7 @@ pub(crate) mod api;
 mod assets;
 mod auth;
 mod car;
+mod commands;
 pub(crate) mod contract;
 #[cfg(test)]
 mod contract_tests;
@@ -68,6 +69,7 @@ pub(crate) fn router(state: AppState) -> Router {
         .route("/api/v1/ws", get(api::ws))
         .route("/api/v1/info", get(contract::info))
         .route("/api/v1/vehicles/{id}/summary", get(contract::summary))
+        .route("/api/v1/vehicles/{id}/location", get(contract::location))
         .route("/api/v1/vehicles/{id}/drives", get(trips::api_drives))
         .route(
             "/api/v1/vehicles/{id}/drives/split-candidates",
@@ -79,6 +81,7 @@ pub(crate) fn router(state: AppState) -> Router {
             get(stats::api_quality),
         )
         .merge(writes::routes())
+        .merge(commands::routes())
         .merge(wheels::routes())
         .merge(admin::routes())
         .route_layer(from_fn_with_state(state.clone(), require_bearer));

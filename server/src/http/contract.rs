@@ -152,6 +152,21 @@ pub(crate) struct PlaceJson {
     /// Geofence name, or the address without its house number.
     pub name: String,
     pub detail: Option<String>,
+    /// One short line: the geofence name, or the abbreviated street and the town.
+    pub short: String,
+    /// `name` is a geofence (Home, Work…).
+    pub geofence: bool,
+}
+
+impl From<super::format::Place> for PlaceJson {
+    fn from(place: super::format::Place) -> Self {
+        Self {
+            short: place.short(),
+            geofence: place.geofence,
+            name: place.name,
+            detail: place.detail,
+        }
+    }
 }
 
 /// A telemetry problem for one vehicle.
@@ -197,7 +212,12 @@ pub(crate) struct LiveJson {
     pub outside_temp_c: Option<f64>,
     pub odometer_km: Option<f64>,
     pub sentry: Option<bool>,
+    pub climate_on: Option<bool>,
+    /// Tyre pressures in bar, when the car reports them.
+    pub tyres_bar: Option<super::overview::TyresJson>,
     pub software_version: Option<String>,
+    /// A software update is available, downloading or ready to install.
+    pub update_available: bool,
     /// The plug state is too old to trust.
     pub charge_unknown: bool,
     pub data_source: crate::telemetry_health::DataSource,
@@ -207,6 +227,7 @@ pub(crate) struct LiveJson {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct SummaryJson {
     pub id: i64,
+    pub vin: String,
     /// Name given in the Tesla app; absent when the car has none.
     pub name: Option<String>,
     pub model: Option<String>,
@@ -229,6 +250,10 @@ pub(crate) struct SummaryJson {
     pub last_charge: Option<super::overview::RecentChargeJson>,
     /// This month's totals for the vehicle.
     pub month: super::overview::MonthJson,
+    /// The last 30 days, ending now.
+    pub last_30_days: super::overview::MonthJson,
+    /// Everything recorded for the vehicle.
+    pub totals: super::overview::TotalsJson,
     pub telemetry_notice: Option<NoticeJson>,
     /// Last error Tesla or the poller reported, as received.
     pub last_error: Option<String>,
@@ -252,8 +277,8 @@ pub(crate) async fn summary(
     if !super::vehicle_visible(id) {
         return Err(ApiError::NotFound);
     }
-    let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT NULLIF(v.name, ''), s.last_error
+    let row: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT v.vin, NULLIF(v.name, ''), s.last_error
          FROM vehicles v LEFT JOIN vehicle_state s ON s.vehicle_id = v.id
          WHERE v.id = $1",
     )
@@ -264,7 +289,7 @@ pub(crate) async fn summary(
         tracing::error!(error = %crate::error::redact_secrets(&err.to_string()), "summary lookup failed");
         ApiError::Internal
     })?;
-    let Some((name, last_error)) = row else {
+    let Some((vin, name, last_error)) = row else {
         return Err(ApiError::NotFound);
     };
     let tz = super::format::zone(&app, Some(id)).await;
@@ -275,6 +300,11 @@ pub(crate) async fn summary(
         super::overview::month(&app, id, tz),
         super::overview::telemetry_notice(&app, id),
     );
+    let (last_30_days, totals, extra) = tokio::join!(
+        super::overview::since(&app, id, chrono::Utc::now() - chrono::Duration::days(30)),
+        super::overview::totals(&app, id),
+        super::overview::extra(&app, id),
+    );
     let image_url = car
         .look
         .render
@@ -282,6 +312,7 @@ pub(crate) async fn summary(
         .map(|spec| format!("/api/v1/vehicles/{id}/car.png?v={}", spec.version()));
     Ok(Json(SummaryJson {
         id,
+        vin,
         name,
         model: car.look.model.map(str::to_owned),
         trim: car.trim,
@@ -300,24 +331,49 @@ pub(crate) async fn summary(
             outside_temp_c: car.outside_temp_c,
             odometer_km: car.odometer_km,
             sentry: car.sentry,
+            climate_on: extra.climate_on,
+            tyres_bar: extra.tyres,
             software_version: car.software_version,
+            update_available: extra.update_available,
             charge_unknown: car.charge_unknown,
             data_source: car.data_source,
         },
         schedule: car.schedule,
-        place: car.place.map(|place| PlaceJson {
-            name: place.name,
-            detail: place.detail,
-        }),
+        place: car.place.map(PlaceJson::from),
         updated_at: car.updated_iso,
         image_url,
         mini_map: car.map,
         last_drive,
         last_charge,
         month,
+        last_30_days,
+        totals,
         telemetry_notice: notice.map(NoticeJson::from),
         last_error: last_error.filter(|text| !text.is_empty()),
     }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/vehicles/{id}/location",
+    tag = "read",
+    params(("id" = i64, Path, description = "Vehicle id")),
+    responses(
+        (status = 200, body = super::overview::LocationJson),
+        (status = 404, description = "Unknown vehicle, or no known position", body = ErrorBody)
+    )
+)]
+pub(crate) async fn location(
+    State(app): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<super::overview::LocationJson>, ApiError> {
+    if id <= 0 || !super::vehicle_visible(id) {
+        return Err(ApiError::NotFound);
+    }
+    super::overview::location(&app, id)
+        .await
+        .map(Json)
+        .ok_or(ApiError::NotFound)
 }
 
 /// The generated document. Test-only: the server serves the committed copy.
@@ -398,6 +454,9 @@ pub(crate) mod doc {
             super::super::trips::api_charges,
             super::super::trips::api_split_candidates,
             super::super::writes::edit_drive,
+            super::super::commands::send_command,
+            super::location,
+            super::super::commands::controls,
             super::super::writes::recompute_drive,
             super::super::writes::split_drive,
             super::super::writes::merge_drives,

@@ -918,3 +918,192 @@ async fn a_demoted_admin_cannot_finish_an_admin_change() {
             .is_ok()
     );
 }
+
+#[tokio::test]
+async fn remote_controls_need_an_owner_session_a_key_and_a_tesla_sign_in() {
+    let Some(db) = TestDb::migrated("account_controls").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let car = super::contract_tests::vehicle(&db, "5YJ3E1EA0SF000001", "Faucon").await;
+    let owner = super::contract_tests::user(&db, "owner", "user", true).await;
+    let viewer = super::contract_tests::user(&db, "viewer", "user", true).await;
+    for (user, role) in [(owner, "owner"), (viewer, "viewer")] {
+        sqlx::query("INSERT INTO vehicle_access (user_id, vehicle_id, role) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
+            .bind(user)
+            .bind(car)
+            .bind(role)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+    }
+    let session = |user| {
+        let db = &db;
+        async move {
+            format!(
+                "{}; tl_csrf={CSRF}",
+                super::contract_tests::session(db, user).await
+            )
+        }
+    };
+    let owner_cookie = session(owner).await;
+    let viewer_cookie = session(viewer).await;
+    let uri = format!("/api/v1/vehicles/{car}/commands");
+
+    // A viewer may read the controls' state, never send one.
+    let (status, body, _) = send(
+        &state,
+        "GET",
+        &format!("/api/v1/vehicles/{car}/controls"),
+        &viewer_cookie,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["available"], false);
+    assert_eq!(body["reason"], "read_only");
+    let (status, _, _) = send(
+        &state,
+        "POST",
+        &uri,
+        &viewer_cookie,
+        Some(CSRF),
+        Some(json!({ "command": "lock" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // The owner: values are checked, then the missing Tesla sign-in is reported.
+    let (status, _, _) = send(
+        &state,
+        "POST",
+        &uri,
+        &owner_cookie,
+        Some(CSRF),
+        Some(json!({ "command": "set_temperature", "value": 40 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _, _) = send(
+        &state,
+        "POST",
+        &uri,
+        &owner_cookie,
+        Some(CSRF),
+        Some(json!({ "command": "self_destruct" })),
+    )
+    .await;
+    assert!(status.is_client_error());
+    let (status, body, _) = send(
+        &state,
+        "POST",
+        &uri,
+        &owner_cookie,
+        Some(CSRF),
+        Some(json!({ "command": "lock" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let code = body["error"].as_str().unwrap();
+    assert!(code == "not_connected" || code == "no_key", "{code}");
+    let (_, body, _) = send(
+        &state,
+        "GET",
+        &format!("/api/v1/vehicles/{car}/controls"),
+        &owner_cookie,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(body["reason"], code);
+
+    // Without a session: no controls.
+    let (status, _, _) = send(
+        &state,
+        "POST",
+        &uri,
+        "",
+        Some(CSRF),
+        Some(json!({ "command": "lock" })),
+    )
+    .await;
+    assert!(status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn the_summary_carries_totals_the_last_30_days_and_a_short_place() {
+    let Some(db) = TestDb::migrated("account_summary_extras").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let car = super::contract_tests::vehicle(&db, "5YJ3E1EA0SF000002", "Faucon").await;
+    let admin = super::contract_tests::user(&db, "boss", "admin", true).await;
+    let cookie = format!(
+        "{}; tl_csrf={CSRF}",
+        super::contract_tests::session(&db, admin).await
+    );
+    sqlx::query(
+        "INSERT INTO drives (vehicle_id, start_at, end_at, distance_km, source)
+         VALUES ($1, now() - interval '3 days', now() - interval '3 days' + interval '20 minutes', 12.5, 'poll'),
+                ($1, now() - interval '90 days', now() - interval '90 days' + interval '1 hour', 80, 'poll')",
+    )
+    .bind(car)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO charges (vehicle_id, start_at, end_at, energy_added_kwh, source)
+         VALUES ($1, now() - interval '2 days', now() - interval '2 days' + interval '1 hour', 20, 'poll')",
+    )
+    .bind(car)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO geofences (name, latitude, longitude, radius_m) VALUES ('Home', 48.0, 2.0, 100)",
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO vehicle_state (vehicle_id, activity, latitude, longitude, climate_on, tpms_pressure_fl, update_status)
+         VALUES ($1, 'asleep', 48.0, 2.0, true, 2.9, 'available')",
+    )
+    .bind(car)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let (status, body, _) = send(
+        &state,
+        "GET",
+        &format!("/api/v1/vehicles/{car}/summary"),
+        &cookie,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["vin"], "5YJ3E1EA0SF000002");
+    assert_eq!(body["totals"]["drives"], 2);
+    assert_eq!(body["totals"]["charges"], 1);
+    assert_eq!(body["last_30_days"]["drives"], 1);
+    assert_eq!(body["last_30_days"]["distance_km"], 12.5);
+    assert_eq!(body["live"]["climate_on"], true);
+    assert_eq!(body["live"]["tyres_bar"]["front_left"], 2.9);
+    assert_eq!(body["live"]["update_available"], true);
+    assert_eq!(body["place"]["short"], "Home");
+    assert_eq!(body["place"]["geofence"], true);
+    let (status, body, _) = send(
+        &state,
+        "GET",
+        &format!("/api/v1/vehicles/{car}/location"),
+        &cookie,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["latitude"], 48.0);
+    assert_eq!(body["place"]["name"], "Home");
+}

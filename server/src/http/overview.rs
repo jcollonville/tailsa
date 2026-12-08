@@ -383,10 +383,7 @@ struct LastDrive {
 }
 
 fn place_json(place: Option<Place>) -> Option<PlaceJson> {
-    place.map(|place| PlaceJson {
-        name: place.name,
-        detail: place.detail,
-    })
+    place.map(PlaceJson::from)
 }
 
 /// The newest drive, for the overview.
@@ -521,6 +518,148 @@ pub(super) async fn recent_charge(app: &AppState, id: i64) -> Option<RecentCharg
     })
 }
 
+/// Where the car is: its last known position and the place there.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct LocationJson {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub heading_deg: Option<f64>,
+    pub speed_kmh: Option<f64>,
+    pub place: Option<PlaceJson>,
+    /// Full address from the reverse-geocoding cache, when there is one.
+    pub address: Option<String>,
+    /// Last time the car reported data.
+    pub updated_at: Option<String>,
+}
+
+pub(super) async fn location(app: &AppState, id: i64) -> Option<LocationJson> {
+    let state = live(app, id).await;
+    let (lat, lon) = position(app, id, &state).await?;
+    let place = place_at(app, lat, lon).await;
+    let address = place.as_ref().and_then(|place| {
+        if place.geofence {
+            place.detail.clone()
+        } else {
+            Some(match &place.detail {
+                Some(detail) if !detail.contains(&place.name) => {
+                    format!("{}, {detail}", place.name)
+                }
+                Some(detail) => detail.clone(),
+                None => place.name.clone(),
+            })
+        }
+    });
+    Some(LocationJson {
+        latitude: lat,
+        longitude: lon,
+        heading_deg: state.heading_deg,
+        speed_kmh: state.speed_kmh,
+        place: place.map(PlaceJson::from),
+        address,
+        updated_at: state
+            .last_data_at
+            .or(state.last_poll_at)
+            .map(|at| at.to_rfc3339()),
+    })
+}
+
+/// Tyre pressures, in bar.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TyresJson {
+    pub front_left: Option<f64>,
+    pub front_right: Option<f64>,
+    pub rear_left: Option<f64>,
+    pub rear_right: Option<f64>,
+}
+
+/// Counts over everything recorded for a vehicle.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TotalsJson {
+    pub drives: i64,
+    pub distance_km: f64,
+    pub charges: i64,
+    pub energy_added_kwh: f64,
+}
+
+pub(super) struct Extra {
+    pub climate_on: Option<bool>,
+    pub tyres: Option<TyresJson>,
+    pub update_available: bool,
+}
+
+/// State fields the car card adds to the summary.
+pub(super) async fn extra(app: &AppState, id: i64) -> Extra {
+    type Row = (
+        Option<bool>,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        Option<String>,
+    );
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT climate_on, tpms_pressure_fl, tpms_pressure_fr, tpms_pressure_rl, tpms_pressure_rr,
+                update_status
+         FROM vehicle_state WHERE vehicle_id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&app.inner.db)
+    .await
+    .ok()
+    .flatten();
+    let Some((climate_on, fl, fr, rl, rr, update)) = row else {
+        return Extra {
+            climate_on: None,
+            tyres: None,
+            update_available: false,
+        };
+    };
+    let tyres = [fl, fr, rl, rr]
+        .iter()
+        .any(Option::is_some)
+        .then_some(TyresJson {
+            front_left: fl,
+            front_right: fr,
+            rear_left: rl,
+            rear_right: rr,
+        });
+    let update_available = update.as_deref().is_some_and(|status| {
+        matches!(
+            status,
+            "available" | "downloading" | "downloading_wifi_wait" | "scheduled" | "installing"
+        )
+    });
+    Extra {
+        climate_on,
+        tyres,
+        update_available,
+    }
+}
+
+/// Drives, distance, charges and energy added over the whole history.
+pub(super) async fn totals(app: &AppState, id: i64) -> TotalsJson {
+    let drives: (i64, Option<f64>) = sqlx::query_as(
+        "SELECT COUNT(*), SUM(distance_km) FROM drives WHERE vehicle_id = $1 AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .fetch_one(&app.inner.db)
+    .await
+    .unwrap_or((0, None));
+    let charges: (i64, Option<f64>) = sqlx::query_as(
+        "SELECT COUNT(*), SUM(energy_added_kwh) FROM charges WHERE vehicle_id = $1 AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .fetch_one(&app.inner.db)
+    .await
+    .unwrap_or((0, None));
+    TotalsJson {
+        drives: drives.0,
+        distance_km: drives.1.unwrap_or(0.0),
+        charges: charges.0,
+        energy_added_kwh: charges.1.unwrap_or(0.0),
+    }
+}
+
 /// Distance, drive count, efficiency and charged energy since the first of the month.
 pub(super) async fn month(app: &AppState, id: i64, tz: Tz) -> MonthJson {
     let local = Utc::now().with_timezone(&tz);
@@ -528,6 +667,11 @@ pub(super) async fn month(app: &AppState, id: i64, tz: Tz) -> MonthJson {
         .with_ymd_and_hms(local.year(), local.month(), 1, 0, 0, 0)
         .earliest()
         .map_or_else(Utc::now, |start| start.with_timezone(&Utc));
+    since(app, id, start).await
+}
+
+/// Distance, drive count, efficiency, charged energy and cost since `start`.
+pub(super) async fn since(app: &AppState, id: i64, start: DateTime<Utc>) -> MonthJson {
     let energy = super::stats::drive_energy_sql("d", "v");
     let drives: Option<(i64, Option<f64>, Option<f64>)> = sqlx::query_as(&format!(
         "SELECT COUNT(*), SUM(d.distance_km), SUM({energy})

@@ -860,6 +860,12 @@ pub(crate) struct RefreshingToken<S> {
     debug: DebugBoard,
 }
 
+impl<S> RefreshingToken<S> {
+    pub(crate) fn new(session: Arc<Session<S>>, debug: DebugBoard) -> Self {
+        Self { session, debug }
+    }
+}
+
 impl<S: TokenStore> AccessTokenProvider for RefreshingToken<S> {
     async fn access_token(&self) -> Result<secrecy::SecretString, FleetError> {
         match Session::access_token(&self.session).await {

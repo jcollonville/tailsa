@@ -410,6 +410,11 @@ describe("<tailsa-app> on a phone", () => {
     expect(el.shadowRoot?.querySelector(".mobilebar .updated")?.textContent).toBe("Model 3 Long Range");
   });
 
+  it("names the full model from the overview in the top bar", async () => {
+    const el = await start("/v/1", fakeApi({ summary: (id) => Promise.resolve({ ...summary(id), model: "Model Y", trim: "LR" }) }));
+    expect(el.shadowRoot?.querySelector(".mobilebar .updated")?.textContent).toBe("Model Y LR");
+  });
+
   it("shows the page title away from a car", async () => {
     const el = await start("/settings");
     expect(el.shadowRoot?.querySelector(".mobilebar .title")?.textContent).toBe("Réglages");

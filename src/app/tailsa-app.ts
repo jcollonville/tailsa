@@ -26,6 +26,7 @@ import { parentOf, type Parent } from "./back.js";
 import { applyThemePreference } from "./theme-preference.js";
 import { boot, type BootState } from "./boot.js";
 import { clickTarget } from "./navigation.js";
+import { modelName } from "../lib/describe.js";
 import { LiveFeed, type ConnectionStatus } from "./live.js";
 import { href, listRoute, parseRoute, type Route } from "./routes.js";
 
@@ -66,13 +67,6 @@ type NavigateDetail = string | { href: string; flash?: string; reload?: boolean 
 
 interface Refreshable extends HTMLElement {
   refresh(options?: RefreshOptions): Promise<void>;
-}
-
-/** "modely" → "Model Y": the server's model code, for the bar until the overview names the car. */
-export function modelName(code: string | null | undefined): string {
-  if (typeof code !== "string" || code === "") return "";
-  const known: Record<string, string> = { model3: "Model 3", modely: "Model Y", models: "Model S", modelx: "Model X", cybertruck: "Cybertruck" };
-  return known[code.toLowerCase()] ?? code;
 }
 
 /** First letter of the user name, for the account avatar. */

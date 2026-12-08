@@ -6,6 +6,7 @@ import {
   bytes,
   carFacts,
   carLineText,
+  carModelLabel,
   driveTotalFacts,
   gapDistance,
   liveNote,
@@ -96,5 +97,42 @@ describe("words for API values", () => {
     expect(carLineText({ ...car, key: null, config: "sent", message_age_s: 125, message_stale: true })).toBe(
       "configuration sent — Received 2 min ago, too old to replace polling",
     );
+  });
+});
+
+describe("carModelLabel", () => {
+  it("names the model and the trim together", () => {
+    expect(carModelLabel({ model: "Model Y", trim: "LR" })).toBe("Model Y LR");
+    expect(carModelLabel({ model: "Model 3", trim: "Performance" })).toBe("Model 3 Performance");
+  });
+
+  it("reads the server's model codes", () => {
+    expect(carModelLabel({ model: "modely", trim: "LR" })).toBe("Model Y LR");
+    expect(carModelLabel({ model: "model3", trim: "SR+" })).toBe("Model 3 SR+");
+    expect(carModelLabel({ model: "models", trim: "Plaid" })).toBe("Model S Plaid");
+    expect(carModelLabel({ model: "modelx", trim: null })).toBe("Model X");
+    expect(carModelLabel({ model: "cybertruck", trim: "Cyberbeast" })).toBe("Cybertruck Cyberbeast");
+  });
+
+  it("falls back to whichever of model and trim is known", () => {
+    expect(carModelLabel({ model: "Model Y", trim: null })).toBe("Model Y");
+    expect(carModelLabel({ model: null, trim: "LR" })).toBe("LR");
+    expect(carModelLabel({ model: "  ", trim: " LR " })).toBe("LR");
+  });
+
+  it("never shows undefined, and nothing when both are missing", () => {
+    expect(carModelLabel({})).toBe("");
+    expect(carModelLabel({ model: null, trim: null })).toBe("");
+    expect(carModelLabel({ model: "undefined", trim: "undefined" })).toBe("");
+  });
+
+  it("does not repeat a model the trim already names", () => {
+    expect(carModelLabel({ model: "Model Y", trim: "Model Y Long Range" })).toBe("Model Y Long Range");
+    expect(carModelLabel({ model: "Model 3", trim: "Model 3 Long Range" })).toBe("Model 3 Long Range");
+    expect(carModelLabel({ model: "Cybertruck", trim: "Cybertruck AWD" })).toBe("Cybertruck AWD");
+  });
+
+  it("does not mistake a different model sharing a prefix", () => {
+    expect(carModelLabel({ model: "Model S", trim: "Model SX" })).toBe("Model S Model SX");
   });
 });

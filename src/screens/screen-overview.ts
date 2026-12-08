@@ -9,6 +9,7 @@ import { duration, fmt, unit } from "../lib/format.js";
 import { icon, type IconName } from "../components/icons.js";
 import {
   carFacts,
+  carModelLabel,
   carName,
   monthFacts,
   noticeText,
@@ -388,7 +389,7 @@ export class ScreenOverview extends Screen {
       else this.announceTitle(carName(load.data), updated);
       // The bar names the car with the model the server describes (trim included).
       const car = load.data;
-      const model = car.trim ?? car.model ?? "";
+      const model = carModelLabel(car);
       this.dispatchEvent(
         new CustomEvent("ts-car", { detail: { id: vehicle, name: carName(car), model }, bubbles: true, composed: true }),
       );

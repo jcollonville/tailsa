@@ -63,6 +63,43 @@ export function carName(summary: Pick<Summary, "id" | "name">): string {
   return summary.name ?? t("nav.carN", summary.id);
 }
 
+const MODEL_NAMES: Readonly<Record<string, string>> = {
+  model3: "Model 3",
+  modely: "Model Y",
+  models: "Model S",
+  modelx: "Model X",
+  cybertruck: "Cybertruck",
+};
+
+/** Usable text of an API field: trimmed, never the literal "undefined"/"null". */
+function fieldText(value: string | null | undefined): string {
+  if (typeof value !== "string") return "";
+  const text = value.trim();
+  return text === "undefined" || text === "null" ? "" : text;
+}
+
+/** "modely" → "Model Y": the server's model code (already a name in summary), or the code itself. */
+export function modelName(code: string | null | undefined): string {
+  const text = fieldText(code);
+  return MODEL_NAMES[text.toLowerCase()] ?? text;
+}
+
+/**
+ * Full model name shown under the car name: model and trim, e.g. "Model Y LR".
+ * Falls back to whichever is known; a trim that already starts with the model is kept as is.
+ */
+export function carModelLabel(car: { model?: string | null; trim?: string | null }): string {
+  const model = modelName(car.model);
+  const trim = fieldText(car.trim);
+  if (model === "") return trim;
+  if (trim === "") return model;
+  const lowerTrim = trim.toLowerCase();
+  const lowerModel = model.toLowerCase();
+  const alreadyNamed =
+    lowerTrim === lowerModel || (lowerTrim.startsWith(lowerModel) && /\s/.test(lowerTrim.charAt(lowerModel.length)));
+  return alreadyNamed ? trim : `${model} ${trim}`;
+}
+
 export function statusLabel(status: Summary["status"]): string {
   return lookup("status.", status, status);
 }

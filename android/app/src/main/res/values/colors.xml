@@ -15,4 +15,7 @@
 -->
 <resources>
     <color name="shortcut_background">#F5F5F5</color>
+    <!-- Adaptive icon background (mipmap-anydpi-v26/ic_launcher.xml): the red of Jean's car
+         icon, scripts/icons/*.svg. Also shows in the 8.5 dp inset around ic_maskable. -->
+    <color name="ic_launcher_background">#D7262E</color>
 </resources>

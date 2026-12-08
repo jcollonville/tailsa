@@ -54,7 +54,7 @@ docker compose pull tailsa && docker compose up -d tailsa
 When a change touches both, update `TESLA_LOGGER_VERSION` first (backward compatible API), then the UI.
 `GET /api/v1/info` reports `api_version` and `api_minor`; Tailsa warns when the logger is older than it expects.
 
-To stay on a release, set `TESLA_LOGGER_VERSION=1.2.3` in `.env`. To verify an image:
+`TESLA_LOGGER_VERSION` is required (no default): set it to `sha-<full commit sha>` or to a digest, e.g. `TESLA_LOGGER_VERSION=sha-0123…`. The `caddy`, `postgres` and `alpine/socat` images are pinned by digest in `docker-compose.yml` (the tag they came from is in the comment above each line); update a pin deliberately, in a PR. To verify an image:
 
 ```sh
 cosign verify ghcr.io/jcollonville/tesla-logger:latest \

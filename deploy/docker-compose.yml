@@ -15,7 +15,8 @@ x-hardening: &hardening
 services:
   caddy:
     <<: *hardening
-    image: caddy:2
+    # caddy:2 (index digest), pinned
+    image: caddy:2@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
     ports:
@@ -56,7 +57,7 @@ services:
 
   tesla-logger:
     <<: *hardening
-    image: ghcr.io/jcollonville/tesla-logger:${TESLA_LOGGER_VERSION:-latest}
+    image: ghcr.io/jcollonville/tesla-logger:${TESLA_LOGGER_VERSION:?set TESLA_LOGGER_VERSION=sha-<full commit sha> (or a digest) in .env}
     read_only: true
     cap_drop: [ALL]
     tmpfs:
@@ -86,7 +87,8 @@ services:
 
   postgres:
     <<: *hardening
-    image: postgres:17
+    # postgres:17 (index digest), pinned
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
     environment:
       POSTGRES_USER: tesla_logger
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -103,7 +105,8 @@ services:
   # into ./backups (mode 0700). Keep BACKUP_KEEP_DAYS days. Restore: see README.md.
   backup:
     <<: *hardening
-    image: postgres:17
+    # postgres:17 (index digest), pinned
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
     depends_on:
       postgres:
         condition: service_healthy
@@ -143,7 +146,8 @@ services:
   # TELEMETRY_KEY_PATH=/certs/telemetry.key in .env.
   telemetry-port:
     profiles: [telemetry]
-    image: alpine/socat
+    # alpine/socat:latest (index digest), pinned
+    image: alpine/socat@sha256:0e7fa20211dba39c1759e602901c4b0121a17ab626cdce7f2c001ad73a5f6771
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

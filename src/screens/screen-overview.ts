@@ -663,16 +663,15 @@ export class ScreenOverview extends Screen {
           <div class="stack">
             <section class="card car" aria-label=${carName(car)}>
               <div class="top">
-                <a class="where" href=${href({ name: "location", vehicle: v })} aria-label=${`${t("overview.location")} · ${car.place?.short ?? t("overview.unknownPosition")}`}>
-                  <ts-mini-map .model=${car.mini_map} place=${car.place?.name ?? ""} aria-hidden="true"></ts-mini-map>
-                  <span class="label" aria-hidden="true">${car.place?.short ?? t("overview.unknownPosition")}</span>
-                </a>
+               
                 <div class="side">
-                  <button type="button" class="icon-button refresh" aria-label=${t("overview.refresh")} aria-busy=${this.ptrBusy ? "true" : "false"}
-                    @click=${() => void this.pullRefresh()}>${icon("refresh-cw")}</button>
                   ${car.image_url ? html`<ts-car-image src=${car.image_url} alt="" aria-hidden="true"></ts-car-image>` : nothing}
                   ${typeof live.odometer_km === "number" ? html`<p class="odo">${fmt.distance(live.odometer_km)}</p>` : nothing}
                 </div>
+                 <a class="where" href=${href({ name: "location", vehicle: v })} aria-label=${`${t("overview.location")} · ${car.place?.short ?? t("overview.unknownPosition")}`}>
+                  <ts-mini-map .model=${car.mini_map} place=${car.place?.name ?? ""} aria-hidden="true"></ts-mini-map>
+                  <span class="label" aria-hidden="true">${car.place?.short ?? t("overview.unknownPosition")}</span>
+                </a>
               </div>
               <div class=${`status ${car.status === "parked" ? "online" : car.status}`}>
                 <span class="sig" aria-hidden="true">${icon(STATUS_ICON[car.status])}</span>
@@ -753,7 +752,9 @@ export class ScreenOverview extends Screen {
           <dl class="lines">
             <div><dt class="visually-hidden">${t("stats.distance")}</dt><dd>${fmt.distance(period.distance_km)}</dd></div>
             <div><dt class="visually-hidden">${t("stats.consumption")}</dt><dd>${fmt.whPerKm(period.wh_per_km)}</dd></div>
-            <div><dt class="visually-hidden">${t("overview.added")}</dt><dd><span class="added-icon" aria-hidden="true">${icon("zap")}</span>${fmt.energy(period.energy_charged_kwh)}</dd></div>
+            <span class="sub">${fmt.energy(period.energy_charged_kwh)} ${t("overview.added")} </dd></div>
+
+            
           </dl>
           ${typeof period.cost === "number" ? html`<span class="more">${t("stats.cost")} · ${fmt.money(period.cost)}</span>` : nothing}
         </a>

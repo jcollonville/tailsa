@@ -531,6 +531,20 @@ components:
         tpms_pressure_fr: { type: number, nullable: true, description: Bar }
         tpms_pressure_rl: { type: number, nullable: true, description: Bar }
         tpms_pressure_rr: { type: number, nullable: true, description: Bar }
+        tpms_last_seen_fl: { type: string, format: date-time, nullable: true, description: When the car last measured the front-left tyre }
+        tpms_last_seen_fr: { type: string, format: date-time, nullable: true, description: When the car last measured the front-right tyre }
+        tpms_last_seen_rl: { type: string, format: date-time, nullable: true, description: When the car last measured the rear-left tyre }
+        tpms_last_seen_rr: { type: string, format: date-time, nullable: true, description: When the car last measured the rear-right tyre }
+        tpms_soft_warning_fl: { type: boolean, nullable: true, description: "The front-left pressure is slightly outside the nominal range" }
+        tpms_soft_warning_fr: { type: boolean, nullable: true, description: "The front-right pressure is slightly outside the nominal range" }
+        tpms_soft_warning_rl: { type: boolean, nullable: true, description: "The rear-left pressure is slightly outside the nominal range" }
+        tpms_soft_warning_rr: { type: boolean, nullable: true, description: "The rear-right pressure is slightly outside the nominal range" }
+        tpms_hard_warning_fl: { type: boolean, nullable: true, description: "The front-left pressure is severely outside the nominal range" }
+        tpms_hard_warning_fr: { type: boolean, nullable: true, description: "The front-right pressure is severely outside the nominal range" }
+        tpms_hard_warning_rl: { type: boolean, nullable: true, description: "The rear-left pressure is severely outside the nominal range" }
+        tpms_hard_warning_rr: { type: boolean, nullable: true, description: "The rear-right pressure is severely outside the nominal range" }
+        tpms_rcp_front_bar: { type: number, nullable: true, description: Recommended cold pressure of the front tyres, bar }
+        tpms_rcp_rear_bar: { type: number, nullable: true, description: Recommended cold pressure of the rear tyres, bar }
         df: { type: integer, nullable: true, description: Driver front door. 0 is closed, nonzero is open }
         dr: { type: integer, nullable: true, description: Driver rear door. 0 is closed, nonzero is open }
         pf: { type: integer, nullable: true, description: Passenger front door. 0 is closed, nonzero is open }

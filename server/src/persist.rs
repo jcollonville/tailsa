@@ -3070,13 +3070,17 @@ async fn save_state(
                 df, dr, pf, pr, fd_window, fp_window, rd_window, rp_window, ft, rt,
                 is_user_present, elevation_m, battery_heater_on, is_preconditioning,
                 scheduled_charging_mode, scheduled_departure_time,
-                off_peak_charging_enabled, off_peak_hours_end_time
+                off_peak_charging_enabled, off_peak_hours_end_time,
+                tpms_last_seen_fl, tpms_last_seen_fr, tpms_last_seen_rl, tpms_last_seen_rr, tpms_soft_warning_fl, tpms_soft_warning_fr, tpms_soft_warning_rl,
+                tpms_soft_warning_rr, tpms_hard_warning_fl, tpms_hard_warning_fr, tpms_hard_warning_rl, tpms_hard_warning_rr, tpms_rcp_front_bar, tpms_rcp_rear_bar
              ) VALUES (
                 $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
                 $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $27, NULL, now(),
                 $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39,
                 $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, $53,
-                $54, $55, $56, $57
+                $54, $55, $56, $57,
+                $58, $59, $60, $61, $62, $63, $64,
+                $65, $66, $67, $68, $69, $70, $71
              )
              ON CONFLICT (vehicle_id) DO UPDATE SET
                 activity = EXCLUDED.activity,
@@ -3137,7 +3141,21 @@ async fn save_state(
                 scheduled_charging_mode = COALESCE(EXCLUDED.scheduled_charging_mode, vehicle_state.scheduled_charging_mode),
                 scheduled_departure_time = COALESCE(EXCLUDED.scheduled_departure_time, vehicle_state.scheduled_departure_time),
                 off_peak_charging_enabled = COALESCE(EXCLUDED.off_peak_charging_enabled, vehicle_state.off_peak_charging_enabled),
-                off_peak_hours_end_time = COALESCE(EXCLUDED.off_peak_hours_end_time, vehicle_state.off_peak_hours_end_time)",
+                off_peak_hours_end_time = COALESCE(EXCLUDED.off_peak_hours_end_time, vehicle_state.off_peak_hours_end_time),
+                tpms_last_seen_fl = COALESCE(EXCLUDED.tpms_last_seen_fl, vehicle_state.tpms_last_seen_fl),
+                tpms_last_seen_fr = COALESCE(EXCLUDED.tpms_last_seen_fr, vehicle_state.tpms_last_seen_fr),
+                tpms_last_seen_rl = COALESCE(EXCLUDED.tpms_last_seen_rl, vehicle_state.tpms_last_seen_rl),
+                tpms_last_seen_rr = COALESCE(EXCLUDED.tpms_last_seen_rr, vehicle_state.tpms_last_seen_rr),
+                tpms_soft_warning_fl = COALESCE(EXCLUDED.tpms_soft_warning_fl, vehicle_state.tpms_soft_warning_fl),
+                tpms_soft_warning_fr = COALESCE(EXCLUDED.tpms_soft_warning_fr, vehicle_state.tpms_soft_warning_fr),
+                tpms_soft_warning_rl = COALESCE(EXCLUDED.tpms_soft_warning_rl, vehicle_state.tpms_soft_warning_rl),
+                tpms_soft_warning_rr = COALESCE(EXCLUDED.tpms_soft_warning_rr, vehicle_state.tpms_soft_warning_rr),
+                tpms_hard_warning_fl = COALESCE(EXCLUDED.tpms_hard_warning_fl, vehicle_state.tpms_hard_warning_fl),
+                tpms_hard_warning_fr = COALESCE(EXCLUDED.tpms_hard_warning_fr, vehicle_state.tpms_hard_warning_fr),
+                tpms_hard_warning_rl = COALESCE(EXCLUDED.tpms_hard_warning_rl, vehicle_state.tpms_hard_warning_rl),
+                tpms_hard_warning_rr = COALESCE(EXCLUDED.tpms_hard_warning_rr, vehicle_state.tpms_hard_warning_rr),
+                tpms_rcp_front_bar = COALESCE(EXCLUDED.tpms_rcp_front_bar, vehicle_state.tpms_rcp_front_bar),
+                tpms_rcp_rear_bar = COALESCE(EXCLUDED.tpms_rcp_rear_bar, vehicle_state.tpms_rcp_rear_bar)",
         )
         .bind(vehicle_id)
         .bind(tracker.activity.as_str())
@@ -3196,6 +3214,20 @@ async fn save_state(
         .bind(obs.scheduled_departure_time)
         .bind(obs.off_peak_charging_enabled)
         .bind(obs.off_peak_hours_end_time)
+        .bind(obs.tpms_last_seen_fl)
+        .bind(obs.tpms_last_seen_fr)
+        .bind(obs.tpms_last_seen_rl)
+        .bind(obs.tpms_last_seen_rr)
+        .bind(obs.tpms_soft_warning_fl)
+        .bind(obs.tpms_soft_warning_fr)
+        .bind(obs.tpms_soft_warning_rl)
+        .bind(obs.tpms_soft_warning_rr)
+        .bind(obs.tpms_hard_warning_fl)
+        .bind(obs.tpms_hard_warning_fr)
+        .bind(obs.tpms_hard_warning_rl)
+        .bind(obs.tpms_hard_warning_rr)
+        .bind(obs.tpms_rcp_front_bar)
+        .bind(obs.tpms_rcp_rear_bar)
         .execute(&mut **tx)
         .await?;
     } else {
@@ -3403,6 +3435,71 @@ mod tests {
     use crate::state::{Observation, Presence};
     use crate::status::{at_secs, merge_poll};
     use tesla_auth::TokenStore;
+
+    #[tokio::test]
+    async fn the_tyre_detail_is_saved_kept_when_absent_and_replaced_by_a_newer_reading() {
+        use crate::state::Tracker;
+        let Some(db) = crate::test_util::TestDb::migrated("tyre-detail-save").await else {
+            return;
+        };
+        let car = super::upsert_vehicle(
+            &db.pool,
+            super::VehicleIdentity {
+                vin: "TEST00000000VIN07",
+                tesla_id: None,
+                legacy_vehicle_id: None,
+                name: None,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        let save = |obs: Observation| {
+            let pool = db.pool.clone();
+            async move {
+                let mut tx = pool.begin().await.unwrap();
+                super::save_state(&mut tx, car, &Tracker::default(), &obs, true)
+                    .await
+                    .unwrap();
+                tx.commit().await.unwrap();
+            }
+        };
+        let read = || async {
+            sqlx::query_as::<_, (Option<chrono::DateTime<chrono::Utc>>, Option<bool>, Option<bool>, Option<f64>, Option<f64>)>(
+                "SELECT tpms_last_seen_rr, tpms_soft_warning_fl, tpms_hard_warning_rl, tpms_rcp_front_bar, tpms_rcp_rear_bar
+                 FROM vehicle_state WHERE vehicle_id = $1",
+            )
+            .bind(car)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap()
+        };
+        let seen = at_secs(-300);
+        let mut first = Observation::at(at_secs(0), Presence::Online);
+        first.tpms_last_seen_rr = Some(seen);
+        first.tpms_soft_warning_fl = Some(true);
+        first.tpms_hard_warning_rl = Some(false);
+        first.tpms_rcp_front_bar = Some(2.9);
+        first.tpms_rcp_rear_bar = Some(3.1);
+        save(first).await;
+        assert_eq!(
+            read().await,
+            (Some(seen), Some(true), Some(false), Some(2.9), Some(3.1))
+        );
+        save(Observation::at(at_secs(10), Presence::Online)).await;
+        assert_eq!(
+            read().await,
+            (Some(seen), Some(true), Some(false), Some(2.9), Some(3.1))
+        );
+        let mut newer = Observation::at(at_secs(20), Presence::Online);
+        newer.tpms_soft_warning_fl = Some(false);
+        newer.tpms_rcp_front_bar = Some(3.0);
+        save(newer).await;
+        assert_eq!(
+            read().await,
+            (Some(seen), Some(false), Some(false), Some(3.0), Some(3.1))
+        );
+    }
 
     #[test]
     fn drive_end_repair_report_lists_counts_and_ids_only() {

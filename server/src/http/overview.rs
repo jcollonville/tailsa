@@ -581,25 +581,135 @@ pub(crate) struct TotalsJson {
     pub energy_added_kwh: f64,
 }
 
+/// What the car says about one wheel, beside its pressure.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TyreJson {
+    /// When the car last measured this wheel.
+    pub last_seen_at: Option<DateTime<Utc>>,
+    /// The car flags a pressure slightly outside its nominal range.
+    pub soft_warning: Option<bool>,
+    /// The car flags a pressure severely outside its nominal range.
+    pub hard_warning: Option<bool>,
+}
+
+/// Tyre detail from the car's TPMS; each field is null until the car has reported it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TyresDetailJson {
+    pub front_left: TyreJson,
+    pub front_right: TyreJson,
+    pub rear_left: TyreJson,
+    pub rear_right: TyreJson,
+    /// Recommended cold pressure of the front tyres, in bar.
+    pub recommended_front_bar: Option<f64>,
+    /// Recommended cold pressure of the rear tyres, in bar.
+    pub recommended_rear_bar: Option<f64>,
+}
+
 pub(super) struct Extra {
     pub climate_on: Option<bool>,
     pub tyres: Option<TyresJson>,
+    pub tyres_detail: Option<TyresDetailJson>,
     pub update_available: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct ExtraRow {
+    climate_on: Option<bool>,
+    tpms_pressure_fl: Option<f64>,
+    tpms_pressure_fr: Option<f64>,
+    tpms_pressure_rl: Option<f64>,
+    tpms_pressure_rr: Option<f64>,
+    tpms_last_seen_fl: Option<DateTime<Utc>>,
+    tpms_last_seen_fr: Option<DateTime<Utc>>,
+    tpms_last_seen_rl: Option<DateTime<Utc>>,
+    tpms_last_seen_rr: Option<DateTime<Utc>>,
+    tpms_soft_warning_fl: Option<bool>,
+    tpms_soft_warning_fr: Option<bool>,
+    tpms_soft_warning_rl: Option<bool>,
+    tpms_soft_warning_rr: Option<bool>,
+    tpms_hard_warning_fl: Option<bool>,
+    tpms_hard_warning_fr: Option<bool>,
+    tpms_hard_warning_rl: Option<bool>,
+    tpms_hard_warning_rr: Option<bool>,
+    tpms_rcp_front_bar: Option<f64>,
+    tpms_rcp_rear_bar: Option<f64>,
+    update_status: Option<String>,
+}
+
+impl ExtraRow {
+    fn tyres(&self) -> Option<TyresJson> {
+        [
+            self.tpms_pressure_fl,
+            self.tpms_pressure_fr,
+            self.tpms_pressure_rl,
+            self.tpms_pressure_rr,
+        ]
+        .iter()
+        .any(Option::is_some)
+        .then_some(TyresJson {
+            front_left: self.tpms_pressure_fl,
+            front_right: self.tpms_pressure_fr,
+            rear_left: self.tpms_pressure_rl,
+            rear_right: self.tpms_pressure_rr,
+        })
+    }
+
+    /// `None` while the car has reported none of the detail, so a client can tell an older
+    /// state from a car whose detail is all unknown.
+    fn tyres_detail(&self) -> Option<TyresDetailJson> {
+        let wheel = |last_seen_at, soft_warning, hard_warning| TyreJson {
+            last_seen_at,
+            soft_warning,
+            hard_warning,
+        };
+        let detail = TyresDetailJson {
+            front_left: wheel(
+                self.tpms_last_seen_fl,
+                self.tpms_soft_warning_fl,
+                self.tpms_hard_warning_fl,
+            ),
+            front_right: wheel(
+                self.tpms_last_seen_fr,
+                self.tpms_soft_warning_fr,
+                self.tpms_hard_warning_fr,
+            ),
+            rear_left: wheel(
+                self.tpms_last_seen_rl,
+                self.tpms_soft_warning_rl,
+                self.tpms_hard_warning_rl,
+            ),
+            rear_right: wheel(
+                self.tpms_last_seen_rr,
+                self.tpms_soft_warning_rr,
+                self.tpms_hard_warning_rr,
+            ),
+            recommended_front_bar: self.tpms_rcp_front_bar,
+            recommended_rear_bar: self.tpms_rcp_rear_bar,
+        };
+        let wheels = [
+            &detail.front_left,
+            &detail.front_right,
+            &detail.rear_left,
+            &detail.rear_right,
+        ];
+        let any = wheels.iter().any(|tyre| {
+            tyre.last_seen_at.is_some()
+                || tyre.soft_warning.is_some()
+                || tyre.hard_warning.is_some()
+        }) || detail.recommended_front_bar.is_some()
+            || detail.recommended_rear_bar.is_some();
+        any.then_some(detail)
+    }
 }
 
 /// State fields the car card adds to the summary.
 pub(super) async fn extra(app: &AppState, id: i64) -> Extra {
-    type Row = (
-        Option<bool>,
-        Option<f64>,
-        Option<f64>,
-        Option<f64>,
-        Option<f64>,
-        Option<String>,
-    );
-    let row: Option<Row> = sqlx::query_as(
+    let row: Option<ExtraRow> = sqlx::query_as(
         "SELECT climate_on, tpms_pressure_fl, tpms_pressure_fr, tpms_pressure_rl, tpms_pressure_rr,
-                update_status
+                tpms_last_seen_fl, tpms_last_seen_fr, tpms_last_seen_rl, tpms_last_seen_rr,
+                tpms_soft_warning_fl, tpms_soft_warning_fr, tpms_soft_warning_rl, tpms_soft_warning_rr,
+                tpms_hard_warning_fl, tpms_hard_warning_fr, tpms_hard_warning_rl, tpms_hard_warning_rr,
+                tpms_rcp_front_bar, tpms_rcp_rear_bar, update_status
          FROM vehicle_state WHERE vehicle_id = $1",
     )
     .bind(id)
@@ -607,31 +717,24 @@ pub(super) async fn extra(app: &AppState, id: i64) -> Extra {
     .await
     .ok()
     .flatten();
-    let Some((climate_on, fl, fr, rl, rr, update)) = row else {
+    let Some(row) = row else {
         return Extra {
             climate_on: None,
             tyres: None,
+            tyres_detail: None,
             update_available: false,
         };
     };
-    let tyres = [fl, fr, rl, rr]
-        .iter()
-        .any(Option::is_some)
-        .then_some(TyresJson {
-            front_left: fl,
-            front_right: fr,
-            rear_left: rl,
-            rear_right: rr,
-        });
-    let update_available = update.as_deref().is_some_and(|status| {
+    let update_available = row.update_status.as_deref().is_some_and(|status| {
         matches!(
             status,
             "available" | "downloading" | "downloading_wifi_wait" | "scheduled" | "installing"
         )
     });
     Extra {
-        climate_on,
-        tyres,
+        climate_on: row.climate_on,
+        tyres: row.tyres(),
+        tyres_detail: row.tyres_detail(),
         update_available,
     }
 }

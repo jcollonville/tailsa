@@ -45,6 +45,11 @@ fn openapi_lists_the_read_api() {
         "charger_current",
         "plugged_in",
         "tpms_pressure_fl",
+        "tpms_last_seen_fl",
+        "tpms_soft_warning_rr",
+        "tpms_hard_warning_fr",
+        "tpms_rcp_front_bar",
+        "tpms_rcp_rear_bar",
         "fd_window",
         "df:",
         "ft:",
@@ -141,10 +146,11 @@ async fn api_requires_a_token_and_returns_drives() {
             vehicle_id, activity, battery_level, usable_battery_level, climate_on, locked,
             sentry_mode, charge_limit_soc, is_dc, charger_voltage, charger_current, plugged_in,
             tpms_pressure_fl, df, fd_window, ft, is_preconditioning, scheduled_charging_start_time,
-            inside_temp_c, elevation_m
+            inside_temp_c, elevation_m, tpms_soft_warning_rr, tpms_rcp_front_bar,
+            tpms_last_seen_fl
          ) VALUES (
             $1, 'charging', 80, 79, true, false, true, 90, false, 240, 32, true,
-            2.9, 1, 0, 0, true, 1320, 21.5, 35
+            2.9, 1, 0, 0, true, 1320, 21.5, 35, true, 2.9, '2026-12-08T09:00:00Z'
          )",
     )
     .bind(vehicle_id.0)
@@ -163,6 +169,9 @@ async fn api_requires_a_token_and_returns_drives() {
     assert!(state_body.contains("\"locked\":false"));
     assert!(state_body.contains("\"plugged_in\":true"));
     assert!(state_body.contains("\"tpms_pressure_fl\":2.9"));
+    assert!(state_body.contains("\"tpms_soft_warning_rr\":true"));
+    assert!(state_body.contains("\"tpms_rcp_front_bar\":2.9"));
+    assert!(state_body.contains("\"tpms_last_seen_fl\":\"2026-12-08T09:00:00Z\""));
     assert!(state_body.contains("\"df\":1"));
     assert!(state_body.contains("\"fd_window\":0"));
     assert!(state_body.contains("\"ft\":0"));

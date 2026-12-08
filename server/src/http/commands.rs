@@ -22,6 +22,7 @@ use utoipa::ToSchema;
 use super::{ApiError, api_session, vehicle_visible};
 use crate::app::AppState;
 use crate::ingest::RefreshingToken;
+use crate::persist::Assumed;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
@@ -93,6 +94,68 @@ pub(crate) struct ControlsJson {
     pub windows_open: Option<bool>,
     pub frunk_open: Option<bool>,
     pub trunk_open: Option<bool>,
+    /// Seconds since the car confirmed each value above.
+    pub age_s: ControlAges,
+}
+
+/// Seconds since the car itself last reported each control state (telemetry or `vehicle_data`).
+/// `null`: never confirmed, the value was assumed after a command or inferred (car asleep).
+#[derive(Serialize, ToSchema, sqlx::FromRow, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ControlAges {
+    pub locked: Option<i32>,
+    pub sentry: Option<i32>,
+    pub climate_on: Option<i32>,
+    pub preconditioning: Option<i32>,
+    pub charge_port_open: Option<i32>,
+    pub charging: Option<i32>,
+    pub charge_limit_pct: Option<i32>,
+    pub plugged_in: Option<i32>,
+    /// The oldest of the four windows.
+    pub windows_open: Option<i32>,
+    pub frunk_open: Option<i32>,
+    pub trunk_open: Option<i32>,
+}
+
+/// Ages are computed by the database clock at read time, so they need no time-zone handling.
+const CONTROL_AGES_SQL: &str = "SELECT
+        floor(extract(epoch FROM now() - locked_seen_at))::int AS locked,
+        floor(extract(epoch FROM now() - sentry_mode_seen_at))::int AS sentry,
+        floor(extract(epoch FROM now() - climate_on_seen_at))::int AS climate_on,
+        floor(extract(epoch FROM now() - is_preconditioning_seen_at))::int AS preconditioning,
+        floor(extract(epoch FROM now() - charge_port_door_open_seen_at))::int AS charge_port_open,
+        floor(extract(epoch FROM now() - charging_state_seen_at))::int AS charging,
+        floor(extract(epoch FROM now() - charge_limit_soc_seen_at))::int AS charge_limit_pct,
+        floor(extract(epoch FROM now() - plugged_in_seen_at))::int AS plugged_in,
+        floor(extract(epoch FROM now() - LEAST(fd_window_seen_at, fp_window_seen_at,
+            rd_window_seen_at, rp_window_seen_at)))::int AS windows_open,
+        floor(extract(epoch FROM now() - ft_seen_at))::int AS frunk_open,
+        floor(extract(epoch FROM now() - rt_seen_at))::int AS trunk_open
+    FROM vehicle_state WHERE vehicle_id = $1";
+
+/// Control ages for one car; all unknown without a state row. A reading stamped slightly ahead
+/// of the database clock (car clock skew) is 0 s old.
+pub(crate) async fn control_ages(
+    db: &sqlx::PgPool,
+    vehicle: i64,
+) -> Result<ControlAges, sqlx::Error> {
+    let ages: Option<ControlAges> = sqlx::query_as(CONTROL_AGES_SQL)
+        .bind(vehicle)
+        .fetch_optional(db)
+        .await?;
+    let clamp = |age: Option<i32>| age.map(|seconds| seconds.max(0));
+    Ok(ages.map_or_else(ControlAges::default, |a| ControlAges {
+        locked: clamp(a.locked),
+        sentry: clamp(a.sentry),
+        climate_on: clamp(a.climate_on),
+        preconditioning: clamp(a.preconditioning),
+        charge_port_open: clamp(a.charge_port_open),
+        charging: clamp(a.charging),
+        charge_limit_pct: clamp(a.charge_limit_pct),
+        plugged_in: clamp(a.plugged_in),
+        windows_open: clamp(a.windows_open),
+        frunk_open: clamp(a.frunk_open),
+        trunk_open: clamp(a.trunk_open),
+    }))
 }
 
 /// Errors the app words: a machine code, or `refused: <car's reason>`.
@@ -185,6 +248,9 @@ pub(crate) async fn controls(
     .fetch_optional(&app.inner.db)
     .await
     .map_err(|_| ApiError::Internal)?;
+    let age_s = control_ages(&app.inner.db, id)
+        .await
+        .map_err(|_| ApiError::Internal)?;
     let reason = availability(&app, id).await;
     let open = |value: Option<i32>| value.map(|v| v != 0);
     Ok(Json(match state {
@@ -208,6 +274,7 @@ pub(crate) async fn controls(
                     .then(|| windows.iter().any(|w| w.is_some_and(|v| v != 0))),
                 frunk_open: open(s.ft),
                 trunk_open: open(s.rt),
+                age_s,
             }
         }
         None => ControlsJson {
@@ -225,6 +292,7 @@ pub(crate) async fn controls(
             windows_open: None,
             frunk_open: None,
             trunk_open: None,
+            age_s,
         },
     }))
 }
@@ -281,14 +349,14 @@ pub(crate) async fn send_command(
     let token = RefreshingToken::new(Arc::clone(&app.inner.session), app.inner.debug.clone());
     let client =
         FleetClient::for_region(app.inner.config.region, token).map_err(|_| ApiError::Internal)?;
-    let transport = FleetTransport::new(client, vin).map_err(|_| refuse("failed"))?;
+    let transport = FleetTransport::new(client, vin.clone()).map_err(|_| refuse("failed"))?;
     let mut car = Vehicle::new(transport, key).map_err(|_| refuse("no_key"))?;
 
     let outcome = run(&mut car, body.command, value).await;
     let detail = serde_json::json!({ "vehicle_id": id, "command": body.command, "value": value });
     match outcome {
         Ok(woke) => {
-            remember(&app, id, body.command, value).await;
+            remember(&app, id, &vin, body.command, value).await;
             crate::identity::audit(
                 &app.inner.db,
                 Some(session.user_id),
@@ -412,30 +480,287 @@ fn error_code(err: &CommandError) -> String {
     }
 }
 
-/// Stores what the command changed, so the app shows it before the next poll confirms it.
-async fn remember(app: &AppState, id: i64, command: CommandName, value: Option<f64>) {
-    let (column, sql_value): (&str, Option<f64>) = match command {
-        CommandName::Lock => ("locked = true", None),
-        CommandName::Unlock => ("locked = false", None),
-        CommandName::ClimateOn => ("climate_on = true", None),
-        CommandName::ClimateOff => ("climate_on = false", None),
-        CommandName::SentryOn => ("sentry_mode = true", None),
-        CommandName::SentryOff => ("sentry_mode = false", None),
-        CommandName::OpenChargePort => ("charge_port_door_open = true", None),
-        CommandName::CloseChargePort => ("charge_port_door_open = false", None),
-        CommandName::DefrostOn => ("is_preconditioning = true", None),
-        CommandName::DefrostOff => ("is_preconditioning = false", None),
-        CommandName::SetChargeLimit => ("charge_limit_soc = $2", value),
-        _ => return,
+/// What a command is expected to change. `None`: nothing stored changes (honk, lights, wake,
+/// temperature, steering heater), so the car is not read back either.
+fn assumed(command: CommandName, value: Option<f64>) -> Option<Assumed> {
+    let on = |flag: bool| Some(flag);
+    let effect = match command {
+        CommandName::Lock | CommandName::Unlock => Assumed {
+            locked: on(command == CommandName::Lock),
+            ..Assumed::default()
+        },
+        CommandName::ClimateOn => Assumed {
+            climate_on: on(true),
+            ..Assumed::default()
+        },
+        // HVAC off also ends preconditioning.
+        CommandName::ClimateOff => Assumed {
+            climate_on: on(false),
+            is_preconditioning: on(false),
+            ..Assumed::default()
+        },
+        CommandName::DefrostOn => Assumed {
+            climate_on: on(true),
+            is_preconditioning: on(true),
+            ..Assumed::default()
+        },
+        CommandName::DefrostOff => Assumed {
+            is_preconditioning: on(false),
+            ..Assumed::default()
+        },
+        CommandName::SentryOn | CommandName::SentryOff => Assumed {
+            sentry_mode: on(command == CommandName::SentryOn),
+            ..Assumed::default()
+        },
+        CommandName::OpenChargePort | CommandName::CloseChargePort => Assumed {
+            charge_port_door_open: on(command == CommandName::OpenChargePort),
+            ..Assumed::default()
+        },
+        CommandName::SetChargeLimit => Assumed {
+            charge_limit_soc: value,
+            ..Assumed::default()
+        },
+        CommandName::VentWindows | CommandName::CloseWindows => Assumed {
+            windows: Some(i32::from(command == CommandName::VentWindows)),
+            ..Assumed::default()
+        },
+        CommandName::OpenFrunk => Assumed {
+            ft: Some(1),
+            ..Assumed::default()
+        },
+        CommandName::ActuateTrunk => Assumed {
+            toggle_rt: true,
+            ..Assumed::default()
+        },
+        // Charging is not assumed (the car may refuse to start), only read back.
+        CommandName::ChargeStart | CommandName::ChargeStop => Assumed::default(),
+        CommandName::Wake
+        | CommandName::SetTemperature
+        | CommandName::SteeringHeaterOn
+        | CommandName::SteeringHeaterOff
+        | CommandName::Honk
+        | CommandName::FlashLights => return None,
     };
-    let sql =
-        format!("UPDATE vehicle_state SET {column}, updated_at = now() WHERE vehicle_id = $1");
-    let query = sqlx::query(&sql).bind(id);
-    let query = match sql_value {
-        Some(v) => query.bind(v),
-        None => query,
+    Some(effect)
+}
+
+/// Shows a successful command's effect at once (row and pushed frame, as assumed values), then
+/// asks the poller to read the car back about 10 s and 30 s later.
+async fn remember(app: &AppState, id: i64, vin: &str, command: CommandName, value: Option<f64>) {
+    let Some(effect) = assumed(command, value) else {
+        return;
     };
-    if let Err(err) = query.execute(&app.inner.db).await {
+    let archive = &app.inner.archive;
+    let slot = archive.runtimes.lock().await.get(vin).cloned();
+    if effect != Assumed::default()
+        && let Err(err) = crate::persist::remember_assumed(
+            &app.inner.db,
+            slot.as_deref(),
+            &app.inner.events,
+            id,
+            &effect,
+        )
+        .await
+    {
         tracing::warn!(vehicle = id, error = %err, "could not store the command's effect");
+    }
+    let now = tokio::time::Instant::now();
+    archive.rereads.schedule(vin, now);
+    if let (Some(slot), Some(next)) = (slot, archive.rereads.next(vin)) {
+        let mut runtime = slot.lock().await;
+        runtime.next_due = runtime.next_due.min(next);
+    }
+    archive.gps.notify();
+}
+
+/// What a command changes in the stored and pushed state, and what it leaves to the car.
+#[cfg(test)]
+mod control_state_tests {
+    use chrono::Utc;
+
+    use super::{CommandName, remember};
+    use crate::app::test_state;
+    use crate::persist::{VehicleIdentity, resting_observation};
+    use crate::state::{Observation, Presence};
+    use crate::test_util::TestDb;
+
+    const VIN: &str = "5YJ3E1EA0SF000001";
+
+    fn identity() -> VehicleIdentity<'static> {
+        VehicleIdentity {
+            vin: VIN,
+            tesla_id: None,
+            legacy_vehicle_id: None,
+            name: None,
+        }
+    }
+
+    async fn climate_in_db(db: &TestDb, car: i64) -> Option<bool> {
+        sqlx::query_scalar("SELECT climate_on FROM vehicle_state WHERE vehicle_id = $1")
+            .bind(car)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap()
+    }
+
+    /// A poll says climate is off; Tailsa turns it on. The next telemetry frame pushed to the
+    /// WebSocket and MQTT must carry the same value as the API row.
+    #[tokio::test]
+    async fn the_pushed_frame_follows_the_stored_state_after_a_command() {
+        let Some(db) = TestDb::migrated("control_frame").await else {
+            return;
+        };
+        let state = test_state(db.pool.clone()).await;
+        let car = crate::http::contract_tests::vehicle(&db, VIN, "Faucon").await;
+        let archive = &state.inner.archive;
+        let mut events = state.inner.events.subscribe();
+
+        let mut poll = Observation::at(Utc::now(), Presence::Online);
+        poll.climate_on = Some(false);
+        poll.seen.climate_on = Some(poll.at);
+        poll.battery_level = Some(50.0);
+        crate::ingest::apply_for_vin(archive, VIN, identity(), poll, true, false)
+            .await
+            .unwrap();
+        while events.try_recv().is_ok() {}
+        remember(&state, car, VIN, CommandName::ClimateOn, None).await;
+        assert_eq!(climate_in_db(&db, car).await, Some(true));
+        let pushed = events
+            .try_recv()
+            .expect("the command's effect is pushed at once");
+        assert_eq!(pushed.climate_on, Some(true));
+
+        let mut telemetry = Observation::at(Utc::now(), Presence::Online);
+        telemetry.battery_level = Some(51.0);
+        crate::ingest::apply_for_vin(archive, VIN, identity(), telemetry, true, true)
+            .await
+            .unwrap();
+        let mut last = None;
+        while let Ok(event) = events.try_recv() {
+            last = Some(event);
+        }
+        assert_eq!(last.expect("an event was pushed").climate_on, Some(true));
+    }
+
+    /// A sleeping car is not heating: the row and the frame both say climate off.
+    #[tokio::test]
+    async fn a_car_that_fell_asleep_does_not_keep_climate_on() {
+        let Some(db) = TestDb::migrated("control_asleep").await else {
+            return;
+        };
+        let state = test_state(db.pool.clone()).await;
+        let car = crate::http::contract_tests::vehicle(&db, VIN, "Faucon").await;
+        let archive = &state.inner.archive;
+        let mut events = state.inner.events.subscribe();
+
+        let mut poll = Observation::at(Utc::now(), Presence::Online);
+        poll.climate_on = Some(true);
+        poll.is_preconditioning = Some(true);
+        poll.seen.climate_on = Some(poll.at);
+        crate::ingest::apply_for_vin(archive, VIN, identity(), poll, true, false)
+            .await
+            .unwrap();
+        let asleep = resting_observation(Utc::now(), Presence::Asleep);
+        crate::ingest::apply_for_vin(archive, VIN, identity(), asleep, false, false)
+            .await
+            .unwrap();
+        assert_eq!(climate_in_db(&db, car).await, Some(false));
+        let preconditioning: Option<bool> = sqlx::query_scalar(
+            "SELECT is_preconditioning FROM vehicle_state WHERE vehicle_id = $1",
+        )
+        .bind(car)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(preconditioning, Some(false));
+        let mut last = None;
+        while let Ok(event) = events.try_recv() {
+            last = Some(event);
+        }
+        assert_eq!(last.expect("pushed").climate_on, Some(false));
+    }
+
+    /// Windows, frunk and trunk are remembered too; nothing a command writes counts as seen.
+    #[tokio::test]
+    async fn openings_are_remembered_as_assumed_values() {
+        let Some(db) = TestDb::migrated("control_openings").await else {
+            return;
+        };
+        let state = test_state(db.pool.clone()).await;
+        let car = crate::http::contract_tests::vehicle(&db, VIN, "Faucon").await;
+        let mut poll = Observation::at(Utc::now(), Presence::Online);
+        for (value, seen) in [
+            (&mut poll.fd_window, &mut poll.seen.fd_window),
+            (&mut poll.fp_window, &mut poll.seen.fp_window),
+            (&mut poll.rd_window, &mut poll.seen.rd_window),
+            (&mut poll.rp_window, &mut poll.seen.rp_window),
+            (&mut poll.ft, &mut poll.seen.ft),
+            (&mut poll.rt, &mut poll.seen.rt),
+        ] {
+            *value = Some(0);
+            *seen = Some(Utc::now());
+        }
+        crate::ingest::apply_for_vin(&state.inner.archive, VIN, identity(), poll, true, false)
+            .await
+            .unwrap();
+        let read = || async {
+            sqlx::query_as::<_, (Option<i32>, Option<i32>, Option<i32>, Option<i32>, Option<i32>, Option<i32>)>(
+                "SELECT fd_window, fp_window, rd_window, rp_window, ft, rt FROM vehicle_state WHERE vehicle_id = $1",
+            )
+            .bind(car)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap()
+        };
+        let seen_before: Vec<Option<chrono::DateTime<Utc>>> = sqlx::query_scalar(
+            "SELECT unnest(ARRAY[fd_window_seen_at, ft_seen_at, rt_seen_at, sentry_mode_seen_at])
+             FROM vehicle_state WHERE vehicle_id = $1",
+        )
+        .bind(car)
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+
+        remember(&state, car, VIN, CommandName::VentWindows, None).await;
+        remember(&state, car, VIN, CommandName::OpenFrunk, None).await;
+        remember(&state, car, VIN, CommandName::ActuateTrunk, None).await;
+        remember(&state, car, VIN, CommandName::SentryOn, None).await;
+        assert_eq!(
+            read().await,
+            (Some(1), Some(1), Some(1), Some(1), Some(1), Some(1))
+        );
+        remember(&state, car, VIN, CommandName::CloseWindows, None).await;
+        remember(&state, car, VIN, CommandName::ActuateTrunk, None).await;
+        assert_eq!(
+            read().await,
+            (Some(0), Some(0), Some(0), Some(0), Some(1), Some(0))
+        );
+
+        let seen_after: Vec<Option<chrono::DateTime<Utc>>> = sqlx::query_scalar(
+            "SELECT unnest(ARRAY[fd_window_seen_at, ft_seen_at, rt_seen_at, sentry_mode_seen_at])
+             FROM vehicle_state WHERE vehicle_id = $1",
+        )
+        .bind(car)
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(seen_after, seen_before, "a command never confirms a state");
+    }
+
+    /// A command that changes a state asks the poller for two `vehicle_data` re-reads.
+    #[tokio::test]
+    async fn a_command_schedules_the_rereads() {
+        let Some(db) = TestDb::migrated("control_rereads").await else {
+            return;
+        };
+        let state = test_state(db.pool.clone()).await;
+        let car = crate::http::contract_tests::vehicle(&db, VIN, "Faucon").await;
+        remember(&state, car, VIN, CommandName::Honk, None).await;
+        assert!(
+            state.inner.archive.rereads.next(VIN).is_none(),
+            "honk changes no state"
+        );
+        remember(&state, car, VIN, CommandName::ChargeStop, None).await;
+        assert!(state.inner.archive.rereads.next(VIN).is_some());
     }
 }

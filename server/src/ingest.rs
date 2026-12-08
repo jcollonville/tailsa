@@ -91,6 +91,8 @@ pub(crate) struct PollFacts {
     pub movement_recent: bool,
     /// Open drive, vehicle online, and no telemetry message for 90 seconds.
     pub telemetry_drive_silent: bool,
+    /// Climate or preconditioning is on and the car has not confirmed it recently.
+    pub control_unconfirmed: bool,
 }
 
 /// Whether the next cycle should pay for `vehicle_data`.
@@ -113,7 +115,102 @@ pub(crate) fn movement_is_recent(
     last_driving_at.is_some_and(|at| now.signed_duration_since(at) < MOVEMENT_FRESH)
 }
 
+/// Longest gap between two `vehicle_data` reads while an active control is unconfirmed.
+const CONTROL_CHECK: Duration = Duration::from_secs(600);
+
+/// How long a reading of an active control stays good: [`CONTROL_CHECK`], or a little more than
+/// the 900 s telemetry resend when the car streams.
+const CONTROL_CONFIRMED_FOR: chrono::Duration = chrono::Duration::seconds(600);
+const CONTROL_CONFIRMED_FOR_TELEMETRY: chrono::Duration = chrono::Duration::seconds(1_000);
+
+/// `true` when the frame shows climate or preconditioning on and the car has not reported it
+/// within the window. A value set by a command and never confirmed counts as unconfirmed.
+pub(crate) fn control_unconfirmed(
+    frame: Option<&Observation>,
+    now: DateTime<Utc>,
+    telemetry_fresh: bool,
+) -> bool {
+    let Some(frame) = frame else {
+        return false;
+    };
+    let window = if telemetry_fresh {
+        CONTROL_CONFIRMED_FOR_TELEMETRY
+    } else {
+        CONTROL_CONFIRMED_FOR
+    };
+    [
+        (frame.climate_on, frame.seen.climate_on),
+        (frame.is_preconditioning, frame.seen.is_preconditioning),
+    ]
+    .into_iter()
+    .any(|(on, seen)| {
+        on == Some(true) && seen.is_none_or(|at| now.signed_duration_since(at) > window)
+    })
+}
+
+/// `vehicle_data` re-reads after a command, per VIN. A new command replaces the plan, so a
+/// burst of commands still costs two reads.
+#[derive(Debug, Default)]
+pub(crate) struct Rereads {
+    due: std::sync::Mutex<HashMap<String, Vec<Instant>>>,
+}
+
+/// When a command's effect is read back: the car needs a few seconds to apply it, and some
+/// (climate, windows) take longer to settle.
+const REREAD_AFTER: [Duration; 2] = [Duration::from_secs(10), Duration::from_secs(30)];
+
+impl Rereads {
+    fn book(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<Instant>>> {
+        self.due
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn schedule(&self, vin: &str, now: Instant) {
+        let plan = REREAD_AFTER.iter().map(|after| now + *after).collect();
+        self.book().insert(vin.to_owned(), plan);
+    }
+
+    /// `true` when at least one re-read is due; every due one is consumed by this single read.
+    pub(crate) fn take_due(&self, vin: &str, now: Instant) -> bool {
+        let mut book = self.book();
+        let Some(plan) = book.get_mut(vin) else {
+            return false;
+        };
+        let before = plan.len();
+        plan.retain(|at| *at > now);
+        let due = plan.len() < before;
+        if plan.is_empty() {
+            book.remove(vin);
+        }
+        due
+    }
+
+    pub(crate) fn next(&self, vin: &str) -> Option<Instant> {
+        self.book()
+            .get(vin)
+            .and_then(|plan| plan.iter().min().copied())
+    }
+}
+
 pub(crate) fn poll_plan(facts: &PollFacts, policy: &PollPolicy) -> PollPlan {
+    let plan = base_plan(facts, policy);
+    if facts.presence != Presence::Online || !facts.control_unconfirmed {
+        return plan;
+    }
+    // A control left on by another app (or a missed telemetry frame) must not stay wrong for
+    // the whole backoff: read it back, at most every `CONTROL_CHECK`.
+    PollPlan {
+        observe: true,
+        wait: if plan.observe {
+            plan.wait.min(CONTROL_CHECK)
+        } else {
+            CONTROL_CHECK
+        },
+    }
+}
+
+fn base_plan(facts: &PollFacts, policy: &PollPolicy) -> PollPlan {
     if facts.presence != Presence::Online {
         return PollPlan {
             observe: false,
@@ -312,6 +409,8 @@ pub(crate) struct Archive {
     pub listener_fault: std::sync::Mutex<Option<String>>,
     /// Local HGT tiles. Missing tiles leave altitude unset.
     pub dem: crate::dem::Dem,
+    /// `vehicle_data` re-reads scheduled by commands.
+    pub rereads: Rereads,
 }
 
 impl Archive {
@@ -512,6 +611,7 @@ impl Archive {
             started_at: Utc::now(),
             listener_fault: std::sync::Mutex::new(None),
             dem: crate::dem::Dem::new(std::path::PathBuf::from(crate::dem::DEFAULT_DIR)),
+            rereads: Rereads::default(),
         }
     }
 
@@ -1067,8 +1167,14 @@ impl<T: AccessTokenProvider> IngestSource for FleetPoll<T> {
         match self.client.fleet_telemetry_config(&tag).await {
             Ok(found) => {
                 let host = found.config.as_ref().map(|cfg| cfg.hostname.as_str());
+                let fields: Vec<&str> = found
+                    .config
+                    .as_ref()
+                    .map(|cfg| cfg.fields.keys().map(String::as_str).collect())
+                    .unwrap_or_default();
                 Ok(!crate::telemetry_config::config_needs_resend(
                     host,
+                    &fields,
                     expected_host,
                 ))
             }
@@ -1250,6 +1356,7 @@ pub(crate) fn observation_from_vehicle_data(data: VehicleData) -> Observation {
     let mut obs = Observation::at(Utc::now(), Presence::Online);
     obs.distance_unit.clone_from(&units);
     if let Some(charge) = data.charge_state {
+        let read_at = block_time(charge.timestamp, obs.at);
         obs.battery_level = charge.battery_level;
         obs.usable_battery_level = charge.usable_battery_level;
         obs.rated_range_km = charge.battery_range.and_then(miles_to_km);
@@ -1281,8 +1388,32 @@ pub(crate) fn observation_from_vehicle_data(data: VehicleData) -> Observation {
         obs.off_peak_charging_enabled = charge.off_peak_charging_enabled;
         obs.off_peak_hours_end_time = minutes_after_midnight(charge.off_peak_hours_end_time);
         obs.battery_heater_on = json_bool(charge.additional.get("battery_heater_on"));
+        refresh_plugged_in(&mut obs);
+        stamp(
+            obs.charging_state.is_some(),
+            &mut obs.seen.charging_state,
+            read_at,
+        );
+        stamp(
+            obs.charge_limit_soc.is_some(),
+            &mut obs.seen.charge_limit_soc,
+            read_at,
+        );
+        stamp(
+            obs.charge_port_door_open.is_some(),
+            &mut obs.seen.charge_port_door_open,
+            read_at,
+        );
+        stamp(obs.plugged_in.is_some(), &mut obs.seen.plugged_in, read_at);
+        stamp(
+            obs.battery_heater_on.is_some(),
+            &mut obs.seen.battery_heater_on,
+            read_at,
+        );
     }
     if let Some(climate) = data.climate_state {
+        let read_at = block_time(climate.timestamp, obs.at);
+        let heater_before = obs.battery_heater_on;
         obs.inside_temp_c = climate.inside_temp;
         obs.outside_temp_c = climate.outside_temp;
         obs.climate_on = climate.is_climate_on;
@@ -1291,6 +1422,19 @@ pub(crate) fn observation_from_vehicle_data(data: VehicleData) -> Observation {
             .battery_heater
             .or(obs.battery_heater_on)
             .or_else(|| json_bool(climate.additional.get("battery_heater_on")));
+        stamp(obs.climate_on.is_some(), &mut obs.seen.climate_on, read_at);
+        stamp(
+            obs.is_preconditioning.is_some(),
+            &mut obs.seen.is_preconditioning,
+            read_at,
+        );
+        if obs.battery_heater_on != heater_before || climate.battery_heater.is_some() {
+            stamp(
+                obs.battery_heater_on.is_some(),
+                &mut obs.seen.battery_heater_on,
+                read_at,
+            );
+        }
     }
     if let Some(drive) = data.drive_state {
         obs.latitude = drive.latitude;
@@ -1305,6 +1449,7 @@ pub(crate) fn observation_from_vehicle_data(data: VehicleData) -> Observation {
             .or_else(|| json_number(drive.additional.get("gps_elevation")));
     }
     if let Some(state) = data.vehicle_state {
+        let read_at = block_time(state.timestamp, obs.at);
         obs.odometer_km = state.odometer.and_then(miles_to_km);
         obs.locked = state.locked;
         obs.sentry_mode = state.sentry_mode;
@@ -1341,6 +1486,26 @@ pub(crate) fn observation_from_vehicle_data(data: VehicleData) -> Observation {
         if let Some(update) = state.software_update {
             obs.update_status = update.status;
         }
+        stamp(obs.locked.is_some(), &mut obs.seen.locked, read_at);
+        stamp(
+            obs.sentry_mode.is_some(),
+            &mut obs.seen.sentry_mode,
+            read_at,
+        );
+        for (present, seen) in [
+            (obs.df.is_some(), &mut obs.seen.df),
+            (obs.dr.is_some(), &mut obs.seen.dr),
+            (obs.pf.is_some(), &mut obs.seen.pf),
+            (obs.pr.is_some(), &mut obs.seen.pr),
+            (obs.ft.is_some(), &mut obs.seen.ft),
+            (obs.rt.is_some(), &mut obs.seen.rt),
+            (obs.fd_window.is_some(), &mut obs.seen.fd_window),
+            (obs.fp_window.is_some(), &mut obs.seen.fp_window),
+            (obs.rd_window.is_some(), &mut obs.seen.rd_window),
+            (obs.rp_window.is_some(), &mut obs.seen.rp_window),
+        ] {
+            stamp(present, seen, read_at);
+        }
     }
     if let Some(config) = data.vehicle_config {
         obs.model = config.car_type;
@@ -1354,6 +1519,26 @@ pub(crate) fn observation_from_vehicle_data(data: VehicleData) -> Observation {
 
 fn finite(value: Option<f64>) -> Option<f64> {
     value.filter(|number| number.is_finite())
+}
+
+/// The car's own time for a `vehicle_data` block (`timestamp`, ms). A missing or implausible
+/// one (before 2015, or ahead of the read by more than the clock skew) falls back to the read time.
+fn block_time(millis: Option<i64>, read_at: DateTime<Utc>) -> DateTime<Utc> {
+    millis
+        .filter(|ms| *ms >= TYRE_EARLIEST * 1_000)
+        .and_then(DateTime::<Utc>::from_timestamp_millis)
+        .filter(|at| {
+            read_at
+                .checked_add_signed(TYRE_CLOCK_SKEW)
+                .is_some_and(|limit| *at <= limit)
+        })
+        .unwrap_or(read_at)
+}
+
+fn stamp(present: bool, seen: &mut Option<DateTime<Utc>>, at: DateTime<Utc>) {
+    if present {
+        *seen = Some(at);
+    }
 }
 
 fn bar(value: Option<f64>) -> Option<f64> {
@@ -1781,7 +1966,32 @@ async fn note_vehicle_data(archive: &Archive, status: u16) {
     }
 }
 
+/// One vehicle's cycle, then the next due time pulled in to a pending command re-read.
 async fn handle_summary(
+    source: &impl IngestSource,
+    archive: &Archive,
+    policy: &PollPolicy,
+    summary: &Summary,
+    probe: bool,
+) -> Result<CycleControl, AppError> {
+    let control = poll_vehicle(source, archive, policy, summary, probe).await?;
+    let Some(next) = archive.rereads.next(&summary.vin) else {
+        return Ok(control);
+    };
+    let slot = archive.runtimes.lock().await.get(&summary.vin).cloned();
+    if let Some(slot) = slot {
+        let mut runtime = slot.lock().await;
+        runtime.next_due = runtime.next_due.min(next);
+    }
+    Ok(match control {
+        CycleControl::Wait(wait) => {
+            CycleControl::Wait(wait.min(next.saturating_duration_since(Instant::now())))
+        }
+        pause @ CycleControl::Pause(_) => pause,
+    })
+}
+
+async fn poll_vehicle(
     source: &impl IngestSource,
     archive: &Archive,
     policy: &PollPolicy,
@@ -1808,13 +2018,15 @@ async fn handle_summary(
         parked_live_polls,
         movement_recent,
         open_drive_id,
+        unconfirmed,
     ) = {
         let runtime = slot.lock().await;
+        let telemetry_fresh = runtime
+            .last_telemetry
+            .is_some_and(|at| at.elapsed() <= archive.telemetry_fresh_for);
         (
             runtime.tracker.activity,
-            runtime
-                .last_telemetry
-                .is_some_and(|at| at.elapsed() <= archive.telemetry_fresh_for),
+            telemetry_fresh,
             runtime.last_telemetry.map(|at| at.elapsed()),
             runtime.parked_live_polls,
             movement_is_recent(
@@ -1822,6 +2034,7 @@ async fn handle_summary(
                 now_utc,
             ),
             runtime.open_drive_id,
+            control_unconfirmed(runtime.published.as_ref(), now_utc, telemetry_fresh),
         )
     };
     let facts = PollFacts {
@@ -1836,8 +2049,16 @@ async fn handle_summary(
                 activity,
                 telemetry_age,
             ),
+        control_unconfirmed: unconfirmed,
     };
     let mut plan = poll_plan(&facts, policy);
+    // A command's read-back: outside the parked snapshot limit, inside the budget gate below.
+    let reread_only = summary.presence == Presence::Online
+        && archive.rereads.take_due(&summary.vin, Instant::now())
+        && !plan.observe;
+    if reread_only {
+        plan.observe = true;
+    }
     if !plan.observe
         && crate::drive_gps::fallback_observe(
             summary.presence,
@@ -1943,7 +2164,7 @@ async fn handle_summary(
                     Activity::Driving | Activity::Charging
                 ) {
                     runtime.parked_live_polls = 0;
-                } else {
+                } else if !reread_only {
                     runtime.parked_live_polls = runtime.parked_live_polls.saturating_add(1);
                 }
                 runtime.next_due = Instant::now() + plan.wait;
@@ -2046,6 +2267,7 @@ mod tests {
             telemetry_fresh,
             movement_recent,
             telemetry_drive_silent: false,
+            control_unconfirmed: false,
         }
     }
 
@@ -3711,6 +3933,260 @@ mod tests {
             count_paths(&requests, "/vehicle_data"),
             0,
             "a paused retry must not call vehicle_data"
+        );
+    }
+}
+
+/// Control states read back from the car: block times, active-control checks, command re-reads.
+#[cfg(test)]
+mod control_state_tests {
+    use super::{Activity, PollFacts, PollPolicy, Presence, Rereads, poll_plan};
+    use chrono::{DateTime, Utc};
+    use std::time::Duration;
+    use tokio::time::Instant;
+
+    fn policy(telemetry_mode: bool) -> PollPolicy {
+        PollPolicy {
+            drive_fallback: Duration::from_secs(120),
+            charge: Duration::from_secs(900),
+            parked: Duration::from_secs(1_800),
+            asleep: Duration::from_secs(1_800),
+            backoff: Duration::from_secs(1_800),
+            parked_live_limit: 1,
+            gps_fallback: Duration::from_secs(300),
+            daily_cap: 1_000,
+            monthly_cap: 10_000,
+            blocked_probe: Duration::from_secs(3_600),
+            telemetry_fallback: Duration::from_secs(3_600),
+            telemetry_mode,
+            dynamic_budget: false,
+            month_seed: 0,
+            month_seed_month: None,
+            now: None,
+        }
+    }
+
+    fn parked(telemetry_fresh: bool, control_unconfirmed: bool) -> PollFacts {
+        PollFacts {
+            presence: Presence::Online,
+            activity: Activity::Online,
+            parked_live_polls: 1,
+            telemetry_fresh,
+            movement_recent: false,
+            telemetry_drive_silent: false,
+            control_unconfirmed,
+        }
+    }
+
+    #[test]
+    fn an_idle_parked_car_is_still_read_once_then_left_to_sleep() {
+        for (telemetry_mode, fresh) in [(false, false), (false, true), (true, true)] {
+            let plan = poll_plan(&parked(fresh, false), &policy(telemetry_mode));
+            assert!(
+                !plan.observe,
+                "telemetry_mode={telemetry_mode} fresh={fresh}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_active_control_nobody_confirmed_is_read_every_ten_minutes() {
+        for (telemetry_mode, fresh) in [(false, false), (false, true), (true, true), (true, false)]
+        {
+            let plan = poll_plan(&parked(fresh, true), &policy(telemetry_mode));
+            assert!(
+                plan.observe,
+                "telemetry_mode={telemetry_mode} fresh={fresh}"
+            );
+            assert_eq!(plan.wait, Duration::from_secs(600));
+        }
+        let mut asleep = parked(false, true);
+        asleep.presence = Presence::Asleep;
+        assert!(
+            !poll_plan(&asleep, &policy(false)).observe,
+            "never wakes the car"
+        );
+    }
+
+    #[test]
+    fn climate_counts_as_unconfirmed_until_the_car_reported_it_recently() {
+        use super::control_unconfirmed;
+        use crate::state::Observation;
+        let now = DateTime::<Utc>::from_timestamp(1_700_000_000, 0).unwrap();
+        let mut frame = Observation::at(now, Presence::Online);
+        assert!(
+            !control_unconfirmed(Some(&frame), now, false),
+            "climate off"
+        );
+        frame.climate_on = Some(true);
+        assert!(
+            control_unconfirmed(Some(&frame), now, false),
+            "assumed, never seen"
+        );
+        frame.seen.climate_on = Some(now - chrono::Duration::seconds(300));
+        assert!(!control_unconfirmed(Some(&frame), now, false));
+        frame.seen.climate_on = Some(now - chrono::Duration::seconds(700));
+        assert!(control_unconfirmed(Some(&frame), now, false));
+        // Telemetry re-sends HvacPower every 900 s: wait a little past that before paying.
+        assert!(!control_unconfirmed(Some(&frame), now, true));
+        frame.seen.climate_on = Some(now - chrono::Duration::seconds(1_100));
+        assert!(control_unconfirmed(Some(&frame), now, true));
+        frame.climate_on = Some(false);
+        frame.is_preconditioning = Some(true);
+        frame.seen.is_preconditioning = None;
+        assert!(control_unconfirmed(Some(&frame), now, true));
+        assert!(!control_unconfirmed(None, now, false));
+    }
+
+    #[test]
+    fn a_command_schedules_two_rereads_and_a_burst_does_not_add_more() {
+        let rereads = Rereads::default();
+        let t0 = Instant::now();
+        rereads.schedule("VIN", t0);
+        assert!(!rereads.take_due("VIN", t0 + Duration::from_secs(5)));
+        assert_eq!(rereads.next("VIN"), Some(t0 + Duration::from_secs(10)));
+        // A second command 3 s later replaces the plan instead of adding two more reads.
+        rereads.schedule("VIN", t0 + Duration::from_secs(3));
+        assert!(rereads.take_due("VIN", t0 + Duration::from_secs(13)));
+        assert!(!rereads.take_due("VIN", t0 + Duration::from_secs(14)));
+        assert!(rereads.take_due("VIN", t0 + Duration::from_secs(40)));
+        assert!(!rereads.take_due("VIN", t0 + Duration::from_secs(400)));
+        assert_eq!(rereads.next("VIN"), None);
+        assert!(!rereads.take_due("OTHER", t0 + Duration::from_secs(40)));
+    }
+
+    #[test]
+    fn a_late_cycle_with_both_rereads_due_reads_once() {
+        let rereads = Rereads::default();
+        let t0 = Instant::now();
+        rereads.schedule("VIN", t0);
+        assert!(rereads.take_due("VIN", t0 + Duration::from_secs(60)));
+        assert!(!rereads.take_due("VIN", t0 + Duration::from_secs(61)));
+    }
+
+    #[test]
+    fn poll_blocks_stamp_their_fields_with_the_block_time() {
+        let data: tesla_fleet_api::VehicleData = serde_json::from_str(
+            r#"{
+                "id": 1,
+                "vin": "TEST00000000VIN01",
+                "charge_state": {"timestamp": 1700000001000, "charging_state": "Stopped",
+                    "charge_limit_soc": 80, "charge_port_door_open": false,
+                    "charge_port_latch": "Engaged", "conn_charge_cable": "IEC"},
+                "climate_state": {"timestamp": 1700000002000, "is_climate_on": false,
+                    "is_preconditioning": false, "battery_heater": false},
+                "vehicle_state": {"timestamp": 1700000003000, "locked": true, "sentry_mode": false,
+                    "df": 0, "dr": 0, "pf": 0, "pr": 0, "ft": 0, "rt": 0,
+                    "fd_window": 0, "fp_window": 0, "rd_window": 0, "rp_window": 0}
+            }"#,
+        )
+        .unwrap();
+        let obs = super::observation_from_vehicle_data(data);
+        let ts = |ms: i64| DateTime::<Utc>::from_timestamp_millis(ms);
+        assert_eq!(obs.seen.charging_state, ts(1_700_000_001_000));
+        assert_eq!(obs.seen.charge_limit_soc, ts(1_700_000_001_000));
+        assert_eq!(obs.seen.charge_port_door_open, ts(1_700_000_001_000));
+        assert_eq!(obs.seen.plugged_in, ts(1_700_000_001_000));
+        assert_eq!(obs.seen.climate_on, ts(1_700_000_002_000));
+        assert_eq!(obs.seen.is_preconditioning, ts(1_700_000_002_000));
+        assert_eq!(obs.seen.battery_heater_on, ts(1_700_000_002_000));
+        assert_eq!(obs.seen.locked, ts(1_700_000_003_000));
+        assert_eq!(obs.seen.sentry_mode, ts(1_700_000_003_000));
+        assert_eq!(obs.seen.rp_window, ts(1_700_000_003_000));
+        assert_eq!(obs.seen.rt, ts(1_700_000_003_000));
+    }
+
+    #[test]
+    fn a_block_without_a_time_uses_the_read_time_and_a_missing_value_is_not_stamped() {
+        let data: tesla_fleet_api::VehicleData = serde_json::from_str(
+            r#"{"id": 1, "vin": "TEST00000000VIN01",
+                "vehicle_state": {"locked": true}}"#,
+        )
+        .unwrap();
+        let obs = super::observation_from_vehicle_data(data);
+        assert_eq!(obs.seen.locked, Some(obs.at));
+        assert_eq!(obs.seen.sentry_mode, None);
+        assert_eq!(obs.seen.climate_on, None);
+    }
+
+    struct CountingSource {
+        vin: &'static str,
+        observed: std::sync::atomic::AtomicUsize,
+    }
+
+    impl super::IngestSource for CountingSource {
+        async fn discover(&self) -> Result<Vec<super::Summary>, crate::error::AppError> {
+            std::future::ready(Ok(vec![super::Summary {
+                vin: self.vin.to_owned(),
+                tesla_id: 1,
+                legacy_vehicle_id: None,
+                name: None,
+                presence: Presence::Online,
+            }]))
+            .await
+        }
+
+        async fn observe(
+            &self,
+            _vin: &str,
+        ) -> Result<super::ObserveResult, crate::error::AppError> {
+            self.observed
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut obs = crate::state::Observation::at(Utc::now(), Presence::Online);
+            obs.climate_on = Some(false);
+            obs.seen.climate_on = Some(obs.at);
+            std::future::ready(Ok(super::ObserveResult::Live(obs))).await
+        }
+    }
+
+    /// The parked snapshot is spent; a due re-read still pays for one `vehicle_data`, and does
+    /// not count as the parked snapshot.
+    #[tokio::test]
+    async fn a_due_reread_reads_a_parked_car_past_its_snapshot_limit() {
+        let Some(db) = crate::test_util::TestDb::migrated("reread_cycle").await else {
+            return;
+        };
+        let archive = super::Archive::new(
+            db.pool.clone(),
+            crate::geocode::Geocoder::disabled(),
+            tokio::sync::broadcast::channel(16).0,
+            crate::drive_gps::GpsBoard::default(),
+        );
+        let source = CountingSource {
+            vin: "5YJ3E1EA7KF000009",
+            observed: std::sync::atomic::AtomicUsize::new(0),
+        };
+        let count = || source.observed.load(std::sync::atomic::Ordering::SeqCst);
+        let plan = policy(false);
+        let run = || super::run_cycle(&source, &archive, &plan, Some(1));
+        run().await.unwrap();
+        assert_eq!(count(), 1, "the parked snapshot");
+        let slot = archive
+            .runtimes
+            .lock()
+            .await
+            .get(source.vin)
+            .cloned()
+            .unwrap();
+        slot.lock().await.next_due = Instant::now();
+        run().await.unwrap();
+        assert_eq!(count(), 1, "the snapshot limit holds");
+
+        archive
+            .rereads
+            .schedule(source.vin, Instant::now() - Duration::from_secs(10));
+        slot.lock().await.next_due = Instant::now();
+        run().await.unwrap();
+        assert_eq!(count(), 2, "the re-read");
+        assert_eq!(
+            slot.lock().await.parked_live_polls,
+            1,
+            "not counted as the snapshot"
+        );
+        let due = slot.lock().await.next_due;
+        assert!(
+            due <= Instant::now() + Duration::from_secs(21),
+            "the second re-read is the next due time"
         );
     }
 }

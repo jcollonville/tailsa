@@ -15,7 +15,8 @@ use chrono::{DateTime, Utc};
 use tesla_fleet_telemetry::proto::vehicle_connectivity::ConnectivityEvent;
 use tesla_fleet_telemetry::proto::vehicle_data::{
     CableType, ChargePortLatchValue, ChargingState, DetailedChargeStateValue, DistanceUnit,
-    FastCharger, Field, HvacPowerState, ScheduledChargingModeValue, ShiftState, WindowState,
+    FastCharger, Field, HvacPowerState, ScheduledChargingModeValue, SentryModeState, ShiftState,
+    WindowState,
 };
 use tesla_fleet_telemetry::{
     ClientCa, DatumValue, Decoded, DecodedDatum, FieldKey, IncomingRecord, ServerConfig,
@@ -45,6 +46,60 @@ use crate::units::{miles_to_km, speed_to_kmh};
 /// `DCChargingEnergyIn` is the battery-side session counter, the telemetry
 /// equivalent of `charge_energy_added`, for AC and DC charging alike.
 /// `Version` is the installed vehicle firmware, re-sent after a reconnect.
+/// Control states streamed without deadband (see [`subscription`]).
+const CONTROL_FIELDS: [&str; 10] = [
+    "HvacPower",
+    "Locked",
+    "SentryMode",
+    "DoorState",
+    "FdWindow",
+    "FpWindow",
+    "RdWindow",
+    "RpWindow",
+    "PreconditioningEnabled",
+    "BatteryHeaterOn",
+];
+
+/// Every field [`subscription`] asks for. An installed config missing one of them is sent again.
+pub(crate) const SUBSCRIBED_FIELDS: [&str; 36] = [
+    "DetailedChargeState",
+    "ChargeState",
+    "Gear",
+    "Location",
+    "Odometer",
+    "Soc",
+    "RatedRange",
+    "IdealBatteryRange",
+    "VehicleSpeed",
+    "ChargeLimitSoc",
+    "ScheduledChargingStartTime",
+    "ScheduledChargingMode",
+    "ScheduledDepartureTime",
+    "ChargePortLatch",
+    "ChargingCableType",
+    "FastChargerType",
+    "ChargePortDoorOpen",
+    "TimeToFullCharge",
+    "ACChargingPower",
+    "DCChargingPower",
+    "DCChargingEnergyIn",
+    "PackVoltage",
+    "PackCurrent",
+    "InsideTemp",
+    "OutsideTemp",
+    "Version",
+    "HvacPower",
+    "Locked",
+    "SentryMode",
+    "DoorState",
+    "FdWindow",
+    "FpWindow",
+    "RdWindow",
+    "RpWindow",
+    "PreconditioningEnabled",
+    "BatteryHeaterOn",
+];
+
 pub(crate) fn subscription(
     hostname: &str,
     port: u16,
@@ -82,7 +137,14 @@ pub(crate) fn subscription(
         // Installed firmware (`vehicle_state.car_version` on a poll). Re-sent
         // after a reconnect: an OTA often lands while the car is offline, and
         // fresh telemetry otherwise suppresses `vehicle_data`.
-        .field_with("Version", pace(300, None, Some(900)))
+        .field_with("Version", pace(300, None, Some(900)));
+    // Control states: no deadband, a short interval so a change from any app shows within
+    // seconds, and a resend so a lost frame is corrected within 15 minutes.
+    let config = CONTROL_FIELDS
+        .iter()
+        .fold(config, |config, name| {
+            config.field_with(name, pace(5, None, Some(900)))
+        })
         .build()
         .map_err(|err| AppError::message(err.to_string()))?;
     let value = config
@@ -361,6 +423,7 @@ fn fold_datums(obs: &mut Observation, data: &[DecodedDatum], metric: bool) {
             .flatten()
     }) {
         obs.charging_state = Some(state.to_owned());
+        obs.seen.charging_state = Some(obs.at);
     }
     // AC and DC power can arrive together; the charger power is the larger of
     // the two in this payload, not the largest value ever folded.
@@ -396,6 +459,21 @@ fn fold_datums(obs: &mut Observation, data: &[DecodedDatum], metric: bool) {
         obs.charge_energy_added_kwh = None;
     }
     refresh_plugged_in(obs);
+    let plug_reported = data.iter().any(|datum| {
+        matches!(
+            datum.field,
+            FieldKey::Known(
+                Field::ChargeState
+                    | Field::DetailedChargeState
+                    | Field::ChargePortLatch
+                    | Field::ChargingCableType
+                    | Field::ChargePortDoorOpen
+            )
+        )
+    });
+    if plug_reported && obs.plugged_in.is_some() {
+        obs.seen.plugged_in = Some(obs.at);
+    }
 }
 
 /// Pack power in kW: positive while discharging, negative on regeneration or charge.
@@ -446,9 +524,13 @@ fn apply_field(obs: &mut Observation, field: FieldKey, value: &DatumValue, metri
         }
         Field::Gear => obs.shift_state = shift_label(value).map(str::to_owned),
         Field::ChargeState | Field::DetailedChargeState => {
-            if let Some(label) = charge_label(value) {
-                obs.charging_state = Some(label.to_owned());
-            }
+            let label = charge_label(value).map(str::to_owned);
+            confirm(
+                label,
+                &mut obs.charging_state,
+                &mut obs.seen.charging_state,
+                obs.at,
+            );
         }
         // AC energy is measured before the charger losses; only the battery-side
         // counter matches `charge_energy_added`.
@@ -457,21 +539,45 @@ fn apply_field(obs: &mut Observation, field: FieldKey, value: &DatumValue, metri
                 obs.charge_energy_added_kwh = Some(energy);
             }
         }
-        Field::ChargeLimitSoc => obs.charge_limit_soc = number(value),
+        Field::ChargeLimitSoc => {
+            confirm(
+                number(value),
+                &mut obs.charge_limit_soc,
+                &mut obs.seen.charge_limit_soc,
+                obs.at,
+            );
+        }
         Field::ChargeAmps => obs.charger_current = number(value),
         Field::ChargerVoltage => obs.charger_voltage = number(value),
         Field::PackVoltage => obs.pack_voltage = number(value),
         Field::InsideTemp => obs.inside_temp_c = number(value),
         Field::OutsideTemp => obs.outside_temp_c = number(value),
-        Field::Locked => obs.locked = boolean(value),
-        Field::SentryMode => obs.sentry_mode = boolean(value),
+        Field::Locked => confirm(
+            boolean(value),
+            &mut obs.locked,
+            &mut obs.seen.locked,
+            obs.at,
+        ),
+        Field::SentryMode => {
+            confirm(
+                sentry_active(value),
+                &mut obs.sentry_mode,
+                &mut obs.seen.sentry_mode,
+                obs.at,
+            );
+        }
         Field::Version => obs.software_version = text(value),
         Field::CarType => obs.model = text(value),
         Field::Trim => obs.trim_badging = text(value),
         Field::ExteriorColor => obs.exterior_color = text(value),
         Field::FastChargerPresent => obs.fast_charger = boolean(value),
         Field::ChargeCurrentRequest => obs.charge_current_request = number(value),
-        Field::ChargePortDoorOpen => obs.charge_port_door_open = boolean(value),
+        Field::ChargePortDoorOpen => confirm(
+            boolean(value),
+            &mut obs.charge_port_door_open,
+            &mut obs.seen.charge_port_door_open,
+            obs.at,
+        ),
         Field::ChargePortLatch => {
             if let Some(label) = latch_label(value) {
                 obs.charge_port_latch = Some(label);
@@ -508,14 +614,70 @@ fn apply_field(obs: &mut Observation, field: FieldKey, value: &DatumValue, metri
         Field::TpmsPressureRl => obs.tpms_pressure_rl = nonneg(number(value)),
         Field::TpmsPressureRr => obs.tpms_pressure_rr = nonneg(number(value)),
         Field::DoorState => apply_doors(obs, value),
-        Field::FdWindow => obs.fd_window = window_code(value).or(obs.fd_window),
-        Field::FpWindow => obs.fp_window = window_code(value).or(obs.fp_window),
-        Field::RdWindow => obs.rd_window = window_code(value).or(obs.rd_window),
-        Field::RpWindow => obs.rp_window = window_code(value).or(obs.rp_window),
-        Field::BatteryHeaterOn => obs.battery_heater_on = boolean(value),
-        Field::PreconditioningEnabled => obs.is_preconditioning = boolean(value),
+        Field::FdWindow => confirm(
+            window_code(value),
+            &mut obs.fd_window,
+            &mut obs.seen.fd_window,
+            obs.at,
+        ),
+        Field::FpWindow => confirm(
+            window_code(value),
+            &mut obs.fp_window,
+            &mut obs.seen.fp_window,
+            obs.at,
+        ),
+        Field::RdWindow => confirm(
+            window_code(value),
+            &mut obs.rd_window,
+            &mut obs.seen.rd_window,
+            obs.at,
+        ),
+        Field::RpWindow => confirm(
+            window_code(value),
+            &mut obs.rp_window,
+            &mut obs.seen.rp_window,
+            obs.at,
+        ),
+        Field::BatteryHeaterOn => confirm(
+            boolean(value),
+            &mut obs.battery_heater_on,
+            &mut obs.seen.battery_heater_on,
+            obs.at,
+        ),
+        Field::PreconditioningEnabled => confirm(
+            boolean(value),
+            &mut obs.is_preconditioning,
+            &mut obs.seen.is_preconditioning,
+            obs.at,
+        ),
         Field::HvacPower => apply_hvac(obs, value),
         _ => {}
+    }
+}
+
+/// Stores a decoded control value with the payload time; an undecodable one changes nothing.
+fn confirm<T>(
+    value: Option<T>,
+    slot: &mut Option<T>,
+    seen: &mut Option<DateTime<Utc>>,
+    at: DateTime<Utc>,
+) {
+    if let Some(value) = value {
+        *slot = Some(value);
+        *seen = Some(at);
+    }
+}
+
+/// `SentryMode` is an enum on current firmware (`Off`, `Idle`, `Armed`, …) and a boolean on
+/// older payloads. Any state but `Off` means sentry is on.
+fn sentry_active(value: &DatumValue) -> Option<bool> {
+    match value {
+        DatumValue::SentryModeState(TypedEnum::Known(state)) => match state {
+            SentryModeState::Unknown => None,
+            SentryModeState::Off => Some(false),
+            _ => Some(true),
+        },
+        other => boolean(other),
     }
 }
 
@@ -527,12 +689,17 @@ fn apply_doors(obs: &mut Observation, value: &DatumValue) {
     let DatumValue::Doors(doors) = value else {
         return;
     };
-    obs.df = Some(i32::from(doors.driver_front));
-    obs.dr = Some(i32::from(doors.driver_rear));
-    obs.pf = Some(i32::from(doors.passenger_front));
-    obs.pr = Some(i32::from(doors.passenger_rear));
-    obs.ft = Some(i32::from(doors.trunk_front));
-    obs.rt = Some(i32::from(doors.trunk_rear));
+    let at = obs.at;
+    for (open, slot, seen) in [
+        (doors.driver_front, &mut obs.df, &mut obs.seen.df),
+        (doors.driver_rear, &mut obs.dr, &mut obs.seen.dr),
+        (doors.passenger_front, &mut obs.pf, &mut obs.seen.pf),
+        (doors.passenger_rear, &mut obs.pr, &mut obs.seen.pr),
+        (doors.trunk_front, &mut obs.ft, &mut obs.seen.ft),
+        (doors.trunk_rear, &mut obs.rt, &mut obs.seen.rt),
+    ] {
+        confirm(Some(i32::from(open)), slot, seen, at);
+    }
 }
 
 fn window_code(value: &DatumValue) -> Option<i32> {
@@ -617,15 +784,21 @@ fn apply_hvac(obs: &mut Observation, value: &DatumValue) {
     let DatumValue::HvacPower(TypedEnum::Known(state)) = value else {
         return;
     };
-    match state {
-        HvacPowerState::Off => obs.climate_on = Some(false),
-        HvacPowerState::On | HvacPowerState::OverheatProtect => obs.climate_on = Some(true),
-        HvacPowerState::Precondition => {
-            obs.climate_on = Some(true);
-            obs.is_preconditioning = Some(true);
-        }
-        HvacPowerState::Unknown => {}
-    }
+    let at = obs.at;
+    let (climate, preconditioning) = match state {
+        // HVAC off also ends any preconditioning.
+        HvacPowerState::Off => (Some(false), Some(false)),
+        HvacPowerState::On | HvacPowerState::OverheatProtect => (Some(true), None),
+        HvacPowerState::Precondition => (Some(true), Some(true)),
+        HvacPowerState::Unknown => (None, None),
+    };
+    confirm(climate, &mut obs.climate_on, &mut obs.seen.climate_on, at);
+    confirm(
+        preconditioning,
+        &mut obs.is_preconditioning,
+        &mut obs.seen.is_preconditioning,
+        at,
+    );
 }
 
 fn number(value: &DatumValue) -> Option<f64> {
@@ -1883,5 +2056,213 @@ mod replay_tests {
             "parked resends must not add unattached null positions"
         );
         assert_eq!(after.1, before.1, "no new located points either");
+    }
+}
+
+/// Control states (climate, locks, openings) streamed by the car, and when each was seen.
+#[cfg(test)]
+mod control_state_tests {
+    use super::{apply_field, fold_datums, subscription};
+    use crate::state::{Observation, Presence};
+    use chrono::{DateTime, Utc};
+    use tesla_fleet_telemetry::proto::vehicle_data::{
+        Doors, Field, HvacPowerState, SentryModeState, WindowState,
+    };
+    use tesla_fleet_telemetry::{DatumValue, DecodedDatum, FieldKey, TypedEnum};
+
+    const CONTROL_FIELDS: [&str; 10] = [
+        "HvacPower",
+        "Locked",
+        "SentryMode",
+        "DoorState",
+        "FdWindow",
+        "FpWindow",
+        "RdWindow",
+        "RpWindow",
+        "PreconditioningEnabled",
+        "BatteryHeaterOn",
+    ];
+
+    fn at() -> DateTime<Utc> {
+        DateTime::<Utc>::from_timestamp(1_700_000_000, 0).unwrap()
+    }
+
+    fn datum(field: Field, value: DatumValue) -> DecodedDatum {
+        DecodedDatum {
+            field: FieldKey::Known(field),
+            value,
+        }
+    }
+
+    #[test]
+    fn the_subscription_streams_every_control_state_without_a_deadband() {
+        let request = subscription(
+            "logger.example",
+            4443,
+            "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n",
+            &["TEST00000000VIN01".to_owned()],
+        )
+        .unwrap();
+        let fields = &request.config.fields;
+        for name in CONTROL_FIELDS {
+            let field = fields
+                .get(name)
+                .unwrap_or_else(|| panic!("{name} is not subscribed"));
+            assert!((5..=10).contains(&field.interval_seconds), "{name}");
+            assert_eq!(field.minimum_delta, None, "{name}");
+            assert_eq!(field.resend_interval_seconds, Some(900), "{name}");
+        }
+    }
+
+    #[test]
+    fn sentry_mode_arrives_as_an_enum_off_or_any_active_state() {
+        let mut obs = Observation::at(at(), Presence::Online);
+        let sentry = |state| DatumValue::SentryModeState(TypedEnum::Known(state));
+        apply_field(
+            &mut obs,
+            FieldKey::Known(Field::SentryMode),
+            &sentry(SentryModeState::Off),
+            true,
+        );
+        assert_eq!(obs.sentry_mode, Some(false));
+        apply_field(
+            &mut obs,
+            FieldKey::Known(Field::SentryMode),
+            &sentry(SentryModeState::Armed),
+            true,
+        );
+        assert_eq!(obs.sentry_mode, Some(true));
+        apply_field(
+            &mut obs,
+            FieldKey::Known(Field::SentryMode),
+            &sentry(SentryModeState::Idle),
+            true,
+        );
+        assert_eq!(obs.sentry_mode, Some(true));
+        apply_field(
+            &mut obs,
+            FieldKey::Known(Field::SentryMode),
+            &sentry(SentryModeState::Unknown),
+            true,
+        );
+        assert_eq!(
+            obs.sentry_mode,
+            Some(true),
+            "an unknown state keeps the last reading"
+        );
+    }
+
+    #[test]
+    fn hvac_off_ends_preconditioning() {
+        let mut obs = Observation::at(at(), Presence::Online);
+        let hvac = |state| DatumValue::HvacPower(TypedEnum::Known(state));
+        apply_field(
+            &mut obs,
+            FieldKey::Known(Field::HvacPower),
+            &hvac(HvacPowerState::Precondition),
+            true,
+        );
+        assert_eq!(obs.is_preconditioning, Some(true));
+        apply_field(
+            &mut obs,
+            FieldKey::Known(Field::HvacPower),
+            &hvac(HvacPowerState::Off),
+            true,
+        );
+        assert_eq!(obs.climate_on, Some(false));
+        assert_eq!(obs.is_preconditioning, Some(false));
+    }
+
+    #[test]
+    fn each_control_state_is_stamped_with_the_payload_time_it_came_in() {
+        let mut obs = Observation::at(at(), Presence::Online);
+        fold_datums(
+            &mut obs,
+            &[
+                datum(
+                    Field::HvacPower,
+                    DatumValue::HvacPower(TypedEnum::Known(HvacPowerState::On)),
+                ),
+                datum(Field::Locked, DatumValue::Boolean(true)),
+                datum(
+                    Field::FdWindow,
+                    DatumValue::WindowState(TypedEnum::Known(WindowState::Closed)),
+                ),
+                datum(
+                    Field::DoorState,
+                    DatumValue::Doors(Doors {
+                        trunk_rear: true,
+                        ..Doors::default()
+                    }),
+                ),
+            ],
+            true,
+        );
+        assert_eq!(obs.seen.climate_on, Some(at()));
+        assert_eq!(obs.seen.locked, Some(at()));
+        assert_eq!(obs.seen.fd_window, Some(at()));
+        assert_eq!(obs.seen.rt, Some(at()));
+        assert_eq!(obs.seen.ft, Some(at()));
+        assert_eq!(obs.seen.sentry_mode, None, "not in the payload");
+        assert_eq!(obs.seen.fp_window, None, "not in the payload");
+
+        // A later payload without the lock keeps the lock's own time.
+        let later = at() + chrono::Duration::seconds(30);
+        obs.at = later;
+        fold_datums(
+            &mut obs,
+            &[datum(
+                Field::SentryMode,
+                DatumValue::SentryModeState(TypedEnum::Known(SentryModeState::Off)),
+            )],
+            true,
+        );
+        assert_eq!(obs.seen.locked, Some(at()));
+        assert_eq!(obs.seen.sentry_mode, Some(later));
+    }
+
+    #[test]
+    fn charge_states_are_stamped_too() {
+        use tesla_fleet_telemetry::proto::vehicle_data::{
+            ChargePortLatchValue, DetailedChargeStateValue,
+        };
+        let mut obs = Observation::at(at(), Presence::Online);
+        fold_datums(
+            &mut obs,
+            &[
+                datum(
+                    Field::DetailedChargeState,
+                    DatumValue::DetailedChargeState(TypedEnum::Known(
+                        DetailedChargeStateValue::DetailedChargeStateStopped,
+                    )),
+                ),
+                datum(Field::ChargeLimitSoc, DatumValue::Int(80)),
+                datum(Field::ChargePortDoorOpen, DatumValue::Boolean(true)),
+                datum(
+                    Field::ChargePortLatch,
+                    DatumValue::ChargePortLatch(TypedEnum::Known(
+                        ChargePortLatchValue::ChargePortLatchEngaged,
+                    )),
+                ),
+            ],
+            true,
+        );
+        assert_eq!(obs.seen.charging_state, Some(at()));
+        assert_eq!(obs.seen.charge_limit_soc, Some(at()));
+        assert_eq!(obs.seen.charge_port_door_open, Some(at()));
+        assert_eq!(obs.plugged_in, Some(true));
+        assert_eq!(obs.seen.plugged_in, Some(at()));
+    }
+
+    #[test]
+    fn an_undecodable_value_is_not_stamped() {
+        let mut obs = Observation::at(at(), Presence::Online);
+        apply_field(
+            &mut obs,
+            FieldKey::Known(Field::Locked),
+            &DatumValue::Int(3),
+            true,
+        );
+        assert_eq!(obs.seen.locked, None);
     }
 }

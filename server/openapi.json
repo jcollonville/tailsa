@@ -4198,14 +4198,103 @@
           }
         }
       },
+      "ControlAges": {
+        "type": "object",
+        "description": "Seconds since the car itself last reported each control state (telemetry or `vehicle_data`).\n`null`: never confirmed, the value was assumed after a command or inferred (car asleep).",
+        "properties": {
+          "charge_limit_pct": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "charge_port_open": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "charging": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "climate_on": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "frunk_open": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "locked": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "plugged_in": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "preconditioning": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "sentry": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "trunk_open": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "windows_open": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The oldest of the four windows."
+          }
+        }
+      },
       "ControlsJson": {
         "type": "object",
         "description": "Whether this user can send commands to the car, and why not.",
         "required": [
           "available",
-          "charging"
+          "charging",
+          "age_s"
         ],
         "properties": {
+          "age_s": {
+            "$ref": "#/components/schemas/ControlAges",
+            "description": "Seconds since the car confirmed each value above."
+          },
           "available": {
             "type": "boolean"
           },
@@ -5527,9 +5616,14 @@
         "required": [
           "update_available",
           "charge_unknown",
-          "data_source"
+          "data_source",
+          "age_s"
         ],
         "properties": {
+          "age_s": {
+            "$ref": "#/components/schemas/ControlAges",
+            "description": "Seconds since the car confirmed each control state; `null` when never confirmed."
+          },
           "charge_energy_added_kwh": {
             "type": [
               "number",

@@ -58,6 +58,66 @@ impl Activity {
     }
 }
 
+/// Declares the control states whose value is only replaced by a newer confirmation from the car.
+macro_rules! confirmed_controls {
+    ($($field:ident),* $(,)?) => {
+        /// When the car last reported each control state, on its own clock (telemetry
+        /// `createdAt` or the Fleet API block `timestamp`). `None`: never confirmed, the value
+        /// (if any) was assumed after a command.
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub(crate) struct Seen {
+            $(pub $field: Option<DateTime<Utc>>,)*
+        }
+
+        impl Seen {
+            /// The `vehicle_state` columns carrying the values; each has a `<column>_seen_at`.
+            #[cfg(test)]
+            pub(crate) const COLUMNS: &'static [&'static str] = &[$(stringify!($field)),*];
+
+            /// The times in [`Self::COLUMNS`] order.
+            pub(crate) fn values(&self) -> Vec<Option<DateTime<Utc>>> {
+                vec![$(self.$field),*]
+            }
+
+            /// After a field-by-field merge into `out`, keeps for each control the value with the
+            /// newest confirmation: an incoming value without a time fills or replaces as usual.
+            pub(crate) fn keep_newest(out: &mut Observation, current: &Observation, incoming: &Observation) {
+                $(if let Some(seen) = incoming.seen.$field {
+                    if current.seen.$field.is_none_or(|kept| seen > kept) {
+                        out.$field = incoming.$field.clone();
+                        out.seen.$field = Some(seen);
+                    } else {
+                        out.$field = current.$field.clone();
+                        out.seen.$field = current.seen.$field;
+                    }
+                })*
+            }
+        }
+    };
+}
+
+confirmed_controls!(
+    climate_on,
+    is_preconditioning,
+    battery_heater_on,
+    locked,
+    sentry_mode,
+    df,
+    dr,
+    pf,
+    pr,
+    ft,
+    rt,
+    fd_window,
+    fp_window,
+    rd_window,
+    rp_window,
+    charge_port_door_open,
+    charging_state,
+    charge_limit_soc,
+    plugged_in,
+);
+
 /// One observation from polling or, later, from Fleet Telemetry.
 #[derive(Clone, Debug)]
 pub(crate) struct Observation {
@@ -148,6 +208,8 @@ pub(crate) struct Observation {
     pub wheel_type: Option<String>,
     pub distance_unit: Option<String>,
     pub efficiency_kwh_per_km: Option<f64>,
+    /// When the car itself last reported each control state.
+    pub seen: Seen,
 }
 
 impl Observation {
@@ -232,6 +294,7 @@ impl Observation {
             wheel_type: None,
             distance_unit: None,
             efficiency_kwh_per_km: None,
+            seen: Seen::default(),
         }
     }
 

@@ -53,9 +53,17 @@ pub(crate) fn ca_chain_pem(pem: &str) -> String {
     }
 }
 
-/// `true` when Tesla has no config for us, or the hostname is not the one we serve.
-pub(crate) fn config_needs_resend(hostname: Option<&str>, expected_host: &str) -> bool {
+/// `true` when Tesla has no config for us, the hostname is not the one we serve, or the
+/// installed config predates a field this logger now subscribes to.
+pub(crate) fn config_needs_resend(
+    hostname: Option<&str>,
+    installed_fields: &[&str],
+    expected_host: &str,
+) -> bool {
     hostname != Some(expected_host)
+        || !crate::telemetry::SUBSCRIBED_FIELDS
+            .iter()
+            .all(|field| installed_fields.contains(field))
 }
 
 /// Backoff after a failed push. `failures` is the count after the failure, starting at 1.
@@ -319,10 +327,30 @@ mod tests {
 
     #[test]
     fn missing_or_foreign_config_is_sent_again() {
-        assert!(config_needs_resend(None, "logger.example"));
-        assert!(config_needs_resend(Some("other.example"), "logger.example"));
+        let all: Vec<&str> = crate::telemetry::SUBSCRIBED_FIELDS.to_vec();
+        assert!(config_needs_resend(None, &all, "logger.example"));
+        assert!(config_needs_resend(
+            Some("other.example"),
+            &all,
+            "logger.example"
+        ));
         assert!(!config_needs_resend(
             Some("logger.example"),
+            &all,
+            "logger.example"
+        ));
+    }
+
+    #[test]
+    fn a_config_from_an_older_logger_without_the_control_fields_is_sent_again() {
+        let older: Vec<&str> = crate::telemetry::SUBSCRIBED_FIELDS
+            .iter()
+            .copied()
+            .filter(|name| *name != "HvacPower")
+            .collect();
+        assert!(config_needs_resend(
+            Some("logger.example"),
+            &older,
             "logger.example"
         ));
     }

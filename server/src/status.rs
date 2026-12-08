@@ -45,6 +45,7 @@ pub(crate) fn merge_poll(current: Option<&Observation>, incoming: &Observation) 
     } else {
         fill_gaps(&mut out, incoming);
     }
+    crate::state::Seen::keep_newest(&mut out, current, incoming);
     out
 }
 
@@ -292,5 +293,38 @@ mod tests {
         assert_eq!(merged.outside_temp_c, Some(9.0));
         assert_eq!(merged.charge_limit_soc, Some(80.0));
         assert_eq!(merged.speed_kmh, Some(5.0));
+    }
+
+    #[test]
+    fn an_older_reading_of_a_control_does_not_replace_a_newer_one() {
+        // Telemetry folded `climate_on = true` at 0 s; a poll at 20 s read it off.
+        let mut frame = Observation::at(at_secs(20), Presence::Online);
+        frame.climate_on = Some(false);
+        frame.seen.climate_on = Some(at_secs(20));
+        // The next telemetry payload (30 s) still carries the folded value from 0 s.
+        let mut folded = Observation::at(at_secs(30), Presence::Online);
+        folded.climate_on = Some(true);
+        folded.seen.climate_on = Some(at_secs(0));
+        folded.locked = Some(true);
+        folded.seen.locked = Some(at_secs(30));
+        let merged = merge_poll(Some(&frame), &folded);
+        assert_eq!(merged.climate_on, Some(false));
+        assert_eq!(merged.seen.climate_on, Some(at_secs(20)));
+        assert_eq!(merged.locked, Some(true));
+        assert_eq!(merged.seen.locked, Some(at_secs(30)));
+    }
+
+    #[test]
+    fn a_newer_reading_replaces_an_assumed_value() {
+        // A command set `climate_on = true` without a confirmation time.
+        let mut frame = Observation::at(at_secs(20), Presence::Online);
+        frame.climate_on = Some(true);
+        frame.seen.climate_on = Some(at_secs(0));
+        let mut poll = Observation::at(at_secs(40), Presence::Online);
+        poll.climate_on = Some(false);
+        poll.seen.climate_on = Some(at_secs(40));
+        let merged = merge_poll(Some(&frame), &poll);
+        assert_eq!(merged.climate_on, Some(false));
+        assert_eq!(merged.seen.climate_on, Some(at_secs(40)));
     }
 }

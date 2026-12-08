@@ -23,7 +23,7 @@
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
     "lit": "^3.3.3",
-    "maplibre-gl": "6.20.0",
+    "maplibre-gl": "6.21.0",
     "openapi-fetch": "^0.17.0"
   },
   "devDependencies": {

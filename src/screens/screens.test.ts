@@ -585,15 +585,37 @@ describe("labels and curve choices stay readable", () => {
     return [...css.matchAll(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, "g"))].map((m) => m[1] ?? "").join("\n");
   };
 
-  it("lets the value of a « 30 derniers jours » line wrap under its label instead of cutting the label", () => {
+  it("keeps each value of the « 30 derniers jours » card on one line, with no wrapping", () => {
     const css = cssOf("screen-overview");
-    expect(rule(css, ".tile-card .lines div")).toMatch(/flex-wrap:\s*wrap/);
-    expect(rule(css, ".tile-card .lines dt")).not.toMatch(/text-overflow:\s*ellipsis|white-space:\s*nowrap/);
+    expect(rule(css, ".tile-card .lines div")).toMatch(/flex-wrap:\s*nowrap/);
+    expect(rule(css, ".tile-card .lines dd")).toMatch(/white-space:\s*nowrap/);
   });
 
   it("wraps the curve choices of a drive or charge instead of scrolling them out of sight", () => {
     for (const tag of ["screen-drive", "screen-charge"]) {
       expect(rule(cssOf(tag), ".curves .segmented"), tag).toMatch(/flex-wrap:\s*wrap/);
     }
+  });
+});
+
+describe("« 30 derniers jours » card", () => {
+  it("shows only the values, with the labels kept for assistive tech and a charge icon before the kWh added", async () => {
+    const { root } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
+    const card = [...root.querySelectorAll<HTMLElement>(".tile-card")].find((c) => c.querySelector(".name")?.textContent.trim() === "30 derniers jours");
+    expect(card).toBeDefined();
+    const rows = [...(card?.querySelectorAll("dl.lines > div") ?? [])];
+    expect(rows).toHaveLength(3);
+    const labels = rows.map((row) => row.querySelector("dt"));
+    expect(labels.map((dt) => dt?.textContent.trim())).toEqual(["Distance", "Consommation", "Ajouté"]);
+    for (const dt of labels) expect(dt?.classList.contains("visually-hidden")).toBe(true);
+    expect(rows[0]?.querySelector("dd svg")).toBeNull();
+    expect(rows[1]?.querySelector("dd svg")).toBeNull();
+    const added = rows[2]?.querySelector("dd");
+    const mark = added?.querySelector(".added-icon");
+    expect(mark?.getAttribute("aria-hidden")).toBe("true");
+    expect(mark?.querySelector("svg")).not.toBeNull();
+    expect(added?.firstElementChild).toBe(mark);
+    expect(added?.textContent.replace(/\s+/g, " ").trim()).toMatch(/kWh$/);
+    expect(a11yProblems(root)).toEqual([]);
   });
 });

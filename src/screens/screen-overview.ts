@@ -397,23 +397,29 @@ export class ScreenOverview extends Screen {
         font-size: var(--ts-text-sm);
         font-variant-numeric: tabular-nums;
       }
-      /* Label and value side by side; when the label (« Consommation ») does not fit, the
-         value moves to the next line, right-aligned, instead of cutting the label. */
+      /* Values only, one line each, left-aligned under the card name. */
       .tile-card .lines div {
         display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
+        flex-wrap: nowrap;
         align-items: baseline;
-        gap: 0 6px;
         min-width: 0;
       }
-      .tile-card .lines dt {
-        color: var(--ts-muted);
-      }
       .tile-card .lines dd {
-        margin: 0 0 0 auto;
+        display: inline-flex;
+        align-items: baseline;
+        gap: 4px;
+        margin: 0;
         white-space: nowrap;
         font-weight: 600;
+      }
+      .tile-card .lines .added-icon {
+        display: inline-flex;
+        align-self: center;
+        color: var(--ts-charge);
+      }
+      .tile-card .lines .added-icon svg {
+        width: 0.95em;
+        height: 0.95em;
       }
       .tile-card .badge {
         position: absolute;
@@ -743,10 +749,11 @@ export class ScreenOverview extends Screen {
         <a class="tile-card" href=${href({ name: "stats", vehicle: v, period: "month", count: 12 })}>
           <span class="ico" aria-hidden="true">${icon("chart-column")}</span>
           <span class="name">${t("overview.last30")}</span>
+          <!-- Values only: the labels stay for screen readers. The bolt marks the energy added. -->
           <dl class="lines">
-            <div><dt>${t("stats.distance")}</dt><dd>${fmt.distance(period.distance_km)}</dd></div>
-            <div><dt>${t("stats.consumption")}</dt><dd>${fmt.whPerKm(period.wh_per_km)}</dd></div>
-            <div><dt>${t("overview.added")}</dt><dd>${fmt.energy(period.energy_charged_kwh)}</dd></div>
+            <div><dt class="visually-hidden">${t("stats.distance")}</dt><dd>${fmt.distance(period.distance_km)}</dd></div>
+            <div><dt class="visually-hidden">${t("stats.consumption")}</dt><dd>${fmt.whPerKm(period.wh_per_km)}</dd></div>
+            <div><dt class="visually-hidden">${t("overview.added")}</dt><dd><span class="added-icon" aria-hidden="true">${icon("zap")}</span>${fmt.energy(period.energy_charged_kwh)}</dd></div>
           </dl>
           ${typeof period.cost === "number" ? html`<span class="more">${t("stats.cost")} · ${fmt.money(period.cost)}</span>` : nothing}
         </a>

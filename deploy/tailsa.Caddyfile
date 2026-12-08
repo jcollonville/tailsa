@@ -1,0 +1,7 @@
+# Serves the Tailsa `/dist` from the tailsa-web image. Edge TLS is on the front Caddy.
+:80 {
+	root * /srv
+	encode zstd gzip
+	try_files {path} /index.html
+	file_server
+}

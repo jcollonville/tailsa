@@ -61,15 +61,15 @@ docker compose -f server/docker-compose.yml run --rm tesla-logger repair-drive-e
 
 Images are published to `ghcr.io/jcollonville/tesla-logger` on `main` and on version tags. The workflow builds the runner architecture (amd64). The Dockerfile itself is not architecture-specific.
 
-## Tailsa web app (`/app`)
+## Tailsa (UI, separate process)
 
-Tailsa, the Lit web interface (repository `jcollonville/tailsa-app`), is the interface: the same process serves it at the root. Its build is the `/dist` of `ghcr.io/jcollonville/tailsa-web`, pinned by digest in `web.lock` at the repository root; the Docker build copies it to `/usr/share/tailsa/web` (`TAILSA_WEB_DIR`, optional). The files are loaded into memory at startup (regular files only, no symlinks, size caps); hashed `assets/*` are `immutable`, everything else `no-cache`; every other GET outside `/api` returns `index.html` for client-side routes. Besides Tailsa and the JSON API, the server answers only Tesla OAuth (`/auth/login`, `/auth/callback`), the CSV exports (`/v/{id}/drives.csv`, `/v/{id}/charges.csv`), the car render (`/v/{id}/car.png`), the backup download (`/system/backup`), map tiles (`/tiles/p/…`) and `/.well-known`. The old `/app/…` addresses redirect to `/…`, and `/app/sw.js` unregisters the service worker installed there. Diagnostics for admins: `GET /api/v1/debug`. An empty `web.lock` builds an image without Tailsa; `/` then explains it. `GET /api/v1/info` reports the embedded build (`web.version`, `web.revision`, `web.api`). To update Tailsa, put the new digest (from the tailsa-app `publish` job summary) in `web.lock`.
+Tailsa (`jcollonville/tailsa-app`) is the only UI. This package is a REST server: JSON under `/api`, Tesla OAuth (`/auth/login`, `/auth/callback`), CSV exports (`/v/{id}/drives.csv`, `/v/{id}/charges.csv`), car renders (`/v/{id}/car.png`), backup (`/system/backup`), map tiles (`/tiles/p/…`) and `/.well-known`. It does not serve HTML. In production, Caddy routes UI traffic to the `tailsa` sidecar (`deploy/Dockerfile.tailsa`, digest in `web.lock`) and API traffic here. Locally, `dev/up.sh` runs Vite for Tailsa. Diagnostics for admins: `GET /api/v1/debug`.
 
 ## API
 
 `GET /api/openapi.json` is the contract (OpenAPI 3.1, generated from the code with `utoipa` and committed as `server/openapi.json`; `UPDATE_OPENAPI=1 cargo test -p tesla-logger committed_openapi_json` refreshes it, and the test fails when it is stale). The older hand-written `GET /api/openapi.yaml` is kept for existing clients. Read routes accept a bearer token or, from the same origin, a signed-in browser session (`__Host-tl_session`) whose setup is complete; with a session, anything but GET/HEAD also needs `X-CSRF-Token` from `GET /api/v1/me`. The WebSocket stays token-only. Authenticated routes:
 
-* `GET /api/v1/info` returns `api_version` (major, currently 2), `server_version`, `server_revision` (git sha from the `TESLA_LOGGER_REVISION` build argument) and the embedded Tailsa build, if any
+* `GET /api/v1/info` returns `api_version` (major, currently 2), `server_version`, `server_revision` (git sha from the `TESLA_LOGGER_REVISION` build argument)
 * `GET /api/v1/me` (session only) returns the user name, admin and sudo flags, the last opened vehicle and the CSRF token
 * `GET /api/v1/vehicles/{id}/summary` returns what the overview card shows (status, battery, range, schedule, place, projected mini-map, last drive and charge, this month's totals, telemetry notice), with French display strings
 

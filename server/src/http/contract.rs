@@ -38,16 +38,6 @@ pub(crate) struct InfoJson {
     pub api_version: u32,
     pub server_version: &'static str,
     pub server_revision: &'static str,
-    /// Build of the Tailsa web app embedded in this server, if any.
-    pub web: Option<WebBuildJson>,
-}
-
-#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
-pub(crate) struct WebBuildJson {
-    pub version: String,
-    pub revision: String,
-    /// API major version the web build was compiled against.
-    pub api: u32,
 }
 
 #[utoipa::path(
@@ -59,12 +49,11 @@ pub(crate) struct WebBuildJson {
         (status = 401, description = "Missing or invalid credential", body = ErrorBody)
     )
 )]
-pub(crate) async fn info(State(app): State<AppState>) -> Json<InfoJson> {
+pub(crate) async fn info(State(_app): State<AppState>) -> Json<InfoJson> {
     Json(InfoJson {
         api_version: API_VERSION,
         server_version: env!("CARGO_PKG_VERSION"),
         server_revision: SERVER_REVISION,
-        web: app.inner.web.build(),
     })
 }
 
@@ -418,6 +407,8 @@ pub(crate) mod doc {
             super::super::admin::refresh_fleet,
             super::super::admin::disconnect_fleet,
             super::super::admin::delete_vehicle,
+            crate::install::setup_status,
+            crate::install::setup_submit,
         ),
         security(("bearer" = []), ("session" = [])),
         modifiers(&Security),
@@ -425,7 +416,8 @@ pub(crate) mod doc {
             (name = "meta", description = "Versions and the signed-in user"),
             (name = "read", description = "Read-only vehicle, drive, charge and statistics data"),
             (name = "write", description = "Edits, for a signed-in browser session only (X-CSRF-Token required); API tokens are read-only"),
-            (name = "admin", description = "Settings, system and Tesla connection, for a signed-in browser session only, with the console's admin and sudo rules")
+            (name = "admin", description = "Settings, system and Tesla connection, for a signed-in browser session only, with the console's admin and sudo rules"),
+            (name = "setup", description = "First-run wizard while the logger waits for Tesla application settings and the first admin account; only available before normal start")
         )
     )]
     struct ApiDoc;

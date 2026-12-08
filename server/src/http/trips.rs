@@ -7,8 +7,8 @@
 use std::fmt::Write as _;
 
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, header};
-use axum::response::{IntoResponse, Redirect, Response};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -108,7 +108,7 @@ pub(super) async fn drives_csv(
     Query(query): Query<ListQuery>,
 ) -> Response {
     let Some(opened) = open_vehicle(&app, &headers, id).await else {
-        return Redirect::to("/").into_response();
+        return StatusCode::UNAUTHORIZED.into_response();
     };
     let page = match opened {
         Ok(page) => page,
@@ -148,7 +148,7 @@ pub(super) async fn charges_csv(
     Query(query): Query<ListQuery>,
 ) -> Response {
     let Some(opened) = open_vehicle(&app, &headers, id).await else {
-        return Redirect::to("/").into_response();
+        return StatusCode::UNAUTHORIZED.into_response();
     };
     if let Err(response) = opened {
         return response;

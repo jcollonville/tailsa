@@ -100,7 +100,7 @@ Enchaîne, dans l'ordre de la CI :
 - `cargo +1.88.0 check --workspace --all-targets --locked`
 - dans `ui/` : `npm ci`, `npm test`, `npm run build`, puis `git diff --exit-code -- ui/dist`
 - `cargo deny check` et `cargo audit`
-- build local de l'image (`push: false`), comme le job `docker` de la CI, à partir de `web.lock`
+- build local des images logger + sidecar Tailsa (`push: false`), comme le job `docker` de la CI
 
 Options : `--skip-docker`, `--skip-msrv`, `--skip-ui`.
 
@@ -114,9 +114,9 @@ Toute migration passe par le DBA (salle Tailsa) **avant** le merge.
 
 ## Tailsa et `web.lock`
 
-Le front de production n'est pas compilé depuis ce dépôt. L'image `tesla-logger` copie le `/dist` de `ghcr.io/jcollonville/tailsa-web` dont le **digest d'index multi-arch** est écrit dans `web.lock` (une ligne non commentée). En local, `dev/up.sh` (mode `vite`) sert le checkout `../tailsa-app` : `web.lock` n'intervient pas.
+tesla-logger ne sert plus l'UI. Le front de production est l'image sidecar construite par `deploy/Dockerfile.tailsa` à partir du `/dist` de `ghcr.io/jcollonville/tailsa-web`, dont le **digest d'index multi-arch** est écrit dans `web.lock` (une ligne non commentée). En local, `dev/up.sh` (mode `vite`) sert le checkout `../tailsa-app` : `web.lock` n'intervient pas.
 
-Un push dans `tailsa-app` publie `tailsa-web` mais ne change pas tesla-logger. Tant que `web.lock` n'est pas mis à jour, mergé, et qu'une nouvelle image serveur n'est pas déployée, les modifications Tailsa restent invisibles en prod.
+Un push dans `tailsa-app` publie `tailsa-web` mais ne change pas le déploiement Compose. Tant que `web.lock` n'est pas mis à jour et que l'image `tesla-logger-tailsa` (ou `TAILSA_IMAGE`) n'est pas reconstruite/déployée, les modifications Tailsa restent invisibles en prod.
 
 1. CI et publish de `tailsa-app` verts sur le commit visé.
 2. Prendre le digest d'index (pas le digest amd64 d'une plateforme) :

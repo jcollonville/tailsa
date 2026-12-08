@@ -30,6 +30,17 @@ services:
       - caddy-config:/config
     depends_on:
       - tesla-logger
+      - tailsa
+
+  # Lit UI (repository jcollonville/tailsa-app). Default: image built by install.sh
+  # from web.lock (`TAILSA_IMAGE=tesla-logger-tailsa:local`). Override TAILSA_IMAGE to pull.
+  tailsa:
+    <<: *hardening
+    image: ${TAILSA_IMAGE:-tesla-logger-tailsa:local}
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp:size=16m
 
   tesla-logger:
     <<: *hardening

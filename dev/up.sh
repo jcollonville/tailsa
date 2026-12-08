@@ -165,8 +165,6 @@ export TESLA_TIMEZONE="$TIME_ZONE"
 export MQTT_ENABLED=false TELEMETRY_ENABLED=false
 export TOTP_REQUIRED="${TOTP_REQUIRED:-false}"
 [ -n "$TILE_UPSTREAM" ] && export TILE_UPSTREAM
-[ -n "$WEB_DIR" ] && export TAILSA_WEB_DIR="$WEB_DIR"
-
 log "starting the server on ${SERVER_HOST}:${SERVER_PORT} (log: ${DATA_DIR}/logs/server.log)"
 "$BIN" serve > >(tee "${DATA_DIR}/logs/server.log" | sed -u 's/^/[server] /') 2>&1 &
 PIDS+=($!)

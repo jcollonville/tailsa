@@ -89,8 +89,6 @@ pub(crate) struct Config {
     pub totp_required: bool,
     /// Fetch and serve official Tesla renders of the cars. Off keeps the drawings.
     pub car_renders_enabled: bool,
-    /// Tailsa web build served under `/app` (`TAILSA_WEB_DIR`).
-    pub tailsa_web_dir: PathBuf,
     /// Directory of local HGT tiles (`TESLA_DEM_DIR`, default `data/dem`).
     pub dem_dir: PathBuf,
     /// Base URL of the public skadi bucket (`TESLA_DEM_BASE_URL`).
@@ -430,10 +428,6 @@ impl Config {
             auth_mode: auth_mode(map)?,
             totp_required: optional_bool(map, "TOTP_REQUIRED")?.unwrap_or(true),
             car_renders_enabled: optional_bool(map, "CAR_RENDERS_ENABLED")?.unwrap_or(true),
-            tailsa_web_dir: map
-                .get("TAILSA_WEB_DIR")
-                .filter(|value| !value.trim().is_empty())
-                .map_or_else(|| PathBuf::from("/usr/share/tailsa/web"), PathBuf::from),
             dem_dir: dem_dir_from(map),
             dem_base_url: dem_base_url_from(map),
             tile_upstream: tile_upstream(map)?,

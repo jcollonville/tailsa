@@ -6,7 +6,6 @@ mod account;
 mod account_tests;
 mod admin;
 pub(crate) mod api;
-mod assets;
 mod auth;
 mod car;
 pub(crate) mod contract;
@@ -23,13 +22,11 @@ mod tiles;
 mod trips;
 mod ui;
 mod viz;
-mod web;
 mod wheels;
 mod writes;
 
 pub(crate) use render::CarRenders;
 pub(crate) use tiles::Basemap;
-pub(crate) use web::WebBundle;
 
 use std::borrow::Cow;
 
@@ -92,11 +89,9 @@ pub(crate) fn router(state: AppState) -> Router {
         .route("/api/v1/me", get(contract::me))
         .route(crate::devices::REFRESH_PATH, post(auth::refresh))
         .merge(account::routes())
-        .merge(assets::routes())
-        .merge(web::routes())
         .merge(ui::routes())
         .merge(api)
-        .fallback(web::fallback)
+        .fallback(|| async { (StatusCode::NOT_FOUND, "not found") })
         .layer(from_fn_with_state(state.clone(), security_headers))
         .layer(from_fn_with_state(state.clone(), forwarded::normalize))
         .with_state(state)
@@ -174,11 +169,6 @@ async fn security_headers(
     request: Request<Body>,
     next: Next,
 ) -> Response {
-    let path_for_setup = request.uri().path().to_owned();
-    let headers_for_setup = request.headers().clone();
-    if needs_setup(&app, &headers_for_setup, &path_for_setup).await {
-        return axum::response::Redirect::to("/security/setup").into_response();
-    }
     if !crate::identity::origin_allowed(
         request.method(),
         request.headers(),
@@ -219,7 +209,7 @@ async fn security_headers(
         );
     }
     headers.insert("x-frame-options", HeaderValue::from_static("DENY"));
-    let csp = tailsa_csp(&app.inner.config.public_base_url);
+    let csp = api_csp(&app.inner.config.public_base_url);
     if let Ok(csp) = HeaderValue::from_str(&csp) {
         headers.insert("content-security-policy", csp);
     }
@@ -236,27 +226,21 @@ async fn security_headers(
     if private_page(&path) && !headers.contains_key(header::CACHE_CONTROL) {
         headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
-    if path != "/healthz"
-        && !path.ends_with("public-key.pem")
-        && !assets::is_static(&path)
-        && !tiles::is_quiet(&path)
-    {
+    if path != "/healthz" && !path.ends_with("public-key.pem") && !tiles::is_quiet(&path) {
         tracing::info!(%method, %path, status = %response.status(), "request");
     }
     response
 }
 
-/// CSP of Tailsa (`/app`): no inline script or style at all (Lit uses
-/// constructable style sheets, MapLibre its bundled worker), same-origin data,
-/// and the live WebSocket of the public origin named explicitly.
-fn tailsa_csp(public_base_url: &str) -> String {
+/// CSP for API responses: no documents served here; keep a strict default and
+/// allow the live WebSocket of the public origin.
+fn api_csp(public_base_url: &str) -> String {
     let socket = websocket_source(public_base_url)
         .map(|source| format!(" {source}"))
         .unwrap_or_default();
     format!(
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
-         connect-src 'self'{socket}; font-src 'self'; worker-src 'self'; manifest-src 'self'; \
-         base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
+        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; \
+         object-src 'none'; connect-src 'self'{socket}"
     )
 }
 
@@ -275,30 +259,6 @@ fn websocket_source(public_base_url: &str) -> Option<String> {
     })
 }
 
-async fn needs_setup(app: &AppState, headers: &HeaderMap, path: &str) -> bool {
-    if path.starts_with("/api/")
-        || path.starts_with("/static/")
-        || path == "/security/setup"
-        || path == "/security/password"
-        || path == "/security/totp"
-        || path == "/security/totp/confirm"
-        || path == "/security/setup/finish"
-        || path == "/logout"
-        || path == "/healthz"
-        || assets::is_static(path)
-    {
-        return false;
-    }
-    let Some(id) = cookie(headers, crate::identity::SESSION_COOKIE).map(str::to_owned) else {
-        return false;
-    };
-    crate::identity::load_session(&app.inner.db, &id, app.inner.config.totp_required)
-        .await
-        .ok()
-        .flatten()
-        .is_some_and(|principal| principal.needs_setup())
-}
-
 fn request_is_https(request: &Request<Body>, public_base: &str) -> bool {
     if public_base.starts_with("https://") || request.uri().scheme_str() == Some("https") {
         return true;
@@ -312,11 +272,8 @@ fn request_is_https(request: &Request<Body>, public_base: &str) -> bool {
 
 fn private_page(path: &str) -> bool {
     !path.starts_with("/api/")
-        && !path.starts_with("/static/")
         && path != "/healthz"
-        && path != "/api/openapi.yaml"
         && !path.starts_with("/.well-known/")
-        && !assets::is_static(path)
 }
 
 async fn require_bearer(
@@ -550,7 +507,7 @@ impl IntoResponse for ApiError {
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct ErrorBody {
     #[schema(value_type = String)]
-    error: Cow<'static, str>,
+    pub error: Cow<'static, str>,
 }
 
 pub(crate) const OPENAPI: &str = include_str!("../../openapi.yaml");
@@ -598,12 +555,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_page_gets_the_strict_csp_without_inline_code() {
+    async fn api_responses_get_a_strict_csp() {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://localhost/unused")
             .unwrap();
         let state = test_state(pool).await;
-        for uri in ["/", "/v/1/drives", "/assets/missing.js", "/api/v1/info"] {
+        for uri in ["/healthz", "/api/v1/info", "/api/openapi.json"] {
             let response = router(state.clone())
                 .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
                 .await
@@ -618,10 +575,7 @@ mod tests {
             assert!(!csp.contains("unsafe-"), "{uri}: {csp}");
             assert!(!csp.contains("nonce-"), "{uri}: {csp}");
             for directive in [
-                "default-src 'self'",
-                "script-src 'self'",
-                "style-src 'self'",
-                "worker-src 'self'",
+                "default-src 'none'",
                 "frame-ancestors 'none'",
                 "object-src 'none'",
                 "base-uri 'none'",
@@ -662,7 +616,12 @@ mod tests {
             .unwrap();
         let state = test_state(pool).await;
         let plain = router(state.clone())
-            .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri("/healthz")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert!(plain.headers().get("permissions-policy").is_some());
@@ -684,7 +643,7 @@ mod tests {
         let secure = router(state)
             .oneshot(
                 Request::builder()
-                    .uri("/settings")
+                    .uri("/api/v1/info")
                     .header("x-forwarded-proto", "https")
                     .body(Body::empty())
                     .unwrap(),
@@ -701,39 +660,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn old_app_addresses_redirect_to_the_root() {
+    async fn the_root_is_not_an_html_ui() {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://localhost/unused")
             .unwrap();
         let state = test_state(pool).await;
-        for (from, to) in [
-            ("/app", "/"),
-            ("/app/", "/"),
-            (
-                "/app/v/2/drives?from=2026-11-01",
-                "/v/2/drives?from=2026-11-01",
-            ),
-            ("/app/security", "/security"),
-        ] {
-            let response = router(state.clone())
-                .oneshot(Request::builder().uri(from).body(Body::empty()).unwrap())
-                .await
-                .unwrap();
-            assert_eq!(response.status(), StatusCode::PERMANENT_REDIRECT, "{from}");
-            assert_eq!(response.headers()[header::LOCATION], to, "{from}");
-        }
-        let retired = router(state)
-            .oneshot(
-                Request::builder()
-                    .uri("/app/sw.js")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
+        let response = router(state)
+            .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
             .await
             .unwrap();
-        assert_eq!(retired.status(), StatusCode::OK);
-        let body = retired.into_body().collect().await.unwrap().to_bytes();
-        assert!(String::from_utf8_lossy(&body).contains("unregister()"));
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

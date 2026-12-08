@@ -27,6 +27,7 @@ impl Lang {
 
     /// The browser's preferred supported language from `Accept-Language`
     /// (highest `q` first, order of appearance on ties), English otherwise.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn from_accept_language(value: Option<&str>) -> Self {
         let Some(value) = value else {
             return Self::En;
@@ -54,6 +55,7 @@ impl Lang {
         best.map_or(Self::En, |(_, _, lang)| lang)
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn from_headers(headers: &HeaderMap) -> Self {
         Self::from_accept_language(
             headers
@@ -62,6 +64,7 @@ impl Lang {
         )
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) const fn code(self) -> &'static str {
         match self {
             Self::En => "en",

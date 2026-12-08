@@ -507,7 +507,7 @@ pub(super) async fn resume_core(app: &AppState) -> Result<(), &'static str> {
 
 async fn backup(State(app): State<AppState>, headers: HeaderMap) -> Response {
     let Some(principal) = ui_session(&app, &headers).await else {
-        return Redirect::to("/").into_response();
+        return StatusCode::UNAUTHORIZED.into_response();
     };
     if !principal.is_admin() || !principal.sudo_active() {
         return (StatusCode::FORBIDDEN, "sudo required").into_response();
@@ -607,7 +607,7 @@ const OAUTH_CODE_MAX: usize = 2_048;
 
 async fn oauth_start(State(app): State<AppState>, headers: HeaderMap) -> Response {
     let Some(principal) = ui_session(&app, &headers).await else {
-        return Redirect::to("/").into_response();
+        return StatusCode::UNAUTHORIZED.into_response();
     };
     let pending = match app
         .inner
@@ -654,19 +654,9 @@ async fn oauth_callback(request: axum::extract::Request) -> Response {
     let Some(target) = hop_target(query) else {
         return oauth_text(StatusCode::BAD_REQUEST, "missing oauth state");
     };
-    let target = escape_attr(&target);
-    let html = format!(
-        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\"><meta http-equiv=\"refresh\" content=\"0; url={target}\"><title>Continue</title></head><body><p><a href=\"{target}\">Continue</a></p></body></html>"
-    );
-    let mut response = (
-        StatusCode::OK,
-        [(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("text/html; charset=utf-8"),
-        )],
-        html,
-    )
-        .into_response();
+    // Same-origin hop so the Strict session cookie is sent (it was not on the
+    // cross-site return from auth.tesla.com). A 302 is enough; no HTML page.
+    let mut response = Redirect::to(&target).into_response();
     stamp_oauth(&mut response);
     response
 }
@@ -800,15 +790,6 @@ fn oauth_text(status: StatusCode, message: &'static str) -> Response {
     let mut response = (status, message).into_response();
     stamp_oauth(&mut response);
     response
-}
-
-fn escape_attr(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
 }
 
 /// Forget the Fleet tokens and stop telemetry; vehicle data stays.
@@ -1214,26 +1195,22 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
         assert_unlogged(&response);
-        let content_type = response
+        let location = response
             .headers()
-            .get(header::CONTENT_TYPE)
+            .get(header::LOCATION)
             .unwrap()
             .to_str()
             .unwrap();
-        assert!(content_type.starts_with("text/html"), "{content_type}");
-        let body = body_string(response).await;
-        assert!(body.contains("http-equiv=\"refresh\""), "{body}");
-        assert!(body.contains("/auth/callback/complete?"), "{body}");
-        assert!(body.contains("state=state-value"), "{body}");
+        assert!(location.starts_with("/auth/callback/complete?"), "{location}");
+        assert!(location.contains("state=state-value"), "{location}");
         assert!(
-            body.contains("%3Cscript") || body.contains("%3cscript"),
-            "{body}"
+            location.contains("%3Cscript") || location.contains("%3cscript"),
+            "{location}"
         );
-        assert!(!body.contains("<script"), "{body}");
-        assert!(!body.contains("https://evil.example"), "{body}");
-        assert!(!body.contains("sign in to the logger first"), "{body}");
+        assert!(!location.contains("<script"), "{location}");
+        assert!(!location.contains("https://evil.example"), "{location}");
     }
 
     #[tokio::test]

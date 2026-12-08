@@ -300,9 +300,11 @@ fn openapi_documents_every_read_route_tailsa_uses() {
         "/api/v1/stats",
         "/api/v1/geofences",
         "/api/v1/fleet/usage",
+        "/api/v1/setup",
     ] {
         assert!(doc["paths"][path]["get"].is_object(), "missing GET {path}");
     }
+    assert!(doc["paths"]["/api/v1/setup"]["post"].is_object());
     assert!(doc["components"]["securitySchemes"]["bearer"].is_object());
     assert!(doc["components"]["securitySchemes"]["session"].is_object());
 }

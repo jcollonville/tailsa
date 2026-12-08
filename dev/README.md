@@ -42,11 +42,14 @@ environment.
 | `TILE_UPSTREAM` | default basemap | `off` disables the map tiles |
 | `TIME_ZONE` | `Europe/Paris` | `TESLA_TIMEZONE` for the server |
 
-The Tesla settings are placeholders, so the server starts without the setup
-wizard and never contacts Tesla; the connection page shows the steps but cannot
-sign in. Use `localhost` in the browser: the session cookie is `Secure`, which
-browsers accept over plain HTTP only there. Live updates fall back to polling
-behind Vite, which does not proxy WebSockets.
+The Tesla settings and `TESLA_LOGGER_UI_PASSWORD` are set, so the server starts
+without the first-run setup API and never contacts Tesla; the connection page
+shows the steps but cannot sign in. The logger is API-only; Vite serves Tailsa.
+To exercise the install wizard, clear `users`, unset `TESLA_LOGGER_UI_PASSWORD`,
+and open the Vite app. Use `localhost` in the browser: the session cookie is
+`Secure`, which browsers accept over plain HTTP only there. Live updates fall
+back to polling behind Vite, which does not proxy WebSockets (`/api`, `/tiles`,
+and `/healthz` are proxied).
 
 ## dev/seed.sh
 

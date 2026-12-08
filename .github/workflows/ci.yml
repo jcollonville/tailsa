@@ -97,7 +97,7 @@ jobs:
       - run: cargo audit
 
   docker:
-    name: server image builds (with web.lock)
+    name: server and Tailsa sidecar images build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -115,13 +115,20 @@ jobs:
           tags: tesla-logger:ci
           build-args: |
             TESLA_LOGGER_REVISION=${{ github.sha }}
-            TAILSA_WEB_IMAGE=${{ steps.web.outputs.image }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Tailsa files are in the image when web.lock pins a build
-        run: |
-          if [ "${{ steps.web.outputs.image }}" = "scratch" ]; then
-            docker run --rm --entrypoint /bin/sh tesla-logger:ci -c '! test -e /usr/share/tailsa/web'
-          else
-            docker run --rm --entrypoint /bin/sh tesla-logger:ci -c 'test -f /usr/share/tailsa/web/index.html && cat /usr/share/tailsa/web/version.json'
-          fi
+      - name: logger image has no embedded UI
+        run: docker run --rm --entrypoint /bin/sh tesla-logger:ci -c '! test -e /usr/share/tailsa/web'
+      - if: steps.web.outputs.image != 'scratch'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: deploy
+          file: deploy/Dockerfile.tailsa
+          push: false
+          load: true
+          tags: tesla-logger-tailsa:ci
+          build-args: |
+            TAILSA_WEB_IMAGE=${{ steps.web.outputs.image }}
+      - if: steps.web.outputs.image != 'scratch'
+        name: Tailsa sidecar serves index.html
+        run: docker run --rm --entrypoint /bin/sh tesla-logger-tailsa:ci -c 'test -f /srv/index.html && cat /srv/version.json'

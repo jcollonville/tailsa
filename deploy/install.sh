@@ -33,12 +33,17 @@ docker compose version >/dev/null 2>&1 || die "the Docker Compose plugin is miss
 mkdir -p "$DIR"
 cd "$DIR"
 
-for f in docker-compose.yml Caddyfile; do
+ROOT_RAW="${TESLA_LOGGER_ROOT_RAW:-https://raw.githubusercontent.com/jcollonville/tesla-rs/main}"
+for f in docker-compose.yml Caddyfile Dockerfile.tailsa tailsa.Caddyfile; do
     if [ ! -f "$f" ]; then
         say "downloading $f"
         curl -fsSL "$REPO_RAW/$f" -o "$f" || die "could not download $f"
     fi
 done
+if [ ! -f web.lock ]; then
+    say "downloading web.lock"
+    curl -fsSL "$ROOT_RAW/web.lock" -o web.lock || die "could not download web.lock"
+fi
 
 if [ -f .env ]; then
     say ".env already exists: keeping it."
@@ -51,19 +56,25 @@ else
     umask 077
     cat > .env <<ENV
 # Written by install.sh. Keep this file private; it holds secrets.
-# The Tesla application and the first account are entered in the web setup wizard.
+# The Tesla application and the first account are entered in the Tailsa setup wizard.
 TESLA_DOMAIN=$domain
 TESLA_PUBLIC_BASE_URL=https://$domain
 TESLA_TIMEZONE=$timezone
 POSTGRES_PASSWORD=$(random_hex 24)
 # Pin a release (e.g. 1.0.0) instead of following latest.
 TESLA_LOGGER_VERSION=latest
+TAILSA_IMAGE=tesla-logger-tailsa:local
 BACKUP_KEEP_DAYS=14
 ENV
 fi
 
 mkdir -p backups
 chmod 700 backups
+
+pin=$(grep -v '^#' web.lock | tr -d '[:space:]')
+[ -n "$pin" ] || die "web.lock has no Tailsa image pin"
+say "building Tailsa UI from $pin…"
+docker build -f Dockerfile.tailsa --build-arg "TAILSA_WEB_IMAGE=$pin" -t tesla-logger-tailsa:local .
 
 say "starting tesla-logger…"
 docker compose pull

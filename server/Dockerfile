@@ -1,11 +1,5 @@
 # syntax=docker/dockerfile:1
 
-# Tailsa web build (`/dist` of ghcr.io/jcollonville/tailsa-web), pinned by digest
-# in web.lock and passed by CI: --build-arg TAILSA_WEB_IMAGE="$(grep -v '^#' web.lock)".
-# The default builds an image without Tailsa; /app then says so.
-ARG TAILSA_WEB_IMAGE=scratch
-FROM ${TAILSA_WEB_IMAGE} AS web
-
 FROM rust:1.99.1-bookworm AS build
 WORKDIR /src
 # Reported by /api/v1/info. CI passes the commit sha.
@@ -31,10 +25,6 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --create-home --home-dir /data logger \
     && chown -R logger:logger /data
-RUN --mount=type=bind,from=web,source=/,target=/tmp/tailsa-web \
-    if [ -f /tmp/tailsa-web/dist/index.html ]; then \
-        mkdir -p /usr/share/tailsa && cp -R /tmp/tailsa-web/dist /usr/share/tailsa/web; \
-    fi
 COPY --from=build /src/target/release/tesla-logger /usr/local/bin/tesla-logger
 USER logger
 WORKDIR /data

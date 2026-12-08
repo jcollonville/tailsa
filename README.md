@@ -215,10 +215,14 @@ The Tesla CA bundles are the ones shipped with the reference server. This exampl
 
 #### Logger environment
 
-Only `DATABASE_URL` is required to start. When the Tesla application settings
+Only `DATABASE_URL` is required to start. The logger is a **REST API** (plus OAuth,
+tiles, CSV, car renders and well-known Tesla paths). The UI is **Tailsa**
+(`jcollonville/tailsa-app`), served separately (Vite in development, the `tailsa`
+Compose service in production). When the Tesla application settings
 (`TESLA_CLIENT_ID`, `TESLA_CLIENT_SECRET`, `TESLA_DOMAIN`, `TESLA_FLEET_AUDIENCE`) or the
-first account are missing, the logger serves a **setup wizard** on `TESLA_LISTEN_ADDR`
-instead of the interface. It is protected by a one-time setup code printed in the log
+first account are missing, the logger exposes a **setup API**
+(`GET`/`POST /api/v1/setup`) on `TESLA_LISTEN_ADDR` instead of the normal API.
+Finish the wizard in Tailsa. It is protected by a one-time setup code printed in the log
 (`setup required … setup_code=XXXX-…`; set `TESLA_SETUP_CODE`, at least 12 characters, to
 choose it). The answers are stored in the `installation` table, the client secret sealed
 with the encryption key, and the logger then starts normally. An environment variable

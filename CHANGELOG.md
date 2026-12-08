@@ -21,16 +21,15 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ### Language
 - Nothing the server writes is French-only any more. Push notifications follow
-  `NOTIFY_LANGUAGE` (`en` by default, or `fr`). The setup wizard and the page shown when the
-  image has no web app follow the browser language (English or French). The
-  `fill-elevation` report and the documentation are in English.
+  `NOTIFY_LANGUAGE` (`en` by default, or `fr`). The `fill-elevation` report and the
+  documentation are in English.
 
 ### Interface
 - Tailsa follows the system language (French or English, overridable in Settings), with
   a Tesla-style design, light and dark themes, and back links to the parent page.
-- Tailsa is served at the root and the server-rendered console is gone (about 9 000
-  lines of Rust, CSS and JavaScript). `/app/…` redirects to `/…`. `/debug` is replaced by
-  `GET /api/v1/debug` (admins). The Android app starts on `/` from its next version.
+- tesla-logger no longer serves HTML or the Tailsa SPA: it is a pure REST (and OAuth /
+  tiles / CSV) process. Tailsa is a separate service (`deploy/Dockerfile.tailsa`, Vite in
+  `dev/up.sh`). `/debug` is `GET /api/v1/debug` (admins).
 
 ### Features
 - Push notifications to ntfy or a JSON webhook: charge complete or interrupted, low
@@ -47,8 +46,10 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   actions are pinned by commit.
 
 ### Deployment
-- First-run setup wizard: only `DATABASE_URL` is required. The Tesla application and
-  the first account are entered in the browser, protected by a setup code from the log.
+- First-run setup: only `DATABASE_URL` is required. While Tesla application settings or
+  the first account are missing, the logger exposes `GET`/`POST /api/v1/setup`. Finish the
+  wizard in Tailsa with the setup code from the log. Compose serves Tailsa via Caddy in
+  front of a dedicated static container (`web.lock` pins that image).
 - `deploy/`: Compose with Caddy (automatic HTTPS), daily backups, hardened containers,
   and `install.sh`.
 - Images for `linux/arm64` in addition to `linux/amd64`.

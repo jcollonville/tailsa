@@ -1,6 +1,22 @@
-# HTTPS front end for tesla-logger. Caddy obtains and renews the certificate.
+# HTTPS front: Tailsa (static UI) + tesla-logger (REST API and Tesla-facing routes).
+# Caddy obtains and renews the certificate.
 {$TESLA_DOMAIN} {
 	encode zstd gzip
 	# No access log: the WebSocket may carry a read:live token in its query string.
-	reverse_proxy tesla-logger:4000
+
+	@api path /api/* /auth/* /tiles/* /.well-known/* /healthz /system/backup
+	@csv path_regexp csv ^/v/[0-9]+/(drives|charges)\.csv$
+	@car path_regexp car ^/v/[0-9]+/car\.png$
+	handle @api {
+		reverse_proxy tesla-logger:4000
+	}
+	handle @csv {
+		reverse_proxy tesla-logger:4000
+	}
+	handle @car {
+		reverse_proxy tesla-logger:4000
+	}
+	handle {
+		reverse_proxy tailsa:80
+	}
 }

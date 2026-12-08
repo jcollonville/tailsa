@@ -74,6 +74,43 @@ macro_rules! confirmed_controls {
             #[cfg(test)]
             pub(crate) const COLUMNS: &'static [&'static str] = &[$(stringify!($field)),*];
 
+            /// `<column>_seen_at`, same order as [`Self::COLUMNS`] and [`Self::values`].
+            pub(crate) const SEEN_COLUMNS: &'static [&'static str] =
+                &[$(concat!(stringify!($field), "_seen_at")),*];
+
+            /// Binds `$72..` for [`Self::SEEN_COLUMNS`], in the same order, passed in by
+            /// [`Self::values`].
+            pub(crate) fn sql_seen_values() -> String {
+                (0..Self::SEEN_COLUMNS.len())
+                    .map(|i| format!("${}", 72 + i))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }
+
+            /// The `ON CONFLICT` assignment of each control: an incoming reading only replaces the
+            /// stored value when it carries a newer confirmation time; without a time it fills
+            /// or replaces as `COALESCE` did.
+            pub(crate) fn sql_seen_cases() -> String {
+                [$(concat!(
+                    stringify!($field), " = CASE WHEN EXCLUDED.", stringify!($field),
+                    "_seen_at IS NULL THEN COALESCE(EXCLUDED.", stringify!($field), ", vehicle_state.",
+                    stringify!($field), ") WHEN vehicle_state.", stringify!($field),
+                    "_seen_at IS NULL OR EXCLUDED.", stringify!($field), "_seen_at > vehicle_state.",
+                    stringify!($field), "_seen_at THEN EXCLUDED.", stringify!($field),
+                    " ELSE vehicle_state.", stringify!($field), " END"
+                )),*]
+                .join(",\n                ")
+            }
+
+            /// The `ON CONFLICT` assignment of each `_seen_at`: it never goes back.
+            pub(crate) fn sql_seen_greatest() -> String {
+                [$(concat!(
+                    stringify!($field), "_seen_at = GREATEST(EXCLUDED.", stringify!($field),
+                    "_seen_at, vehicle_state.", stringify!($field), "_seen_at)"
+                )),*]
+                .join(",\n                ")
+            }
+
             /// The times in [`Self::COLUMNS`] order.
             pub(crate) fn values(&self) -> Vec<Option<DateTime<Utc>>> {
                 vec![$(self.$field),*]

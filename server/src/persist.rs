@@ -3158,10 +3158,22 @@ async fn update_vehicle_meta(
     Ok(())
 }
 
+/// Placeholders of [`SAVE_STATE_TEMPLATE`], each filled from `Seen` (the `confirmed_controls!`
+/// field list, also the order of the binds): `<column>_seen_at` columns, their `$72..`, the
+/// `CASE` of each control and the `GREATEST` of each `_seen_at`.
+static SAVE_STATE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    use crate::state::Seen;
+    SAVE_STATE_TEMPLATE
+        .replace("{seen_columns}", &Seen::SEEN_COLUMNS.join(", "))
+        .replace("{seen_values}", &Seen::sql_seen_values())
+        .replace("{seen_cases}", &Seen::sql_seen_cases())
+        .replace("{seen_greatest}", &Seen::sql_seen_greatest())
+});
+
 /// Live upsert of `vehicle_state`. Plain readings fill gaps (`COALESCE`); each confirmed control
 /// (`Seen::COLUMNS`) only takes a value whose `_seen_at` is newer than the stored one, and an
 /// unconfirmed value (`_seen_at` NULL, e.g. a remembered command) only fills or replaces as before.
-const SAVE_STATE_SQL: &str = "INSERT INTO vehicle_state (
+const SAVE_STATE_TEMPLATE: &str = "INSERT INTO vehicle_state (
                 vehicle_id, activity, battery_level, usable_battery_level, rated_range_km,
                 ideal_range_km, est_range_km, odometer_km, latitude, longitude, heading_deg,
                 speed_kmh, power_kw, inside_temp_c, outside_temp_c, climate_on, locked,
@@ -3177,7 +3189,7 @@ const SAVE_STATE_SQL: &str = "INSERT INTO vehicle_state (
                 off_peak_charging_enabled, off_peak_hours_end_time,
                 tpms_last_seen_fl, tpms_last_seen_fr, tpms_last_seen_rl, tpms_last_seen_rr, tpms_soft_warning_fl, tpms_soft_warning_fr, tpms_soft_warning_rl,
                 tpms_soft_warning_rr, tpms_hard_warning_fl, tpms_hard_warning_fr, tpms_hard_warning_rl, tpms_hard_warning_rr, tpms_rcp_front_bar, tpms_rcp_rear_bar,
-                climate_on_seen_at, is_preconditioning_seen_at, battery_heater_on_seen_at, locked_seen_at, sentry_mode_seen_at, df_seen_at, dr_seen_at, pf_seen_at, pr_seen_at, ft_seen_at, rt_seen_at, fd_window_seen_at, fp_window_seen_at, rd_window_seen_at, rp_window_seen_at, charge_port_door_open_seen_at, charging_state_seen_at, charge_limit_soc_seen_at, plugged_in_seen_at
+                {seen_columns}
              ) VALUES (
                 $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
                 $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $27, NULL, now(),
@@ -3186,7 +3198,7 @@ const SAVE_STATE_SQL: &str = "INSERT INTO vehicle_state (
                 $54, $55, $56, $57,
                 $58, $59, $60, $61, $62, $63, $64,
                 $65, $66, $67, $68, $69, $70, $71,
-                $72, $73, $74, $75, $76, $77, $78, $79, $80, $81, $82, $83, $84, $85, $86, $87, $88, $89, $90
+                {seen_values}
              )
              ON CONFLICT (vehicle_id) DO UPDATE SET
                 activity = EXCLUDED.activity,
@@ -3203,23 +3215,8 @@ const SAVE_STATE_SQL: &str = "INSERT INTO vehicle_state (
                 power_kw = EXCLUDED.power_kw,
                 inside_temp_c = COALESCE(EXCLUDED.inside_temp_c, vehicle_state.inside_temp_c),
                 outside_temp_c = COALESCE(EXCLUDED.outside_temp_c, vehicle_state.outside_temp_c),
-                climate_on = CASE WHEN EXCLUDED.climate_on_seen_at IS NULL THEN COALESCE(EXCLUDED.climate_on, vehicle_state.climate_on)
-                    WHEN vehicle_state.climate_on_seen_at IS NULL OR EXCLUDED.climate_on_seen_at > vehicle_state.climate_on_seen_at THEN EXCLUDED.climate_on
-                    ELSE vehicle_state.climate_on END,
-                locked = CASE WHEN EXCLUDED.locked_seen_at IS NULL THEN COALESCE(EXCLUDED.locked, vehicle_state.locked)
-                    WHEN vehicle_state.locked_seen_at IS NULL OR EXCLUDED.locked_seen_at > vehicle_state.locked_seen_at THEN EXCLUDED.locked
-                    ELSE vehicle_state.locked END,
-                sentry_mode = CASE WHEN EXCLUDED.sentry_mode_seen_at IS NULL THEN COALESCE(EXCLUDED.sentry_mode, vehicle_state.sentry_mode)
-                    WHEN vehicle_state.sentry_mode_seen_at IS NULL OR EXCLUDED.sentry_mode_seen_at > vehicle_state.sentry_mode_seen_at THEN EXCLUDED.sentry_mode
-                    ELSE vehicle_state.sentry_mode END,
-                charging_state = CASE WHEN EXCLUDED.charging_state_seen_at IS NULL THEN COALESCE(EXCLUDED.charging_state, vehicle_state.charging_state)
-                    WHEN vehicle_state.charging_state_seen_at IS NULL OR EXCLUDED.charging_state_seen_at > vehicle_state.charging_state_seen_at THEN EXCLUDED.charging_state
-                    ELSE vehicle_state.charging_state END,
                 charger_power_kw = EXCLUDED.charger_power_kw,
                 charge_energy_added_kwh = COALESCE(EXCLUDED.charge_energy_added_kwh, vehicle_state.charge_energy_added_kwh),
-                charge_limit_soc = CASE WHEN EXCLUDED.charge_limit_soc_seen_at IS NULL THEN COALESCE(EXCLUDED.charge_limit_soc, vehicle_state.charge_limit_soc)
-                    WHEN vehicle_state.charge_limit_soc_seen_at IS NULL OR EXCLUDED.charge_limit_soc_seen_at > vehicle_state.charge_limit_soc_seen_at THEN EXCLUDED.charge_limit_soc
-                    ELSE vehicle_state.charge_limit_soc END,
                 shift_state = EXCLUDED.shift_state,
                 is_dc = COALESCE(EXCLUDED.is_dc, vehicle_state.is_dc),
                 software_version = COALESCE(EXCLUDED.software_version, vehicle_state.software_version),
@@ -3231,57 +3228,15 @@ const SAVE_STATE_SQL: &str = "INSERT INTO vehicle_state (
                 charger_voltage = COALESCE(EXCLUDED.charger_voltage, vehicle_state.charger_voltage),
                 charger_current = COALESCE(EXCLUDED.charger_current, vehicle_state.charger_current),
                 charge_current_request = COALESCE(EXCLUDED.charge_current_request, vehicle_state.charge_current_request),
-                charge_port_door_open = CASE WHEN EXCLUDED.charge_port_door_open_seen_at IS NULL THEN COALESCE(EXCLUDED.charge_port_door_open, vehicle_state.charge_port_door_open)
-                    WHEN vehicle_state.charge_port_door_open_seen_at IS NULL OR EXCLUDED.charge_port_door_open_seen_at > vehicle_state.charge_port_door_open_seen_at THEN EXCLUDED.charge_port_door_open
-                    ELSE vehicle_state.charge_port_door_open END,
                 charge_port_latch = COALESCE(EXCLUDED.charge_port_latch, vehicle_state.charge_port_latch),
-                plugged_in = CASE WHEN EXCLUDED.plugged_in_seen_at IS NULL THEN COALESCE(EXCLUDED.plugged_in, vehicle_state.plugged_in)
-                    WHEN vehicle_state.plugged_in_seen_at IS NULL OR EXCLUDED.plugged_in_seen_at > vehicle_state.plugged_in_seen_at THEN EXCLUDED.plugged_in
-                    ELSE vehicle_state.plugged_in END,
                 time_to_full_charge_h = COALESCE(EXCLUDED.time_to_full_charge_h, vehicle_state.time_to_full_charge_h),
                 scheduled_charging_start_time = COALESCE(EXCLUDED.scheduled_charging_start_time, vehicle_state.scheduled_charging_start_time),
                 tpms_pressure_fl = COALESCE(EXCLUDED.tpms_pressure_fl, vehicle_state.tpms_pressure_fl),
                 tpms_pressure_fr = COALESCE(EXCLUDED.tpms_pressure_fr, vehicle_state.tpms_pressure_fr),
                 tpms_pressure_rl = COALESCE(EXCLUDED.tpms_pressure_rl, vehicle_state.tpms_pressure_rl),
                 tpms_pressure_rr = COALESCE(EXCLUDED.tpms_pressure_rr, vehicle_state.tpms_pressure_rr),
-                df = CASE WHEN EXCLUDED.df_seen_at IS NULL THEN COALESCE(EXCLUDED.df, vehicle_state.df)
-                    WHEN vehicle_state.df_seen_at IS NULL OR EXCLUDED.df_seen_at > vehicle_state.df_seen_at THEN EXCLUDED.df
-                    ELSE vehicle_state.df END,
-                dr = CASE WHEN EXCLUDED.dr_seen_at IS NULL THEN COALESCE(EXCLUDED.dr, vehicle_state.dr)
-                    WHEN vehicle_state.dr_seen_at IS NULL OR EXCLUDED.dr_seen_at > vehicle_state.dr_seen_at THEN EXCLUDED.dr
-                    ELSE vehicle_state.dr END,
-                pf = CASE WHEN EXCLUDED.pf_seen_at IS NULL THEN COALESCE(EXCLUDED.pf, vehicle_state.pf)
-                    WHEN vehicle_state.pf_seen_at IS NULL OR EXCLUDED.pf_seen_at > vehicle_state.pf_seen_at THEN EXCLUDED.pf
-                    ELSE vehicle_state.pf END,
-                pr = CASE WHEN EXCLUDED.pr_seen_at IS NULL THEN COALESCE(EXCLUDED.pr, vehicle_state.pr)
-                    WHEN vehicle_state.pr_seen_at IS NULL OR EXCLUDED.pr_seen_at > vehicle_state.pr_seen_at THEN EXCLUDED.pr
-                    ELSE vehicle_state.pr END,
-                fd_window = CASE WHEN EXCLUDED.fd_window_seen_at IS NULL THEN COALESCE(EXCLUDED.fd_window, vehicle_state.fd_window)
-                    WHEN vehicle_state.fd_window_seen_at IS NULL OR EXCLUDED.fd_window_seen_at > vehicle_state.fd_window_seen_at THEN EXCLUDED.fd_window
-                    ELSE vehicle_state.fd_window END,
-                fp_window = CASE WHEN EXCLUDED.fp_window_seen_at IS NULL THEN COALESCE(EXCLUDED.fp_window, vehicle_state.fp_window)
-                    WHEN vehicle_state.fp_window_seen_at IS NULL OR EXCLUDED.fp_window_seen_at > vehicle_state.fp_window_seen_at THEN EXCLUDED.fp_window
-                    ELSE vehicle_state.fp_window END,
-                rd_window = CASE WHEN EXCLUDED.rd_window_seen_at IS NULL THEN COALESCE(EXCLUDED.rd_window, vehicle_state.rd_window)
-                    WHEN vehicle_state.rd_window_seen_at IS NULL OR EXCLUDED.rd_window_seen_at > vehicle_state.rd_window_seen_at THEN EXCLUDED.rd_window
-                    ELSE vehicle_state.rd_window END,
-                rp_window = CASE WHEN EXCLUDED.rp_window_seen_at IS NULL THEN COALESCE(EXCLUDED.rp_window, vehicle_state.rp_window)
-                    WHEN vehicle_state.rp_window_seen_at IS NULL OR EXCLUDED.rp_window_seen_at > vehicle_state.rp_window_seen_at THEN EXCLUDED.rp_window
-                    ELSE vehicle_state.rp_window END,
-                ft = CASE WHEN EXCLUDED.ft_seen_at IS NULL THEN COALESCE(EXCLUDED.ft, vehicle_state.ft)
-                    WHEN vehicle_state.ft_seen_at IS NULL OR EXCLUDED.ft_seen_at > vehicle_state.ft_seen_at THEN EXCLUDED.ft
-                    ELSE vehicle_state.ft END,
-                rt = CASE WHEN EXCLUDED.rt_seen_at IS NULL THEN COALESCE(EXCLUDED.rt, vehicle_state.rt)
-                    WHEN vehicle_state.rt_seen_at IS NULL OR EXCLUDED.rt_seen_at > vehicle_state.rt_seen_at THEN EXCLUDED.rt
-                    ELSE vehicle_state.rt END,
                 is_user_present = COALESCE(EXCLUDED.is_user_present, vehicle_state.is_user_present),
                 elevation_m = COALESCE(EXCLUDED.elevation_m, vehicle_state.elevation_m),
-                battery_heater_on = CASE WHEN EXCLUDED.battery_heater_on_seen_at IS NULL THEN COALESCE(EXCLUDED.battery_heater_on, vehicle_state.battery_heater_on)
-                    WHEN vehicle_state.battery_heater_on_seen_at IS NULL OR EXCLUDED.battery_heater_on_seen_at > vehicle_state.battery_heater_on_seen_at THEN EXCLUDED.battery_heater_on
-                    ELSE vehicle_state.battery_heater_on END,
-                is_preconditioning = CASE WHEN EXCLUDED.is_preconditioning_seen_at IS NULL THEN COALESCE(EXCLUDED.is_preconditioning, vehicle_state.is_preconditioning)
-                    WHEN vehicle_state.is_preconditioning_seen_at IS NULL OR EXCLUDED.is_preconditioning_seen_at > vehicle_state.is_preconditioning_seen_at THEN EXCLUDED.is_preconditioning
-                    ELSE vehicle_state.is_preconditioning END,
                 scheduled_charging_mode = COALESCE(EXCLUDED.scheduled_charging_mode, vehicle_state.scheduled_charging_mode),
                 scheduled_departure_time = COALESCE(EXCLUDED.scheduled_departure_time, vehicle_state.scheduled_departure_time),
                 off_peak_charging_enabled = COALESCE(EXCLUDED.off_peak_charging_enabled, vehicle_state.off_peak_charging_enabled),
@@ -3300,25 +3255,8 @@ const SAVE_STATE_SQL: &str = "INSERT INTO vehicle_state (
                 tpms_hard_warning_rr = COALESCE(EXCLUDED.tpms_hard_warning_rr, vehicle_state.tpms_hard_warning_rr),
                 tpms_rcp_front_bar = COALESCE(EXCLUDED.tpms_rcp_front_bar, vehicle_state.tpms_rcp_front_bar),
                 tpms_rcp_rear_bar = COALESCE(EXCLUDED.tpms_rcp_rear_bar, vehicle_state.tpms_rcp_rear_bar),
-                climate_on_seen_at = GREATEST(EXCLUDED.climate_on_seen_at, vehicle_state.climate_on_seen_at),
-                is_preconditioning_seen_at = GREATEST(EXCLUDED.is_preconditioning_seen_at, vehicle_state.is_preconditioning_seen_at),
-                battery_heater_on_seen_at = GREATEST(EXCLUDED.battery_heater_on_seen_at, vehicle_state.battery_heater_on_seen_at),
-                locked_seen_at = GREATEST(EXCLUDED.locked_seen_at, vehicle_state.locked_seen_at),
-                sentry_mode_seen_at = GREATEST(EXCLUDED.sentry_mode_seen_at, vehicle_state.sentry_mode_seen_at),
-                df_seen_at = GREATEST(EXCLUDED.df_seen_at, vehicle_state.df_seen_at),
-                dr_seen_at = GREATEST(EXCLUDED.dr_seen_at, vehicle_state.dr_seen_at),
-                pf_seen_at = GREATEST(EXCLUDED.pf_seen_at, vehicle_state.pf_seen_at),
-                pr_seen_at = GREATEST(EXCLUDED.pr_seen_at, vehicle_state.pr_seen_at),
-                ft_seen_at = GREATEST(EXCLUDED.ft_seen_at, vehicle_state.ft_seen_at),
-                rt_seen_at = GREATEST(EXCLUDED.rt_seen_at, vehicle_state.rt_seen_at),
-                fd_window_seen_at = GREATEST(EXCLUDED.fd_window_seen_at, vehicle_state.fd_window_seen_at),
-                fp_window_seen_at = GREATEST(EXCLUDED.fp_window_seen_at, vehicle_state.fp_window_seen_at),
-                rd_window_seen_at = GREATEST(EXCLUDED.rd_window_seen_at, vehicle_state.rd_window_seen_at),
-                rp_window_seen_at = GREATEST(EXCLUDED.rp_window_seen_at, vehicle_state.rp_window_seen_at),
-                charge_port_door_open_seen_at = GREATEST(EXCLUDED.charge_port_door_open_seen_at, vehicle_state.charge_port_door_open_seen_at),
-                charging_state_seen_at = GREATEST(EXCLUDED.charging_state_seen_at, vehicle_state.charging_state_seen_at),
-                charge_limit_soc_seen_at = GREATEST(EXCLUDED.charge_limit_soc_seen_at, vehicle_state.charge_limit_soc_seen_at),
-                plugged_in_seen_at = GREATEST(EXCLUDED.plugged_in_seen_at, vehicle_state.plugged_in_seen_at)";
+                {seen_cases},
+                {seen_greatest}";
 
 async fn save_state(
     tx: &mut Transaction<'_, Postgres>,
@@ -3328,7 +3266,7 @@ async fn save_state(
     live: bool,
 ) -> Result<(), AppError> {
     if live {
-        let mut query = sqlx::query(SAVE_STATE_SQL)
+        let mut query = sqlx::query(SAVE_STATE_SQL.as_str())
             .bind(vehicle_id)
             .bind(tracker.activity.as_str())
             .bind(obs.battery_level)
@@ -3761,21 +3699,72 @@ mod tests {
         );
     }
 
-    #[test]
-    fn save_state_binds_each_seen_column_in_seen_order() {
-        let expected: Vec<String> = crate::state::Seen::COLUMNS
+    /// The `_seen_at` columns the upsert binds are exactly those migration 0024 adds, and the
+    /// migrated database has them all.
+    #[tokio::test]
+    async fn the_seen_columns_of_the_upsert_are_those_of_migration_0024() {
+        let migration = include_str!("../migrations/0024_vehicle_state_seen_at.sql");
+        let declared: Vec<String> = migration
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("--"))
+            .filter_map(|line| line.trim().strip_prefix("ADD COLUMN "))
+            .filter_map(|rest| rest.split_whitespace().next())
+            .map(str::to_owned)
+            .collect();
+        let generated: Vec<String> = crate::state::Seen::SEEN_COLUMNS
             .iter()
-            .map(|column| format!("{column}_seen_at"))
+            .map(|column| (*column).to_owned())
             .collect();
-        let insert = super::SAVE_STATE_SQL.split(") VALUES (").next().unwrap();
-        let names: Vec<&str> = insert
-            .split(',')
+        assert_eq!(generated.len(), 19);
+        assert_eq!(
+            {
+                let mut a = generated.clone();
+                a.sort();
+                a
+            },
+            {
+                let mut b = declared.clone();
+                b.sort();
+                b
+            }
+        );
+        // Each value column of `Seen::COLUMNS` has its `_seen_at`, same position.
+        for (column, seen) in crate::state::Seen::COLUMNS.iter().zip(&generated) {
+            assert_eq!(format!("{column}_seen_at"), *seen);
+        }
+        // The upsert text uses every one of them, in the bind order, in INSERT and VALUES.
+        let sql = super::SAVE_STATE_SQL.as_str();
+        let insert = sql.split(") VALUES (").next().unwrap();
+        let tail: Vec<&str> = insert
+            .rsplit(',')
             .map(str::trim)
-            .filter(|name| name.ends_with("_seen_at"))
+            .take(generated.len())
             .collect();
-        assert_eq!(names, expected);
-        let last = format!("${}", 71 + crate::state::Seen::COLUMNS.len());
-        assert!(super::SAVE_STATE_SQL.contains(&last));
+        let tail: Vec<&str> = tail.into_iter().rev().collect();
+        assert_eq!(tail, generated);
+        for (i, column) in generated.iter().enumerate() {
+            assert!(sql.contains(&format!(
+                "{column} = GREATEST(EXCLUDED.{column}, vehicle_state.{column})"
+            )));
+            assert!(sql.contains(&format!("${}", 72 + i)));
+        }
+        assert!(!sql.contains('{'), "every placeholder is filled");
+
+        let Some(db) = crate::test_util::TestDb::migrated("seen-columns-0024").await else {
+            return;
+        };
+        let mut in_db: Vec<String> = sqlx::query_scalar(
+            "SELECT column_name FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'vehicle_state'
+               AND column_name LIKE '%\\_seen\\_at' AND data_type = 'timestamp with time zone'",
+        )
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+        in_db.sort();
+        let mut expected = generated;
+        expected.sort();
+        assert_eq!(in_db, expected);
     }
 
     #[test]

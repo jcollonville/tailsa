@@ -26,6 +26,11 @@ use crate::app::AppState;
 /// Major version of the JSON API. Bumped on breaking changes only.
 pub(crate) const API_VERSION: u32 = 2;
 
+/// Minor version of the JSON API, reset to 0 with each major. Bumped by every additive
+/// change (new route, field, optional parameter or enum value). It is the minor of
+/// `info.version` in `openapi.json`, which Tailsa compares with the one it was built for.
+pub(crate) const API_MINOR: u32 = 1;
+
 /// Git revision baked in at build time (`TESLA_LOGGER_REVISION`), `unknown` otherwise.
 pub(crate) const SERVER_REVISION: &str = match option_env!("TESLA_LOGGER_REVISION") {
     Some(revision) => revision,
@@ -36,6 +41,9 @@ pub(crate) const SERVER_REVISION: &str = match option_env!("TESLA_LOGGER_REVISIO
 pub(crate) struct InfoJson {
     /// Major API version; Tailsa refuses to run against another one.
     pub api_version: u32,
+    /// Additive revision within the major version; a client built for a higher minor may
+    /// lack some features. Absent from loggers older than minor 1.
+    pub api_minor: u32,
     pub server_version: &'static str,
     pub server_revision: &'static str,
 }
@@ -50,11 +58,18 @@ pub(crate) struct InfoJson {
     )
 )]
 pub(crate) async fn info(State(_app): State<AppState>) -> Json<InfoJson> {
-    Json(InfoJson {
-        api_version: API_VERSION,
-        server_version: env!("CARGO_PKG_VERSION"),
-        server_revision: SERVER_REVISION,
-    })
+    Json(InfoJson::current())
+}
+
+impl InfoJson {
+    pub(crate) fn current() -> Self {
+        Self {
+            api_version: API_VERSION,
+            api_minor: API_MINOR,
+            server_version: env!("CARGO_PKG_VERSION"),
+            server_revision: SERVER_REVISION,
+        }
+    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -382,7 +397,7 @@ pub(crate) mod doc {
     };
     use utoipa::{Modify, OpenApi};
 
-    use super::{__path_info, __path_me, __path_summary, API_VERSION};
+    use super::{__path_info, __path_me, __path_summary, API_MINOR, API_VERSION};
 
     struct Security;
 
@@ -498,7 +513,7 @@ pub(crate) mod doc {
     /// The OpenAPI document, pretty-printed with a trailing newline.
     pub(crate) fn openapi_json() -> String {
         let mut doc = ApiDoc::openapi();
-        doc.info.version = format!("{API_VERSION}.0.0");
+        doc.info.version = format!("{API_VERSION}.{API_MINOR}.0");
         match doc.to_pretty_json() {
             Ok(text) => format!("{text}\n"),
             Err(err) => {

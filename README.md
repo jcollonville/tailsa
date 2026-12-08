@@ -10,7 +10,7 @@ To run the logger, you do not need Rust: see [`deploy/`](deploy/README.md). One 
 sets up tesla-logger, Postgres, automatic HTTPS and daily backups on any Docker host
 (amd64 or arm64).
 
-To work on the code (Ubuntu setup, daily workflow, Tailsa `web.lock`, and image
+To work on the code (Ubuntu setup, daily workflow, Tailsa deployment, and image
 builds), see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Crates
@@ -553,7 +553,7 @@ A successful run prints one line per vehicle (`name`, VIN, state) or `no vehicle
 
 ## Development
 
-Local setup, daily workflow, migrations, Tailsa `web.lock`, and image builds: [CONTRIBUTING.md](CONTRIBUTING.md). `dev/check.sh` runs the same jobs as `.github/workflows/ci.yml`.
+Local setup, daily workflow, migrations, Tailsa deployment, and image builds: [CONTRIBUTING.md](CONTRIBUTING.md). `dev/check.sh` runs the same jobs as `.github/workflows/ci.yml`.
 
 * Edition 2024
 * MSRV 1.88 (`rust-version` in the workspace)

@@ -97,6 +97,7 @@ async fn info_needs_a_credential_and_reports_versions() {
     let (status, body) = call(&state, "/api/v1/info", &[("authorization", &bearer)]).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["api_version"], 2);
+    assert_eq!(body["api_minor"], super::contract::API_MINOR);
     assert_eq!(body["server_version"], env!("CARGO_PKG_VERSION"));
     assert!(body["server_revision"].is_string(), "{body}");
     // The logger no longer embeds Tailsa: `/api/v1/info` has no `web` build.
@@ -338,6 +339,24 @@ async fn summary_has_no_tyre_detail_until_the_car_reports_one() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["live"]["tyres_bar"]["front_left"], 2.9);
     assert_eq!(body["live"]["tyres_detail"], Value::Null);
+}
+
+#[test]
+fn info_reports_the_api_version_and_minor_the_openapi_document_declares() {
+    let info = serde_json::to_value(super::contract::InfoJson::current()).unwrap();
+    assert_eq!(info["api_version"], super::contract::API_VERSION);
+    assert_eq!(info["api_minor"], super::contract::API_MINOR);
+    let doc: Value = serde_json::from_str(&super::contract::doc::openapi_json()).unwrap();
+    let declared = format!(
+        "{}.{}.0",
+        super::contract::API_VERSION,
+        super::contract::API_MINOR
+    );
+    assert_eq!(doc["info"]["version"], declared);
+    assert!(
+        doc["components"]["schemas"]["InfoJson"]["properties"]["api_minor"].is_object(),
+        "api_minor must be part of the contract"
+    );
 }
 
 #[test]

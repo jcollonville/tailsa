@@ -97,14 +97,10 @@ jobs:
       - run: cargo audit
 
   docker:
-    name: server and Tailsa sidecar images build
+    name: server image build, compose, web.lock pin
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - id: web
-        run: |
-          pin="$(grep -v '^#' web.lock | tr -d '[:space:]')"
-          echo "image=${pin:-scratch}" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -119,22 +115,20 @@ jobs:
           cache-to: type=gha,mode=max
       - name: logger image has no embedded UI
         run: docker run --rm --entrypoint /bin/sh tesla-logger:ci -c '! test -e /usr/share/tailsa/web'
-      - if: steps.web.outputs.image != 'scratch'
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: deploy
-          file: deploy/Dockerfile.tailsa
-          push: false
-          load: true
-          tags: tesla-logger-tailsa:ci
-          build-args: |
-            TAILSA_WEB_IMAGE=${{ steps.web.outputs.image }}
-      - if: steps.web.outputs.image != 'scratch'
-        name: Tailsa sidecar serves index.html
-        run: docker run --rm --entrypoint /bin/sh tesla-logger-tailsa:ci -c 'test -f /srv/index.html && cat /srv/version.json'
-      - if: steps.web.outputs.image != 'scratch'
-        name: Tailsa sidecar security headers and routes
+      # The UI is not built here: a front change needs no tesla-rs build. The pinned image
+      # of web.lock is the combination tested together; it only has to exist.
+      - name: web.lock pins an existing tailsa-web digest
         run: |
-          docker run -d --name tailsa-ci -p 8080:80 -e TESLA_DOMAIN=tesla.example.com tesla-logger-tailsa:ci
-          for _ in $(seq 1 20); do curl -fs -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
-          deploy/check-sidecar.sh http://127.0.0.1:8080 tesla.example.com || { docker logs tailsa-ci; exit 1; }
+          pin="$(grep -v '^#' web.lock | tr -d '[:space:]')"
+          printf '%s\n' "$pin" | grep -Eq '^ghcr\.io/jcollonville/tailsa-web@sha256:[0-9a-f]{64}$'
+          docker buildx imagetools inspect "$pin" > /dev/null
+      - name: compose refuses an unpinned UI image and builds nothing
+        env:
+          TESLA_DOMAIN: tesla.example.com
+          POSTGRES_PASSWORD: ci
+        run: |
+          pin="ghcr.io/jcollonville/tailsa-web@sha256:$(printf '0%.0s' $(seq 64))"
+          dir="$(mktemp -d)"; cp deploy/docker-compose.yml "$dir"; : > "$dir/.env"
+          ! docker compose -f "$dir/docker-compose.yml" config -q 2>/dev/null
+          TAILSA_WEB_IMAGE="$pin" docker compose -f "$dir/docker-compose.yml" config --format json \
+            | jq -e --arg pin "$pin" '[.services[] | select(has("build"))] == [] and .services.tailsa.image == $pin and .services.tailsa.user == "10001:10001" and .services.tailsa.read_only == true'

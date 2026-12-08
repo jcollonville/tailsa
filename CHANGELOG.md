@@ -5,11 +5,19 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### Changed
+- The Tailsa UI is deployed on its own: the Compose `tailsa` service runs the published
+  `ghcr.io/jcollonville/tailsa-web` image pinned by digest (`TAILSA_WEB_IMAGE`), no longer a
+  local build from `web.lock` (`deploy/Dockerfile.tailsa`, `deploy/tailsa.Caddyfile` and
+  `deploy/check-sidecar.sh` moved to the image, in tailsa-app). The container listens on 8080
+  as uid 10001. `web.lock` only records the build tested together with the logger.
+- `GET /api/v1/info` reports `api_minor`; `info.version` of `openapi.json` is `<major>.<minor>.0`.
+
 ### Security
-- The Tailsa sidecar (`deploy/tailsa.Caddyfile`) sets the security headers the logger used to
+- The Tailsa image (`docker/Caddyfile` in tailsa-app) sets the security headers the logger used to
   put on the UI (CSP with no inline script or style, `X-Frame-Options`, `nosniff`,
   `Referrer-Policy`, HSTS) and serves hashed assets as immutable and everything else with
-  `no-cache`; `deploy/check-sidecar.sh` checks them in CI. The sidecar needs `TESLA_DOMAIN`.
+  `no-cache`; `docker/check-sidecar.sh` checks them in tailsa-app CI. The image needs `TESLA_DOMAIN`.
 - `/auth/callback` is a 200 page with a meta refresh again, not a redirect, so the
   `SameSite=Strict` session cookie is sent on `/auth/callback/complete`.
 - A wrong setup code no longer holds the setup lock during its delay.

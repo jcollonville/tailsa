@@ -31,15 +31,26 @@ export interface LiveOptions {
 
 export type LiveMode = "idle" | "socket" | "polling";
 
-/** What matters for a refresh: activity, battery percent and whole kilometres. */
-export function signature(message: unknown): { vehicle: number; key: string } | null {
+/** Switches the overview shows; a message carries only the ones that changed or were read. */
+const SWITCHES = ["climate_on", "locked", "sentry_mode"] as const;
+
+/**
+ * What matters for a refresh: activity, battery percent and whole kilometres, plus the
+ * switches the message carries (climate, doors, sentry), merged per car by the feed.
+ */
+export function signature(message: unknown): { vehicle: number; key: string; switches: Record<string, boolean> } | null {
   if (typeof message !== "object" || message === null) return null;
   const record = message as Record<string, unknown>;
   const vehicle = record.vehicle_id;
   if (typeof vehicle !== "number" || !Number.isInteger(vehicle) || vehicle <= 0) return null;
   const whole = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? String(Math.floor(value)) : "-");
   const activity = typeof record.activity === "string" ? record.activity : "-";
-  return { vehicle, key: `${activity}|${whole(record.battery_level)}|${whole(record.odometer_km)}` };
+  const switches: Record<string, boolean> = {};
+  for (const name of SWITCHES) {
+    const value = record[name];
+    if (typeof value === "boolean") switches[name] = value;
+  }
+  return { vehicle, key: `${activity}|${whole(record.battery_level)}|${whole(record.odometer_km)}`, switches };
 }
 
 function socketUrl(): string {
@@ -58,6 +69,7 @@ export class LiveFeed {
   private lastSignal = Number.NEGATIVE_INFINITY;
   private failures = 0;
   private readonly seen = new Map<number, string>();
+  private readonly switches = new Map<number, Record<string, boolean>>();
   private readonly options: {
     url: string;
     openSocket: (url: string) => SocketLike;
@@ -150,8 +162,12 @@ export class LiveFeed {
       if (found === null) return;
       const before = this.seen.get(found.vehicle);
       this.seen.set(found.vehicle, found.key);
+      // Switches are merged: a message without one keeps the last known value.
+      const known = this.switches.get(found.vehicle) ?? {};
+      const flipped = Object.entries(found.switches).some(([name, value]) => name in known && known[name] !== value);
+      this.switches.set(found.vehicle, { ...known, ...found.switches });
       // The first message per car is the snapshot sent on connect: nothing changed yet.
-      if (before !== undefined && before !== found.key) this.signal(found.vehicle);
+      if (before !== undefined && (before !== found.key || flipped)) this.signal(found.vehicle);
     };
     socket.onerror = () => {
       // onclose follows and handles the fallback.

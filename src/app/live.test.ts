@@ -67,6 +67,18 @@ describe("live feed", () => {
     expect(feed.mode).toBe("socket");
   });
 
+  it("signals when the climate, doors or sentry switch, keeping values a message omits", () => {
+    feed.start();
+    const socket = present(sockets[0]);
+    socket.open();
+    socket.send({ type: "state", vehicle_id: 1, activity: "online", battery_level: 70, climate_on: false });
+    socket.send({ type: "state", vehicle_id: 1, activity: "online", battery_level: 70 });
+    socket.send({ type: "state", vehicle_id: 1, activity: "online", battery_level: 70, climate_on: false });
+    expect(changes).toEqual([]);
+    socket.send({ type: "state", vehicle_id: 1, activity: "online", battery_level: 70, climate_on: true });
+    expect(changes).toEqual([1]);
+  });
+
   it("throttles bursts to one trailing signal", () => {
     feed.start();
     const socket = present(sockets[0]);
@@ -146,6 +158,8 @@ describe("live feed", () => {
     expect(signature({ vehicle_id: 3, activity: "online", battery_level: 55.9, odometer_km: 1234.5 })).toEqual({
       vehicle: 3,
       key: "online|55|1234",
+      switches: {},
     });
+    expect(signature({ vehicle_id: 3, climate_on: true, locked: false })?.switches).toEqual({ climate_on: true, locked: false });
   });
 });

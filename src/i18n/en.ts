@@ -197,6 +197,8 @@ export const en: Messages = {
   "overview.refresh": "Refresh",
   "overview.location": "See the position on the map",
   "overview.vin": "VIN",
+  "overview.temps": (inside, outside) => `Inside ${inside}, outside ${outside}`,
+  "overview.climateToggle": (action) => `Climate · ${action}`,
   "overview.climateOn": "Climate on",
   "overview.climateOff": "Climate off",
   "overview.controls": "Controls",

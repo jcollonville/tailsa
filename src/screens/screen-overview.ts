@@ -46,6 +46,10 @@ function commandVerb(command: CommandName): string {
       return t("ctl.lock.doOff");
     case "sentry_on":
       return `${t("ctl.sentry")} · ${t("ctl.sentry.doOn")}`;
+    case "climate_on":
+      return `${t("ctl.climate")} · ${t("ctl.climate.doOn")}`;
+    case "climate_off":
+      return `${t("ctl.climate")} · ${t("ctl.climate.doOff")}`;
     default:
       return `${t("ctl.sentry")} · ${t("ctl.sentry.doOff")}`;
   }
@@ -68,56 +72,42 @@ export class ScreenOverview extends Screen {
         padding: var(--ts-pad);
         border-radius: var(--ts-radius-lg);
       }
-      .top {
-        display: grid;
-        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-        gap: var(--ts-space-3);
-        align-items: stretch;
-      }
+      /* Map and car side by side, the place on the whole width below: one link to the map page. */
       a.where {
-        position: relative;
-        display: block;
-        min-height: 128px;
-        overflow: hidden;
+        display: grid;
+        grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+        gap: var(--ts-space-2) var(--ts-space-3);
         color: var(--ts-text);
         text-decoration: none;
       }
       a.where ts-mini-map {
-        position: absolute;
-        inset: 0;
+        min-height: 128px;
+        height: 100%;
         --mini-map-height: 100%;
         --mini-map-radius: 0;
       }
-      a.where ts-mini-map {
-        height: 100%;
-      }
       a.where .label {
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        padding: 18px 10px 8px;
-        background: linear-gradient(transparent, color-mix(in srgb, var(--ts-surface) 92%, transparent) 55%);
+        grid-column: 1 / -1;
         font-size: var(--ts-text-sm);
         font-weight: 600;
-        line-height: 1.25;
+        line-height: 1.3;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
       a.where:focus-visible {
-        outline-offset: 2px;
+        outline-offset: 4px;
       }
       .side {
-        position: relative;
         display: grid;
         align-content: end;
         justify-items: end;
         min-height: 128px;
       }
       .side ts-car-image {
-        width: 100%;
-        max-width: 18rem;
+        width: 112%;
+        max-width: 22rem;
+        margin-right: -4%;
       }
       .side .refresh {
         position: absolute;
@@ -138,6 +128,7 @@ export class ScreenOverview extends Screen {
         }
       }
       .odo {
+        display: block;
         margin: 0;
         font-size: var(--ts-text-xs);
         color: var(--ts-muted);
@@ -223,21 +214,62 @@ export class ScreenOverview extends Screen {
       .quick button[aria-busy="true"] {
         opacity: 0.6;
       }
+      /* Cabin and climate on the left, battery on the right, above the bar. */
       .battery {
         display: flex;
-        align-items: baseline;
+        align-items: flex-end;
         justify-content: space-between;
         gap: var(--ts-space-3);
         margin-top: var(--ts-space-1);
       }
-      .battery span {
+      .climate {
+        display: flex;
+        align-items: center;
+        gap: var(--ts-space-2);
+        min-width: 0;
+      }
+      .climate button {
+        width: 40px;
+        min-width: 40px;
+        min-height: 40px;
+        padding: 0;
+        border-radius: 50%;
+        background: var(--ts-surface-2);
         color: var(--ts-muted);
+        transition: background-color 0.2s var(--ts-ease), color 0.2s var(--ts-ease);
       }
-      .battery span small {
-        margin-left: 6px;
-        font-size: var(--ts-text-sm);
+      .climate button svg {
+        width: 20px;
+        height: 20px;
       }
-      .battery strong {
+      .climate button.on {
+        background: var(--ts-drive-soft);
+        color: var(--ts-drive);
+      }
+      .climate button[aria-busy="true"] {
+        opacity: 0.6;
+      }
+      .climate strong {
+        display: block;
+        font-weight: 600;
+        line-height: 1.15;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .climate small {
+        display: block;
+        font-size: var(--ts-text-xs);
+        color: var(--ts-muted);
+        white-space: nowrap;
+      }
+      .climate small.on {
+        color: var(--ts-drive);
+      }
+      .soc {
+        display: grid;
+        justify-items: end;
+      }
+      .soc strong {
         font-size: clamp(1.75rem, 1.4rem + 2vw, 2.5rem);
         font-weight: 650;
         letter-spacing: -0.04em;
@@ -245,8 +277,13 @@ export class ScreenOverview extends Screen {
         color: var(--ts-charge);
         font-variant-numeric: tabular-nums;
       }
-      .battery strong.low {
+      .soc strong.low {
         color: var(--ts-danger);
+      }
+      .soc small {
+        font-size: var(--ts-text-sm);
+        color: var(--ts-muted);
+        font-variant-numeric: tabular-nums;
       }
       .live {
         display: grid;
@@ -268,45 +305,13 @@ export class ScreenOverview extends Screen {
         font-weight: 600;
         font-variant-numeric: tabular-nums;
       }
-      .meta {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--ts-space-3);
-        padding: 0 var(--ts-space-2);
-      }
-      .meta .vin {
-        margin: 0;
-        min-width: 0;
-        font-size: var(--ts-text-sm);
-        color: var(--ts-muted);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        font-variant-numeric: tabular-nums;
-      }
-      .meta .temp {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        margin: 0;
-      }
-      .meta .temp svg {
-        width: 22px;
-        height: 22px;
-        color: var(--ts-dc);
-      }
-      .meta .temp strong {
-        display: block;
-        font-weight: 600;
-        line-height: 1.1;
-        font-variant-numeric: tabular-nums;
-      }
-      .meta .temp small {
-        display: block;
+      p.vin {
+        margin: var(--ts-space-2) 0 0;
+        text-align: center;
         font-size: var(--ts-text-xs);
         color: var(--ts-muted);
-        text-align: right;
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
       }
       .tiles {
         display: grid;
@@ -471,17 +476,17 @@ export class ScreenOverview extends Screen {
           text-overflow: ellipsis;
           white-space: nowrap;
         }
-        .top {
+        a.where {
           grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
         }
-        a.where,
+        a.where ts-mini-map,
         .side {
           min-height: 168px;
         }
       }
       @media (prefers-reduced-motion: reduce) {
-        .side .refresh[aria-busy="true"] svg {
-          animation: none;
+        .climate button {
+          transition: none;
         }
       }
     `,
@@ -662,41 +667,35 @@ export class ScreenOverview extends Screen {
         <div class="layout">
           <div class="stack">
             <section class="card car" aria-label=${carName(car)}>
-              <div class="top">
-               
-                <div class="side">
-                  ${car.image_url ? html`<ts-car-image src=${car.image_url} alt="" aria-hidden="true"></ts-car-image>` : nothing}
-                  ${typeof live.odometer_km === "number" ? html`<p class="odo">${fmt.distance(live.odometer_km)}</p>` : nothing}
-                </div>
-                 <a class="where" href=${href({ name: "location", vehicle: v })} aria-label=${`${t("overview.location")} · ${car.place?.short ?? t("overview.unknownPosition")}`}>
-                  <ts-mini-map .model=${car.mini_map} place=${car.place?.name ?? ""} aria-hidden="true"></ts-mini-map>
-                  <span class="label" aria-hidden="true">${car.place?.short ?? t("overview.unknownPosition")}</span>
-                </a>
-              </div>
+              <a class="where" href=${href({ name: "location", vehicle: v })}
+                aria-label=${[t("overview.location"), car.place?.short ?? t("overview.unknownPosition"), typeof live.odometer_km === "number" ? fmt.distance(live.odometer_km) : ""].filter((part) => part !== "").join(" · ")}>
+                <ts-mini-map .model=${car.mini_map} place=${car.place?.name ?? ""} aria-hidden="true"></ts-mini-map>
+                <span class="side" aria-hidden="true">
+                  ${car.image_url ? html`<ts-car-image src=${car.image_url} alt=""></ts-car-image>` : nothing}
+                  ${typeof live.odometer_km === "number" ? html`<span class="odo">${fmt.distance(live.odometer_km)}</span>` : nothing}
+                </span>
+                <span class="label" aria-hidden="true">${car.place?.short ?? t("overview.unknownPosition")}</span>
+              </a>
               <div class=${`status ${car.status === "parked" ? "online" : car.status}`}>
                 <span class="sig" aria-hidden="true">${icon(STATUS_ICON[car.status])}</span>
                 <span class="text"><strong>${statusLabel(car.status)}</strong><small>${updatedText(car.updated_at)}</small></span>
                 ${this.quick(car)}
               </div>
               <div class="battery">
-                <span>${t("overview.battery")}${typeof car.range_km === "number" ? html`<small>${fmt.distance(car.range_km)}</small>` : nothing}</span>
-                <strong class=${soc !== null && soc <= 20 ? "low" : ""}>${soc !== null ? fmt.percent(soc) : "—"}</strong>
+                ${this.climate(car)}
+                <p class="soc">
+                  <span class="visually-hidden">${t("overview.battery")}</span>
+                  <strong class=${soc !== null && soc <= 20 ? "low" : ""}>${soc !== null ? fmt.percent(soc) : "—"}</strong>
+                  ${typeof car.range_km === "number" ? html`<small>${fmt.distance(car.range_km)}</small>` : nothing}
+                </p>
               </div>
               <ts-battery .level=${car.battery_pct ?? null} .limit=${car.limit_pct ?? null} .charging=${car.status === "charging"}></ts-battery>
               ${this.liveFigures(car)}
             </section>
-            <div class="meta">
-              <p class="vin">${t("overview.vin")} : ${car.vin}</p>
-              ${typeof live.inside_temp_c === "number"
-                ? html`<p class="temp">
-                    ${icon("thermometer")}
-                    <span><strong>${fmt.temperature(live.inside_temp_c)}</strong><small>${live.climate_on === true ? t("overview.climateOn") : t("overview.climateOff")}</small></span>
-                  </p>`
-                : nothing}
-            </div>
           </div>
           ${this.tiles(car, tz)}
         </div>
+        ${car.vin ? html`<p class="vin">${t("overview.vin")} : ${car.vin}</p>` : nothing}
         ${confirmDialog(this, this.sending !== "")}
         <ts-toast .toast=${this.toast} @ts-toast-dismiss=${this.onToastDismiss}></ts-toast>
       </div>`;
@@ -748,11 +747,10 @@ export class ScreenOverview extends Screen {
         <a class="tile-card" href=${href({ name: "stats", vehicle: v, period: "month", count: 12 })}>
           <span class="ico" aria-hidden="true">${icon("chart-column")}</span>
           <span class="name">${t("overview.last30")}</span>
-          <!-- Values only: the labels stay for screen readers. The bolt marks the energy added. -->
+          <!-- Values only: the labels stay for screen readers. -->
           <dl class="lines">
             <div><dt class="visually-hidden">${t("stats.distance")}</dt><dd>${fmt.distance(period.distance_km)}</dd></div>
             <div><dt class="visually-hidden">${t("stats.consumption")}</dt><dd>${fmt.whPerKm(period.wh_per_km)}</dd></div>
-            <div><span class="sub">${fmt.energy(period.energy_charged_kwh)} ${t("overview.added")}</span></div>
           </dl>
           ${typeof period.cost === "number" ? html`<span class="more">${t("stats.cost")} · ${fmt.money(period.cost)}</span>` : nothing}
         </a>
@@ -781,6 +779,34 @@ export class ScreenOverview extends Screen {
   }
 
   /** Doors and sentry next to the state: buttons when the user can send commands, indicators otherwise. */
+  /**
+   * Cabin and outside temperatures with the climate switch. The fan's colour follows
+   * `climate_on` as the car reports it (telemetry), refreshed by the live feed.
+   */
+  private climate(car: Summary) {
+    const live = car.live;
+    const on = live.climate_on === true;
+    const known = typeof live.climate_on === "boolean";
+    const inside = typeof live.inside_temp_c === "number" ? fmt.temperature(live.inside_temp_c) : null;
+    const outside = typeof live.outside_temp_c === "number" ? fmt.temperature(live.outside_temp_c) : null;
+    if (!known && inside === null && outside === null) return html`<span></span>`;
+    const temps = [inside ?? "—", outside].filter((part): part is string => part !== null).join(" / ");
+    const state = on ? t("overview.climateOn") : t("overview.climateOff");
+    const action: CommandName = on ? "climate_off" : "climate_on";
+    const label = t("overview.climateToggle", on ? t("ctl.climate.doOff") : t("ctl.climate.doOn"));
+    return html`<div class="climate">
+      ${this.canControl && known
+        ? html`<button type="button" class=${on ? "on" : ""} aria-pressed=${on ? "true" : "false"} aria-label=${label}
+            aria-busy=${this.sending === "climate" ? "true" : "false"} ?disabled=${this.sending !== ""}
+            @click=${(event: Event) => { this.requestQuick(event, "climate", action); }}>${icon("fan")}</button>`
+        : html`<button type="button" class=${on ? "on" : ""} aria-label=${`${t("ctl.climate")} · ${state}`} disabled>${icon("fan")}</button>`}
+      <span>
+        <strong><span aria-hidden="true">${temps}</span><span class="visually-hidden">${outside !== null ? t("overview.temps", inside ?? "—", outside) : temps}</span></strong>
+        <small class=${on ? "on" : ""}>${state}</small>
+      </span>
+    </div>`;
+  }
+
   private quick(car: Summary) {
     const live = car.live;
     const items: { id: string; on: boolean; icon: IconName; label: string; action: CommandName; tone: string }[] = [];

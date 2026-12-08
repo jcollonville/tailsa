@@ -37,10 +37,15 @@ describe("overview", () => {
     expect(car?.querySelector("a.where .label")?.textContent.trim()).toBe(summary(1).place?.short);
     expect(car?.querySelector(".odo")?.textContent).toMatch(/21\s?370/);
     expect(car?.querySelector(".status strong")).not.toBeNull();
-    expect(car?.querySelector(".battery strong")?.textContent).toMatch(/%/);
+    expect(car?.querySelector(".battery .soc strong")?.textContent).toMatch(/%/);
     expect(car?.querySelector("ts-battery")).not.toBeNull();
-    expect(root.querySelector(".meta .vin")?.textContent).toContain(summary(1).vin);
-    expect(root.querySelector(".meta .temp")).not.toBeNull();
+    // The cabin and the climate switch sit on the battery line; no VIN/temperature row under the card.
+    expect(car?.querySelector(".battery .climate")).not.toBeNull();
+    expect(root.querySelector(".meta")).toBeNull();
+    // The VIN closes the page, centred.
+    const vin = root.querySelector(".stack > p.vin");
+    expect(vin?.textContent).toContain(summary(1).vin);
+    expect(root.querySelector(".stack > p.vin")).toBe([...root.querySelectorAll(".stack > *")].filter((el) => el.tagName === "P").at(-1));
     const links = [...root.querySelectorAll(".tiles a.tile-card")].map((a) => a.getAttribute("href"));
     expect(links).toEqual(["/v/1/controls", "/v/1/charges", "/v/1/drives", expect.stringMatching(/^\/v\/1\/stats/), "/v/1/tyres"]);
     const cards = root.querySelectorAll(".tiles .tile-card");
@@ -133,7 +138,7 @@ describe("overview", () => {
     });
     const image = root.querySelector("section.car ts-car-image");
     expect((image as HTMLElement & { src: string } | null)?.src).toBe("/renders/test-car.svg");
-    expect(image?.getAttribute("aria-hidden")).toBe("true");
+    expect(image?.closest("[aria-hidden=\"true\"]")).not.toBeNull();
   });
 
   it("omits the render when the server has none", async () => {
@@ -599,17 +604,43 @@ describe("labels and curve choices stay readable", () => {
 });
 
 describe("« 30 derniers jours » card", () => {
-  it("shows the distance and consumption values with hidden labels, then the energy added as a visible line", async () => {
+  it("shows the distance and consumption values only, with hidden labels and no energy line", async () => {
     const { root } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
     const card = [...root.querySelectorAll<HTMLElement>(".tile-card")].find((c) => c.querySelector(".name")?.textContent.trim() === "30 derniers jours");
     expect(card).toBeDefined();
     const rows = [...(card?.querySelectorAll("dl.lines > div") ?? [])];
-    expect(rows).toHaveLength(3);
-    const labels = rows.slice(0, 2).map((row) => row.querySelector("dt"));
+    expect(rows).toHaveLength(2);
+    const labels = rows.map((row) => row.querySelector("dt"));
     expect(labels.map((dt) => dt?.textContent.trim())).toEqual(["Distance", "Consommation"]);
     for (const dt of labels) expect(dt?.classList.contains("visually-hidden")).toBe(true);
     expect(card?.querySelector("dl.lines svg")).toBeNull();
-    expect(rows[2]?.textContent.replace(/\s+/g, " ").trim()).toMatch(/kWh Ajouté$/);
     expect(a11yProblems(root)).toEqual([]);
+  });
+});
+
+describe("climate switch on the car card", () => {
+  it("colours the fan from climate_on and toggles the climate", async () => {
+    const sent: string[] = [];
+    const on = (id: number) => ({ ...summary(id), live: { ...summary(id).live, climate_on: true, outside_temp_c: 12 } });
+    const { el, root } = await mount("screen-overview", {
+      api: fakeApi({ summary: (id) => Promise.resolve(on(id)), command: (_v, command) => (sent.push(command), Promise.resolve({ woke: false })) }),
+      vehicle: 1,
+    });
+    await settle(el);
+    const fan = root.querySelector<HTMLButtonElement>(".climate button");
+    expect(fan?.classList.contains("on")).toBe(true);
+    expect(fan?.getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector(".climate strong")?.textContent).toMatch(/°C.*\/.*12/);
+    fan?.click();
+    await settle(el);
+    expect(sent).toEqual(["climate_off"]);
+    expect(a11yProblems(root)).toEqual([]);
+  });
+
+  it("shows the fan muted when the climate is off", async () => {
+    const off = (id: number) => ({ ...summary(id), live: { ...summary(id).live, climate_on: false } });
+    const { root } = await mount("screen-overview", { api: fakeApi({ summary: (id) => Promise.resolve(off(id)) }), vehicle: 1 });
+    const fan = root.querySelector<HTMLButtonElement>(".climate button");
+    expect(fan?.classList.contains("on")).toBe(false);
   });
 });

@@ -204,6 +204,8 @@ export const fr = {
   "overview.refresh": "Actualiser",
   "overview.location": "Voir la position sur la carte",
   "overview.vin": "VIN",
+  "overview.temps": (inside: string, outside: string) => `Intérieur ${inside}, extérieur ${outside}`,
+  "overview.climateToggle": (action: string) => `Climatisation · ${action}`,
   "overview.climateOn": "Clim. en marche",
   "overview.climateOff": "Clim. arrêtée",
   "overview.controls": "Commandes",

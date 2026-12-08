@@ -752,9 +752,7 @@ export class ScreenOverview extends Screen {
           <dl class="lines">
             <div><dt class="visually-hidden">${t("stats.distance")}</dt><dd>${fmt.distance(period.distance_km)}</dd></div>
             <div><dt class="visually-hidden">${t("stats.consumption")}</dt><dd>${fmt.whPerKm(period.wh_per_km)}</dd></div>
-            <span class="sub">${fmt.energy(period.energy_charged_kwh)} ${t("overview.added")} </dd></div>
-
-            
+            <div><span class="sub">${fmt.energy(period.energy_charged_kwh)} ${t("overview.added")}</span></div>
           </dl>
           ${typeof period.cost === "number" ? html`<span class="more">${t("stats.cost")} · ${fmt.money(period.cost)}</span>` : nothing}
         </a>

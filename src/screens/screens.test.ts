@@ -599,23 +599,17 @@ describe("labels and curve choices stay readable", () => {
 });
 
 describe("« 30 derniers jours » card", () => {
-  it("shows only the values, with the labels kept for assistive tech and a charge icon before the kWh added", async () => {
+  it("shows the distance and consumption values with hidden labels, then the energy added as a visible line", async () => {
     const { root } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
     const card = [...root.querySelectorAll<HTMLElement>(".tile-card")].find((c) => c.querySelector(".name")?.textContent.trim() === "30 derniers jours");
     expect(card).toBeDefined();
     const rows = [...(card?.querySelectorAll("dl.lines > div") ?? [])];
     expect(rows).toHaveLength(3);
-    const labels = rows.map((row) => row.querySelector("dt"));
-    expect(labels.map((dt) => dt?.textContent.trim())).toEqual(["Distance", "Consommation", "Ajouté"]);
+    const labels = rows.slice(0, 2).map((row) => row.querySelector("dt"));
+    expect(labels.map((dt) => dt?.textContent.trim())).toEqual(["Distance", "Consommation"]);
     for (const dt of labels) expect(dt?.classList.contains("visually-hidden")).toBe(true);
-    expect(rows[0]?.querySelector("dd svg")).toBeNull();
-    expect(rows[1]?.querySelector("dd svg")).toBeNull();
-    const added = rows[2]?.querySelector("dd");
-    const mark = added?.querySelector(".added-icon");
-    expect(mark?.getAttribute("aria-hidden")).toBe("true");
-    expect(mark?.querySelector("svg")).not.toBeNull();
-    expect(added?.firstElementChild).toBe(mark);
-    expect(added?.textContent.replace(/\s+/g, " ").trim()).toMatch(/kWh$/);
+    expect(card?.querySelector("dl.lines svg")).toBeNull();
+    expect(rows[2]?.textContent.replace(/\s+/g, " ").trim()).toMatch(/kWh Ajouté$/);
     expect(a11yProblems(root)).toEqual([]);
   });
 });

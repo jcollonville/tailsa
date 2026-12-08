@@ -99,7 +99,8 @@ async fn info_needs_a_credential_and_reports_versions() {
     assert_eq!(body["api_version"], 2);
     assert_eq!(body["server_version"], env!("CARGO_PKG_VERSION"));
     assert!(body["server_revision"].is_string(), "{body}");
-    assert!(body.get("web").is_some(), "{body}");
+    // The logger no longer embeds Tailsa: `/api/v1/info` has no `web` build.
+    assert!(body.get("web").is_none(), "{body}");
 }
 
 #[tokio::test]

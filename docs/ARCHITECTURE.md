@@ -21,7 +21,8 @@ Sommaire :
 [11 Observabilité](#11-observabilité-et-journaux) ·
 [12 Configuration](#12-configuration-noms-des-variables) ·
 [13 Ports](#13-ports) ·
-[14 Écarts et points ouverts](#14-écarts-points-ouverts-et-documentation-périmée)
+[14 Écarts et points ouverts](#14-écarts-points-ouverts-et-documentation-périmée) ·
+[15 Déploiement découplé du front](#15-déploiement-découplé-du-front)
 
 ---
 
@@ -190,6 +191,8 @@ Indépendantes du logger, `MIT OR Apache-2.0`, édition 2024, `missing_docs = wa
 - **Tests** : `vitest` + `happy-dom` ; `e2e/` (Playwright + axe-core, données synthétiques, hors CI).
 
 ### 2.4 Sidecar `tailsa` (`deploy/Dockerfile.tailsa`, `deploy/tailsa.Caddyfile`)
+
+> État avant le [déploiement découplé](#15-déploiement-découplé-du-front) (§15) : le sidecar y devient l'image `tailsa-web` elle-même, déployée seule.
 
 ```dockerfile
 ARG TAILSA_WEB_IMAGE=scratch
@@ -549,6 +552,8 @@ Pas de création de partition à l'exécution : au-delà de 2035-12, les lignes 
 
 ### 7.1 Vue séquentielle
 
+> Chaîne actuelle, où un changement front passe par tesla-rs. Cible : [§15](#15-déploiement-découplé-du-front).
+
 ```mermaid
 sequenceDiagram
   autonumber
@@ -819,3 +824,159 @@ Constats faits en lisant les dépôts ; aucun n'a été corrigé par ce document
 - `tailsa-app` : `README.md`, `vite.config.ts`, `scripts/csp.ts` (CSP serveur avec `nonce`), `Dockerfile` et `docs/web-lock.md` (« the server image copies `/dist` »), commentaire de `publish.yml` (« tesla-rs #67 »), `e2e/README.md` (`TAILSA_WEB_DIR` n'existe plus côté serveur).
 
 **Dépôt contre production** : voir [8](#8-production). Le comportement produit (routes répliquées, en-têtes posés une fois, 401 sur CSV sans session) est cohérent avec le code ; le port `127.0.0.1:8096`, nginx et l'absence d'exposition de Postgres sont des informations d'exploitation non vérifiables ici.
+
+---
+
+## 15. Déploiement découplé du front
+
+**Statut : proposé, non fusionné.** Implémentation : [tesla-rs#120](https://github.com/jcollonville/tesla-rs/pull/120) (compose, `install.sh`, CI, `api_minor`), [tailsa-app#30](https://github.com/jcollonville/tailsa-app/pull/30) (image serveur), [tailsa-app#31](https://github.com/jcollonville/tailsa-app/pull/31) (contrôle de contrat, bandeau). Les sections 2.4, 5 et 7 décrivent l'état **avant** ; elles sont à réécrire au merge.
+
+### 15.1 Couplage actuel
+
+Un changement front ne peut pas atteindre la production sans passer par tesla-rs :
+
+1. `tailsa-web` est `FROM scratch` : il ne sert rien, il ne contient que `/dist`.
+2. `deploy/Dockerfile.tailsa` copie ce `/dist` dans `caddy:2-alpine` + `tailsa.Caddyfile` : le serveur et les en-têtes de sécurité du front vivent **dans tesla-rs**.
+3. `web.lock` (digest d'index) est lu par ce build, sur l'hôte et en CI → un nouveau front = un commit tesla-rs.
+4. Ce commit sur `main` relance la CI complète de tesla-rs et **publie une nouvelle image `tesla-logger:sha-…`** (sans aucun changement de code logger).
+5. Sur l'hôte : `docker build` du sidecar local (`tesla-logger-tailsa:local`), puis `compose up`.
+
+Coût d'une release front : PR `web.lock` à la main (le secret `TESLA_RS_WEBLOCK_TOKEN` manque), CI Rust (fmt, clippy, tests, msrv, audit), build d'image logger multi-arch, build local du sidecar. Aucune garantie vérifiée en CI que le front et l'API s'accordent : seul le contrôle `api:check` de Tailsa compare sa copie `api/openapi.json` à elle-même.
+
+### 15.2 Cible
+
+```mermaid
+flowchart LR
+  subgraph TA["tailsa-app"]
+    TPR["PR front"] --> TCI["CI : lint, types, tests,<br/>build, image, <b>contract</b>"]
+    TCI --> PUB["publish"]
+  end
+  subgraph TR["tesla-rs"]
+    RPR["PR back"] --> RCI["CI Rust"]
+    RCI --> LIMG["tesla-logger:sha-…"]
+    RCI --> OAS[("server/openapi.json<br/>info.version = majeur.mineur.0")]
+  end
+  PUB --> WEB["ghcr.io/…/tailsa-web@sha256:…<br/>serveur Caddy durci :8080, uid 10001<br/>CSP + en-têtes posés ici"]
+  OAS -. "contrôle quotidien et par PR" .-> TCI
+  subgraph HOST["Hôte (compose)"]
+    NGX["nginx"] -->|"/api, /auth, /tiles, …"| LOG["tesla-logger :4000"]
+    NGX -->|"le reste"| SIDE["tailsa :8080<br/>image = TAILSA_WEB_IMAGE"]
+  end
+  LIMG -->|"TESLA_LOGGER_VERSION"| LOG
+  WEB -->|"TAILSA_WEB_IMAGE (digest)"| SIDE
+  SIDE -. "GET /api/v1/info : majeur, mineur" .-> LOG
+```
+
+- `tailsa-web` devient un **serveur statique complet** (Caddy, base épinglée par digest, `USER 10001`, `:8080`, `HEALTHCHECK`, `admin off`, pas d'`auto_https`, pas d'en-tête `Server`) qui porte son `Caddyfile` (CSP, HSTS, `nosniff`, cache immuable sur `/assets/*`, repli SPA) et son script `docker/check-sidecar.sh`. Variable requise : `TESLA_DOMAIN`, validée au démarrage (elle finit dans la CSP). Le logger n'envoie toujours aucun en-tête de sécurité sur l'UI : **un seul émetteur, le conteneur front**.
+- Le compose exécute l'image **telle quelle**, épinglée par digest : `${TAILSA_WEB_IMAGE}`, sans valeur par défaut, aucun `build:`. Les routes nginx ne changent pas.
+- `web.lock` ne sert plus à déployer : c'est la référence « testé ensemble » (releases groupées) et le premier pin d'une nouvelle installation (`install.sh`). La CI tesla-rs vérifie seulement que le digest existe.
+- Le contrat d'API porte une version `majeur.mineur` (15.4) lue à l'exécution et vérifiée en CI côté Tailsa.
+
+### 15.3 Commandes
+
+Release **front seul** (aucune image logger, aucune base touchée). `$P` = répertoire du compose sur l'hôte, `$DOM` = valeur de `TESLA_DOMAIN`.
+
+```sh
+# 1. tailsa-app : CI (dont image + contract) et publish verts sur le commit visé. Digest d'index :
+SHA=<sha long>
+NEW=ghcr.io/jcollonville/tailsa-web@$(docker buildx imagetools inspect ghcr.io/jcollonville/tailsa-web:$SHA --format '{{json .Manifest}}' | jq -r .digest)
+
+# 2. candidat : démarre en lecture seule, sans capacité, puis contrôle en-têtes et routes
+docker pull "$NEW"
+docker run -d --rm --name tailsa-try -p 127.0.0.1:18080:8080 -e TESLA_DOMAIN="$DOM" \
+  --read-only --cap-drop ALL --tmpfs /tmp "$NEW"
+sh tailsa-app/docker/check-sidecar.sh http://127.0.0.1:18080 "$DOM"; docker stop tailsa-try
+
+# 3. déployer (go explicite de Jean) : noter l'ancien digest, changer TAILSA_WEB_IMAGE dans le .env de l'hôte
+OLD=$(docker compose -f $P/docker-compose.yml config --format json | jq -r .services.tailsa.image)   # à conserver
+$EDITOR $P/.env                                  # TAILSA_WEB_IMAGE=$NEW (par son propriétaire)
+docker compose -f $P/docker-compose.yml pull tailsa
+docker compose -f $P/docker-compose.yml up -d --no-deps tailsa   # ni logger, ni postgres
+curl -s http://127.0.0.1:8096/version.json       # revision attendue
+```
+
+Retour arrière (quelques secondes, rien à reconstruire) : remettre `OLD` dans `TAILSA_WEB_IMAGE`, puis les deux mêmes commandes `pull tailsa` et `up -d --no-deps tailsa`. Les navigateurs gardent l'ancien shell du service worker jusqu'au prochain rechargement : d'où la règle 15.4 (additif seulement à l'intérieur d'un majeur).
+
+Release **back puis front** (changement qui touche les deux) :
+
+```sh
+# back, rétrocompatible : image logger du sha de la PR fusionnée
+docker compose pull tesla-logger && docker compose up -d --no-deps tesla-logger   # TESLA_LOGGER_VERSION=sha-<sha>
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8095/api/v1/info        # api_version, api_minor attendus
+# front : npm run api:sync -- main ; relever API_MINOR si besoin ; PR, CI, publish ; puis les étapes 1 à 3 ci-dessus
+```
+
+Release **groupée** (facultatif, après les deux déploiements) : une PR tesla-rs met `web.lock` à jour avec le digest déployé.
+
+### 15.4 Règles de compatibilité
+
+La version d'API est `API_VERSION.API_MINOR` (`server/src/http/contract.rs`). Elle est exposée par `GET /api/v1/info` (`api_version`, `api_minor`) et dans `info.version` de `server/openapi.json` (`2.1.0`). **`server/openapi.json` est le contrat** : généré depuis le code (`utoipa`), testé contre le fichier committé, copié dans `tailsa-app/api/openapi.json`. `server/openapi.yaml` (écrit à la main, 3.0.3, v`0.1.0`, 15 chemins, servi sur `/api/openapi.yaml`) est un héritage pour Home Assistant : il n'est ni versionné ni contrôlé.
+
+| Changement | Nature | Version |
+| --- | --- | --- |
+| Nouvelle route, nouveau champ de réponse, paramètre ou champ d'entrée optionnel | additif | `API_MINOR` +1 |
+| Nouvelle valeur d'enum **en entrée** | additif | `API_MINOR` +1 |
+| Nouvelle valeur d'enum **en sortie** | additif seulement si Tailsa l'ignore proprement ; sinon incompatible | mineur ou majeur |
+| Suppression ou renommage de route ou de champ ; champ d'entrée devenu requis ; type, unité ou sémantique modifiés ; route restreinte (nouvelle authentification) | incompatible | `API_VERSION` +1, `API_MINOR` = 0 |
+| Champ déprécié encore servi | additif | inchangé |
+
+Procédure de bump : modifier la constante dans `contract.rs`, puis `UPDATE_OPENAPI=1 cargo test -p tesla-logger committed_openapi_json` (le test échoue tant que le fichier committé n'est pas régénéré), et indiquer le mineur dans la PR.
+
+Côté Tailsa (`src/api/version.ts`) : `API_VERSION` est le majeur parlé ; `API_MINOR` est la plus ancienne révision additive acceptée, à relever **dans le changement qui utilise une nouveauté**. Elle ne dépasse jamais le mineur de `api/openapi.json` (test).
+
+| Situation au démarrage (`/api/v1/info`) | Comportement |
+| --- | --- |
+| même majeur, `api_minor` ≥ `API_MINOR` | rien |
+| même majeur, `api_minor` < `API_MINOR` (champ absent = 0) | bandeau `role="status"`, l'application reste utilisable |
+| majeur différent | écran « Mise à jour nécessaire » (inchangé : l'app ne peut pas fonctionner) |
+
+Contrôle en CI (`tailsa-app/.github/workflows/contract.yml`, à chaque PR et chaque jour) : télécharge `server/openapi.json` de **tesla-rs `main`**, vérifie majeur et mineur, régénère les types, puis `typecheck` et `test`. Raisons de `main` : dépôt public (aucun secret), tesla-rs n'a pas de tags de release, et les images déployées du logger sortent de `main`. Il passe au rouge quand le logger a cassé ce que Tailsa utilise, **ou quand Tailsa utilise ce que `main` n'a pas encore** : l'ordre « back d'abord » est ainsi imposé par la CI.
+
+Autres règles :
+
+- Un changement incompatible se fait en deux temps (étendre puis contracter) : le back accepte l'ancien et le nouveau, le front passe au nouveau, puis un nouveau majeur retire l'ancien.
+- À l'intérieur d'un majeur, le back n'enlève rien : un front ancien (service worker, appli Android qui ouvre la même URL) doit continuer à marcher jusqu'à son rechargement.
+- Le front ignore les champs inconnus.
+
+### 15.5 Ordre de release
+
+| Cas | Ordre |
+| --- | --- |
+| Front seul | PR tailsa-app → CI verte (dont `contract`) → merge → `publish` → contrôle du candidat → go de Jean → digest sur l'hôte |
+| Back seul | PR tesla-rs → CI → merge → image `sha-…` → go de Jean → `up -d tesla-logger` |
+| Back + front, additif | back mergé et déployé **d'abord** ; `api:sync` ; PR front (relever `API_MINOR` si utilisé) ; merge ; publish ; déploiement |
+| Incompatible | étendre (back) → déployer ; front → déployer ; contracter (nouveau majeur) |
+
+Chaque déploiement garde son go explicite et sa sauvegarde (dump avant tout changement du logger ; un front seul ne touche pas la base).
+
+### 15.6 Ce qui change pour sysadmin
+
+| Avant | Après |
+| --- | --- |
+| `image: tesla-logger-tailsa:local` (build local depuis `web.lock`, contexte `tailsa/` avec `Dockerfile.tailsa` et `tailsa.Caddyfile`) | `image: ${TAILSA_WEB_IMAGE}` (digest ghcr) ; plus de build, plus de contexte `tailsa/` sur l'hôte |
+| `ports: "127.0.0.1:8096:80"` | `ports: "127.0.0.1:8096:8080"` |
+| conteneur root dans l'image, `read_only`, `cap_drop: [ALL]` | idem + `user: "10001:10001"` explicite, healthcheck |
+| `TAILSA_IMAGE` (défaut du compose du dépôt ; l'hôte écrit l'image en dur) | variable **`TAILSA_WEB_IMAGE`** dans `$P/.env`, sans valeur par défaut |
+| release front : `docker build`, tag de retour, `up -d tailsa` | `pull tailsa` + `up -d --no-deps tailsa` ; retour arrière = ancien digest |
+| `TESLA_DOMAIN` | inchangé, mais l'image refuse de démarrer s'il est vide ou invalide |
+| nginx (`proxy_pass http://127.0.0.1:8096`), routes logger, en-têtes | **inchangés** |
+
+Mise en place, une seule fois (go de Jean ; le `.env` est modifié par son propriétaire, jamais par un bot) :
+
+1. attendre le merge de tailsa-app#30 et un `publish` vert : le digest est dans le résumé du run (les images publiées avant ne démarrent pas) ;
+2. contrôler le candidat (15.3, étape 2) ;
+3. dump de sauvegarde, copie du compose et du `.env` ;
+4. compose : bloc `tailsa` (image, `user`, mapping 8080) ; `.env` : `TAILSA_WEB_IMAGE=…@sha256:…` ;
+5. `up -d --no-deps tailsa` ; vérifier `/`, `/version.json`, CSP unique, `/healthz`, `/api/v1/info` (via le logger), `docker ps` (healthy) ;
+6. garder `tesla-logger-tailsa:local` comme retour d'urgence : il écoute sur 80, donc rétablir aussi le mapping `8096:80` pour y revenir.
+
+### 15.7 Risques et questions ouvertes
+
+- **Ordre de merge** : `web.lock` pointe aujourd'hui vers une image `FROM scratch`. Une nouvelle installation (`install.sh`) lirait ce digest tant qu'un `web.lock` post-tailsa-app#30 n'est pas fusionné. Ordre : tailsa-app#30, PR `web.lock`, puis tesla-rs#120.
+- **Digests anciens** : aucune image `tailsa-web` publiée avant #30 ne démarre. À ne jamais coller dans `TAILSA_WEB_IMAGE`.
+- **Majeur différent = écran bloquant**, pas un simple avertissement (l'app ne peut pas marcher sur une API incompatible) : à confirmer. L'ordre « back d'abord » et les règles 15.4 doivent le rendre inatteignable.
+- **Tags flottants restants** dans le compose du dépôt : `caddy:2`, `postgres:17`, `alpine/socat`, et le logger en `latest` par défaut. Volontaire pour les correctifs de sécurité ; à épingler si Jean préfère (avec Dependabot docker pour le compose).
+- **404 sans CSP** : la réponse 404 du serveur statique (corps vide) ne porte pas les en-têtes ; identique à l'ancien sidecar.
+- **`openapi.yaml`** (héritage Home Assistant) : à geler, à générer ou à supprimer ; pour l'instant ni versionné ni contrôlé.
+- **Aucun détecteur automatique de changement incompatible** côté logger (type `oasdiff`) : la discipline de bump repose sur la revue ; le contrôle de types de Tailsa n'attrape que ce que Tailsa utilise. Suite possible : `oasdiff breaking` en CI tesla-rs, exigeant `API_VERSION`+1 quand le diff est incompatible.
+- **Le secret `TESLA_RS_WEBLOCK_TOKEN`** n'est plus nécessaire à un déploiement ; il ne sert qu'à la PR « testé ensemble ».

@@ -3177,8 +3177,9 @@ mod tests {
         }
         assert_eq!(
             source.observed.load(std::sync::atomic::Ordering::Relaxed),
-            0,
-            "fresh telemetry skips vehicle_data"
+            1,
+            "fresh telemetry skips vehicle_data, except one read of the charge schedules once the \
+             car sits plugged in (the failing read is not retried before the period)"
         );
         type ChargeRow = (
             chrono::DateTime<chrono::Utc>,

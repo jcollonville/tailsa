@@ -99,7 +99,7 @@ export class ScreenOverview extends Screen {
         position: relative;
         display: grid;
         grid-template-columns: minmax(0, 1fr);
-        min-height: 206px;
+        min-height: 137px;
       }
       a.where .map-layer {
         position: absolute;
@@ -131,10 +131,12 @@ export class ScreenOverview extends Screen {
         justify-items: end;
         justify-self: end;
         width: 74%;
-        min-height: 206px;
+        height: 137px;
       }
+      /* Sized by the height of the scene (16:7 picture), never wider than the 74% column: the
+         picture stays whole, on the right and at the bottom. */
       .side ts-car-image {
-        width: 100%;
+        width: min(100%, calc(137px * 16 / 7));
       }
       a.where:focus-visible {
         outline-offset: -3px;
@@ -490,9 +492,14 @@ export class ScreenOverview extends Screen {
           text-overflow: ellipsis;
           white-space: nowrap;
         }
-        a.where .scene,
+        a.where .scene {
+          min-height: 135px;
+        }
         .side {
-          min-height: 202px;
+          height: 135px;
+        }
+        .side ts-car-image {
+          width: min(100%, calc(135px * 16 / 7));
         }
       }
       @media (prefers-reduced-motion: reduce) {

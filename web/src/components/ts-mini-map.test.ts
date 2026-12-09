@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import "./ts-mini-map.js";
 import "../screens/screen-overview.js";
@@ -59,6 +61,23 @@ describe("overview: car over the basemap", () => {
     expect(side).toMatch(/align-content:\s*end/);
     expect(side).toMatch(/z-index:\s*1/);
     expect(ruleBody(css, "a.where .map-layer")).toMatch(/z-index:\s*0/);
+  });
+
+  it("keeps the scene a third shorter than before: 137 px, 135 px from 900 px", async () => {
+    const css = await cssOf("screen-overview");
+    expect(ruleBody(css, "a.where .scene")).toMatch(/min-height:\s*137px/);
+    expect(ruleBody(css, ".side")).toMatch(/height:\s*137px/);
+    const desktop = css.slice(css.indexOf("@media (min-width: 900px)"));
+    expect(desktop).toMatch(/a\.where \.scene\s*\{\s*min-height:\s*135px/);
+    expect(desktop).toMatch(/\.side\s*\{\s*height:\s*135px/);
+  });
+
+  it("sizes the car by the scene height so it stays whole, right and bottom aligned", () => {
+    // happy-dom drops min(); the stylesheet source keeps it.
+    const source = readFileSync(join(process.cwd(), "src/screens/screen-overview.ts"), "utf8");
+    expect(source).toMatch(/\.side ts-car-image \{\s*width: min\(100%, calc\(137px \* 16 \/ 7\)\);/);
+    const desktop = source.slice(source.indexOf("@media (min-width: 900px)"));
+    expect(desktop).toMatch(/\.side ts-car-image \{\s*width: min\(100%, calc\(135px \* 16 \/ 7\)\);/);
   });
 
   it("fades the basemap out to the right and to the bottom, with two intersected masks", async () => {

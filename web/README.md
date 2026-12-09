@@ -2,7 +2,7 @@
 
 Web interface of Tailsa, the self-hosted Tesla drive and charge archive (it replaced the former server-embedded console).
 It lives in `web/` of [jcollonville/tailsa](https://github.com/jcollonville/tailsa); it was imported from
-`jcollonville/tailsa-app` (to be archived) with its history.
+`jcollonville/tailsa-app` (now archived) with its history.
 
 Tailsa is a Lit + TypeScript single-page app. Its build is published as a standalone, hardened
 static server image (`ghcr.io/jcollonville/tailsa-web`, Caddy, uid 10001, port 8080) that is

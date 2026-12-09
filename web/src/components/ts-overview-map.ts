@@ -127,15 +127,18 @@ export class TsOverviewMap extends LitElement {
         line-height: 1.35;
         white-space: nowrap;
       }
+      /* A chevron whose base is on the dot's edge (8 px from the centre), turning about the
+         dot's centre. The dot and its ring are drawn over the base, so the two join. */
       .marker .heading {
         position: absolute;
-        left: -8px;
-        top: -31px;
-        width: 16px;
-        height: 15px;
+        left: -6px;
+        top: -16px;
+        width: 12px;
+        height: 8px;
         background: var(--ts-accent);
+        border-radius: 0;
         clip-path: polygon(50% 0, 100% 100%, 50% 70%, 0 100%);
-        transform-origin: 8px 31px;
+        transform-origin: 6px 16px;
         filter: drop-shadow(0 0 1px var(--ts-surface)) drop-shadow(0 0 1px var(--ts-surface));
       }
     `,

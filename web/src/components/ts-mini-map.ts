@@ -105,7 +105,7 @@ export class TsMiniMap extends LitElement {
         ? nothing
         : svg`<circle class="halo" cx=${cx} cy=${cy} r="15"></circle>
           ${typeof heading === "number" && Number.isFinite(heading)
-            ? svg`<path class="heading" d=${`M${String(cx)} ${(cy - 22).toFixed(1)} l7 13 l-7 -4 l-7 4 z`}
+            ? svg`<path class="heading" d=${`M${String(cx)} ${(cy - 15).toFixed(1)} l7 9 l-7 -2.7 l-7 2.7 z`}
                 transform=${`rotate(${String(Math.round(heading))} ${String(cx)} ${String(cy)})`}></path>`
             : nothing}
           <circle class="car" cx=${cx} cy=${cy} r="7"></circle>

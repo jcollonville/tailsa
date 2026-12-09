@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing, unsafeCSS, type PropertyValues } from "lit";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import mapCss from "maplibre-gl/dist/maplibre-gl.css?inline";
+import { roadLabel } from "../lib/road-label.js";
 import { markerPadding, markerTarget, type CarBox, type Padding } from "../lib/map-offset.js";
 import { shared } from "../theme/shared.js";
 import type { LngLat } from "./ts-route-map.js";
@@ -109,6 +110,23 @@ export class TsOverviewMap extends LitElement {
         border: 3px solid var(--ts-surface);
         box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ts-text) 55%, transparent), 0 1px 4px rgb(0 0 0 / 0.35);
       }
+      /* The label the basemap prints for the road under the car, as a chip below the dot. */
+      .road {
+        position: absolute;
+        left: 0;
+        top: 16px;
+        transform: translateX(-50%);
+        padding: 2px 8px;
+        border-radius: var(--ts-radius-pill);
+        background: var(--ts-surface);
+        border: 1px solid var(--ts-hairline);
+        box-shadow: var(--ts-shadow-1);
+        color: var(--ts-text);
+        font-size: var(--ts-text-xs);
+        font-weight: 650;
+        line-height: 1.35;
+        white-space: nowrap;
+      }
       .marker .heading {
         position: absolute;
         left: -8px;
@@ -128,6 +146,7 @@ export class TsOverviewMap extends LitElement {
     heading: { attribute: false },
     car: { attribute: false },
     failed: { state: true },
+    road: { state: true },
   };
 
   declare point: LngLat | null;
@@ -135,6 +154,8 @@ export class TsOverviewMap extends LitElement {
   /** Where the car image starts over the map, or null without a car image. */
   declare car: CarBox | null;
   declare failed: boolean;
+  /** Road label read from the tiles under the position, or null. */
+  declare road: string | null;
 
   /** Builds the map; replaced in tests. */
   createMap: (container: HTMLElement, options: MapOptions) => Promise<MapLibreMap> = maplibreMap;
@@ -152,6 +173,7 @@ export class TsOverviewMap extends LitElement {
     this.heading = null;
     this.car = null;
     this.failed = false;
+    this.road = null;
   }
 
   override render() {
@@ -162,6 +184,7 @@ export class TsOverviewMap extends LitElement {
           ? html`<span class="heading" style=${`transform: rotate(${String(Math.round(this.heading))}deg)`}></span>`
           : nothing}
         <span class="dot"></span>
+        ${this.road !== null ? html`<span class="road">${this.road}</span>` : nothing}
       </div>`;
   }
 
@@ -200,6 +223,9 @@ export class TsOverviewMap extends LitElement {
       map.on("error", (event) => {
         console.warn("tailsa: overview map error", event.error);
         if (!this.loaded) this.fail();
+      });
+      map.on("idle", () => {
+        this.readRoad();
       });
       map.on("move", () => {
         this.placeMarker();
@@ -242,6 +268,19 @@ export class TsOverviewMap extends LitElement {
     const padding: Padding = markerPadding(size, markerTarget(size, this.car));
     map.setPadding(padding);
     this.placeMarker();
+  }
+
+  /** Reads the label of the road under the marker from the rendered tiles. */
+  private readRoad() {
+    const map = this.map;
+    if (map === null || this.point === null || !this.loaded) return;
+    const at = map.project(this.point);
+    const reach = 20;
+    const features = map.queryRenderedFeatures([
+      [at.x - reach, at.y - reach],
+      [at.x + reach, at.y + reach],
+    ]);
+    this.road = roadLabel(features.map((feature) => ({ sourceLayer: feature.sourceLayer, properties: feature.properties })));
   }
 
   private placeMarker() {

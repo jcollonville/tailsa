@@ -164,6 +164,11 @@ export function updatedText(updatedAt: string | null | undefined, nowIso?: strin
   return t("live.updated", ago(updatedAt, nowIso));
 }
 
+/** « mis à jour à l'instant », to continue a status line after the state. */
+export function updatedInline(updatedAt: string | null | undefined, nowIso?: string): string {
+  return t("live.updatedInline", ago(updatedAt, nowIso));
+}
+
 export function monthFacts(month: Month): Fact[] {
   const facts: Fact[] = [
     { label: t("month.distance"), value: fmt.distance(month.distance_km) },

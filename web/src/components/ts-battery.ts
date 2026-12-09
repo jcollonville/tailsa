@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing } from "lit";
+import { batteryBar } from "../lib/battery-bar.js";
 import { cssom } from "../lib/cssom.js";
 import { LocaleController, t } from "../i18n/i18n.js";
 import { shared } from "../theme/shared.js";
@@ -29,6 +30,24 @@ export class TsBattery extends LitElement {
         border-radius: inherit;
         background: linear-gradient(90deg, color-mix(in srgb, var(--ts-accent) 70%, var(--ts-surface)), var(--ts-accent));
         transition: width 0.6s var(--ts-ease);
+      }
+      /* The car card: a slimmer bar, blue to violet, with a darker marker on a lighter hatching. */
+      .slim {
+        height: 8px;
+      }
+      .slim .fill {
+        background: linear-gradient(90deg, var(--ts-accent), var(--ts-chart-3));
+      }
+      .slim.low .fill {
+        background: var(--ts-danger);
+      }
+      .slim .limit {
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        margin-left: -1px;
+        border-radius: 0;
+        opacity: 0.85;
       }
       .low .fill {
         background: var(--ts-danger);
@@ -93,31 +112,33 @@ export class TsBattery extends LitElement {
     level: { type: Number },
     limit: { type: Number },
     charging: { type: Boolean },
+    slim: { type: Boolean },
   };
 
   declare level: number | null;
   declare limit: number | null;
   declare charging: boolean;
+  /** The card look: 8 px, blue to violet gradient. */
+  declare slim: boolean;
 
   constructor() {
     super();
     this.level = null;
     this.limit = null;
     this.charging = false;
+    this.slim = false;
   }
 
   override render() {
-    const level = this.level;
-    if (level === null || !Number.isFinite(level)) return nothing;
-    const pct = Math.min(100, Math.max(0, level));
-    const limit = this.limit;
+    const bar = batteryBar(this.level, this.limit);
+    if (this.level === null || bar === null) return nothing;
+    const pct = Math.min(100, Math.max(0, this.level));
     const tone = this.charging ? "charging" : pct <= 20 ? "low" : "";
-    const label = `${t("battery.label", Math.round(pct))}${limit !== null && limit > 0 && limit < 100 ? t("battery.limit", Math.round(limit)) : ""}${this.charging ? t("battery.charging") : ""}`;
-    const capped = limit !== null && limit > 0 && limit < 100;
-    return html`<div class=${`bar ${tone}`} role="img" aria-label=${label}>
-      ${capped ? html`<span class="reserve" ${cssom({ width: `${(100 - limit).toFixed(1)}%` })}></span>` : nothing}
-      <span class="fill" ${cssom({ width: `${Math.max(3, pct).toFixed(1)}%` })}></span>
-      ${capped ? html`<span class="limit" ${cssom({ left: `${limit.toFixed(1)}%` })}></span>` : nothing}
+    const label = `${t("battery.label", Math.round(pct))}${bar.limit !== null ? t("battery.limit", Math.round(bar.limit)) : ""}${this.charging ? t("battery.charging") : ""}`;
+    return html`<div class=${`bar ${tone}${this.slim ? " slim" : ""}`} role="img" aria-label=${label}>
+      ${bar.limit !== null ? html`<span class="reserve" ${cssom({ width: `${bar.reserve.toFixed(1)}%` })}></span>` : nothing}
+      <span class="fill" ${cssom({ width: `${bar.fill.toFixed(1)}%` })}></span>
+      ${bar.limit !== null ? html`<span class="limit" ${cssom({ left: `${bar.limit.toFixed(1)}%` })}></span>` : nothing}
     </div>`;
   }
 }

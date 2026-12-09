@@ -23,6 +23,7 @@ import {
   recentCharge,
   recentDrive,
   statusLabel,
+  updatedInline,
   updatedText,
 } from "../lib/describe.js";
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
@@ -68,19 +69,26 @@ export class ScreenOverview extends Screen {
     ...Screen.styles,
     formStyles,
     css`
+      /* The top card: the basemap with the car as a full-width header, then the address, the
+         state, the battery and, under a hairline, the cabin and three round buttons. */
       .car {
         display: grid;
-        gap: var(--ts-space-3);
-        padding: var(--ts-pad);
+        gap: 0;
+        padding: 0;
+        overflow: hidden;
         border-radius: var(--ts-radius-lg);
       }
-      /* The basemap fills the area behind the car, fading out to the right into the card; the car
-         (3/4 of the width, bottom-aligned) is drawn over it. The place is on the whole width below.
-         One link to the map page. */
+      .car .body {
+        display: grid;
+        gap: var(--ts-space-3);
+        padding: var(--ts-space-3) var(--ts-pad) var(--ts-pad);
+      }
+      /* The basemap fills the header, fading out to the right and to the bottom into the card; the
+         car (about 3/5 of the width, bottom-aligned) is drawn over it. One link to the map page. */
       a.where {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
-        gap: var(--ts-space-2) 0;
+        gap: var(--ts-space-3) 0;
         color: var(--ts-text);
         text-decoration: none;
       }
@@ -88,7 +96,7 @@ export class ScreenOverview extends Screen {
         position: relative;
         display: grid;
         grid-template-columns: minmax(0, 1fr);
-        min-height: 128px;
+        min-height: 172px;
       }
       a.where .map-layer {
         position: absolute;
@@ -98,11 +106,11 @@ export class ScreenOverview extends Screen {
         /* Two gradients, one to the right and one to the bottom, kept only where both are opaque. */
         -webkit-mask-image:
           linear-gradient(to right, #000 0%, #000 22%, rgb(0 0 0 / 0.55) 55%, transparent 88%),
-          linear-gradient(to bottom, #000 0%, #000 45%, rgb(0 0 0 / 0.55) 70%, transparent 95%);
+          linear-gradient(to bottom, #000 0%, #000 58%, rgb(0 0 0 / 0.55) 80%, transparent 100%);
         -webkit-mask-composite: source-in;
         mask-image:
           linear-gradient(to right, #000 0%, #000 22%, rgb(0 0 0 / 0.55) 55%, transparent 88%),
-          linear-gradient(to bottom, #000 0%, #000 45%, rgb(0 0 0 / 0.55) 70%, transparent 95%);
+          linear-gradient(to bottom, #000 0%, #000 58%, rgb(0 0 0 / 0.55) 80%, transparent 100%);
         mask-composite: intersect;
       }
       a.where .map-layer > * {
@@ -119,49 +127,30 @@ export class ScreenOverview extends Screen {
         align-content: end;
         justify-items: end;
         justify-self: end;
-        width: 75%;
-        min-height: 128px;
+        width: 62%;
+        min-height: 172px;
       }
       .side ts-car-image {
         width: 100%;
       }
-      a.where .label {
-        font-size: var(--ts-text-sm);
-        font-weight: 600;
-        line-height: 1.3;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
       a.where:focus-visible {
-        outline-offset: 4px;
-      }
-      .side .refresh {
-        position: absolute;
-        top: -6px;
-        right: -6px;
-        color: var(--ts-muted);
-      }
-      .side .refresh svg {
-        width: 20px;
-        height: 20px;
-      }
-      .side .refresh[aria-busy="true"] svg {
-        animation: spin 1s linear infinite;
-      }
-      @keyframes spin {
-        to {
-          transform: rotate(360deg);
-        }
+        outline-offset: -3px;
       }
       .caption {
         display: flex;
         align-items: baseline;
         justify-content: space-between;
         gap: var(--ts-space-3);
+        padding: 0 var(--ts-pad);
       }
       .caption .label {
         min-width: 0;
+        font-size: var(--ts-text-base);
+        font-weight: 700;
+        line-height: 1.3;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       .odo {
         display: block;
@@ -170,158 +159,156 @@ export class ScreenOverview extends Screen {
         font-size: var(--ts-text-xs);
         color: var(--ts-muted);
         font-variant-numeric: tabular-nums;
+        white-space: nowrap;
       }
       .status {
         display: flex;
         align-items: center;
-        gap: var(--ts-space-3);
-        padding: 10px 10px 10px 14px;
-        border-radius: var(--ts-radius);
-        background: var(--ts-surface-2);
+        flex-wrap: wrap;
+        gap: 0 var(--ts-space-2);
+        margin: 0;
+        color: var(--ts-muted);
+        font-size: var(--ts-text-sm);
       }
       .status .sig {
         display: inline-grid;
-        color: var(--ts-muted);
       }
       .status .sig svg {
-        width: 22px;
-        height: 22px;
-      }
-      .status .text {
-        flex: 1;
-        min-width: 0;
+        width: 18px;
+        height: 18px;
       }
       .status strong {
-        display: block;
-        font-weight: 650;
+        font-weight: 700;
       }
-      .status small {
-        display: block;
-        font-size: var(--ts-text-xs);
+      .status .when {
         color: var(--ts-muted);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
       }
-      .status.online,
-      .status.charging,
-      .status.plugged,
-      .status.driving {
-        background: var(--ts-charge-soft);
-      }
+      .status.online strong,
       .status.online .sig,
+      .status.charging strong,
       .status.charging .sig,
+      .status.plugged strong,
       .status.plugged .sig,
+      .status.driving strong,
       .status.driving .sig {
-        color: var(--ts-charge);
+        color: var(--ts-success);
       }
-      .status.offline,
-      .status.updating {
-        background: var(--ts-dc-soft);
-      }
+      .status.offline strong,
       .status.offline .sig,
+      .status.updating strong,
       .status.updating .sig {
-        color: var(--ts-dc);
+        color: var(--ts-warning);
       }
-      .quick {
-        display: flex;
-        gap: 6px;
+      .status.asleep strong,
+      .status.unknown strong {
+        color: var(--ts-text);
       }
-      .quick button {
-        width: 40px;
-        min-width: 40px;
-        min-height: 40px;
-        padding: 0;
-        border-radius: 50%;
-        background: var(--ts-surface);
-        color: var(--ts-muted);
-      }
-      .quick button svg {
-        width: 19px;
-        height: 19px;
-      }
-      .quick button.alert {
-        background: color-mix(in srgb, var(--ts-danger) 16%, var(--ts-surface));
-        color: var(--ts-danger);
-      }
-      .quick button.on {
-        background: color-mix(in srgb, var(--ts-dc) 18%, var(--ts-surface));
-        color: var(--ts-dc);
-      }
-      .quick button[aria-busy="true"] {
-        opacity: 0.6;
-      }
-      /* Cabin and climate on the left, battery on the right, above the bar. */
+      /* The level, large, on the left; the range on the right, above the bar. */
       .battery {
         display: flex;
         align-items: flex-end;
         justify-content: space-between;
         gap: var(--ts-space-3);
-        margin-top: var(--ts-space-1);
       }
-      .climate {
+      .soc {
+        display: flex;
+        align-items: baseline;
+        gap: 2px;
+        margin: 0;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+      }
+      .soc .num {
+        font-size: clamp(2.75rem, 2.2rem + 3vw, 3.5rem);
+        font-weight: 750;
+        letter-spacing: -0.04em;
+      }
+      .soc .pct {
+        font-size: var(--ts-text-lg);
+        font-weight: 650;
+        color: var(--ts-muted);
+      }
+      .soc.low .num {
+        color: var(--ts-danger);
+      }
+      .range {
+        display: grid;
+        justify-items: end;
+        margin: 0;
+        line-height: 1.25;
+        font-variant-numeric: tabular-nums;
+      }
+      .range strong {
+        font-size: var(--ts-text-lg);
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .range small {
+        font-size: var(--ts-text-xs);
+        color: var(--ts-muted);
+      }
+      .foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--ts-space-3);
+        padding-top: var(--ts-space-3);
+        border-top: 1px solid var(--ts-hairline);
+      }
+      .temps {
         display: flex;
         align-items: center;
         gap: var(--ts-space-2);
         min-width: 0;
+        color: var(--ts-muted);
+        font-size: var(--ts-text-sm);
+        line-height: 1.3;
+        font-variant-numeric: tabular-nums;
       }
-      .climate button {
-        width: 40px;
-        min-width: 40px;
-        min-height: 40px;
+      .temps > svg {
+        flex: none;
+        width: 20px;
+        height: 20px;
+      }
+      .temps .line {
+        display: block;
+        white-space: nowrap;
+      }
+      .temps .line strong {
+        font-weight: 700;
+        color: var(--ts-text);
+      }
+      .quick {
+        display: flex;
+        flex: none;
+        gap: var(--ts-space-2);
+      }
+      .quick button {
+        width: 44px;
+        min-width: 44px;
+        min-height: 44px;
         padding: 0;
         border-radius: 50%;
+        border-color: transparent;
         background: var(--ts-surface-2);
         color: var(--ts-muted);
         transition: background-color 0.2s var(--ts-ease), color 0.2s var(--ts-ease);
       }
-      .climate button svg {
+      .quick button svg {
         width: 20px;
         height: 20px;
       }
-      .climate button.on {
-        background: var(--ts-drive-soft);
-        color: var(--ts-drive);
-      }
-      .climate button[aria-busy="true"] {
-        opacity: 0.6;
-      }
-      .climate strong {
-        display: block;
-        font-weight: 600;
-        line-height: 1.15;
-        white-space: nowrap;
-        font-variant-numeric: tabular-nums;
-      }
-      .climate small {
-        display: block;
-        font-size: var(--ts-text-xs);
-        color: var(--ts-muted);
-        white-space: nowrap;
-      }
-      .climate small.on {
-        color: var(--ts-drive);
-      }
-      .soc {
-        display: grid;
-        justify-items: end;
-        margin: 0;
-      }
-      .soc strong {
-        font-size: clamp(1.75rem, 1.4rem + 2vw, 2.5rem);
-        font-weight: 650;
-        letter-spacing: -0.04em;
-        line-height: 1;
-        color: var(--ts-charge);
-        font-variant-numeric: tabular-nums;
-      }
-      .soc strong.low {
+      .quick button.alert {
+        background: color-mix(in srgb, var(--ts-danger) 16%, var(--ts-surface));
         color: var(--ts-danger);
       }
-      .soc small {
-        font-size: var(--ts-text-sm);
-        color: var(--ts-muted);
-        font-variant-numeric: tabular-nums;
+      /* Active (sentry on, climate running): peach tile, orange icon. */
+      .quick button.on {
+        background: var(--ts-dc-soft);
+        color: var(--ts-dc);
+      }
+      .quick button[aria-busy="true"] {
+        opacity: 0.6;
       }
       .live {
         display: grid;
@@ -520,7 +507,7 @@ export class ScreenOverview extends Screen {
         }
       }
       @media (prefers-reduced-motion: reduce) {
-        .climate button {
+        .quick button {
           transition: none;
         }
       }
@@ -813,21 +800,28 @@ export class ScreenOverview extends Screen {
                   ${typeof live.odometer_km === "number" ? html`<span class="odo">${fmt.distance(live.odometer_km)}</span>` : nothing}
                 </span>
               </a>
-              <div class=${`status ${car.status === "parked" ? "online" : car.status}`}>
-                <span class="sig" aria-hidden="true">${icon(STATUS_ICON[car.status])}</span>
-                <span class="text"><strong>${statusLabel(car.status)}</strong><small>${updatedText(car.updated_at)}</small></span>
-                ${this.quick(car)}
-              </div>
-              <div class="battery">
-                ${this.climate(car)}
-                <p class="soc">
-                  <span class="visually-hidden">${t("overview.battery")}</span>
-                  <strong class=${soc !== null && soc <= 20 ? "low" : ""}>${soc !== null ? fmt.percent(soc) : "—"}</strong>
-                  ${typeof car.range_km === "number" ? html`<small>${fmt.distance(car.range_km)}</small>` : nothing}
+              <div class="body">
+                <p class=${`status ${car.status === "parked" ? "online" : car.status}`}>
+                  <span class="sig" aria-hidden="true">${icon(STATUS_ICON[car.status])}</span>
+                  <strong>${statusLabel(car.status)}</strong>
+                  <span class="when"><span aria-hidden="true">· </span>${updatedInline(car.updated_at)}</span>
                 </p>
+                <div class="battery">
+                  <p class=${soc !== null && soc <= 20 ? "soc low" : "soc"}>
+                    <span class="visually-hidden">${t("overview.battery")}</span>
+                    <span class="num">${soc !== null ? number(soc, 0) : "—"}</span>${soc !== null ? html`<span class="pct">%</span>` : nothing}
+                  </p>
+                  ${typeof car.range_km === "number"
+                    ? html`<p class="range"><strong>${fmt.distance(car.range_km)}</strong><small>${t("overview.rangeCaption")}</small></p>`
+                    : nothing}
+                </div>
+                <ts-battery slim .level=${car.battery_pct ?? null} .limit=${car.limit_pct ?? null} .charging=${car.status === "charging"}></ts-battery>
+                ${this.liveFigures(car)}
+                <div class="foot">
+                  ${this.temps(car)}
+                  ${this.quick(car)}
+                </div>
               </div>
-              <ts-battery .level=${car.battery_pct ?? null} .limit=${car.limit_pct ?? null} .charging=${car.status === "charging"}></ts-battery>
-              ${this.liveFigures(car)}
             </section>
           </div>
           ${this.tiles(car, tz)}
@@ -915,66 +909,76 @@ export class ScreenOverview extends Screen {
     </ul>`;
   }
 
-  /** Doors and sentry next to the state: buttons when the user can send commands, indicators otherwise. */
-  /**
-   * Cabin and outside temperatures with the climate switch. The fan's colour follows
-   * `climate_on` as the car reports it (telemetry), refreshed by the live feed.
-   */
-  private climate(car: Summary) {
+  /** Cabin and outside temperatures, on two lines: the value in bold, what it is muted. */
+  private temps(car: Summary) {
     const live = car.live;
-    const on = live.climate_on === true;
-    const known = typeof live.climate_on === "boolean";
-    const inside = typeof live.inside_temp_c === "number" ? fmt.temperature(live.inside_temp_c) : null;
-    const outside = typeof live.outside_temp_c === "number" ? fmt.temperature(live.outside_temp_c) : null;
-    if (!known && inside === null && outside === null) return html`<span></span>`;
-    const temps = [inside ?? "—", outside].filter((part): part is string => part !== null).join(" / ");
-    const state = on ? t("overview.climateOn") : t("overview.climateOff");
-    const action: CommandName = on ? "climate_off" : "climate_on";
-    const label = t("overview.climateToggle", on ? t("ctl.climate.doOff") : t("ctl.climate.doOn"));
-    return html`<div class="climate">
-      ${this.canControl && known
-        ? html`<button type="button" class=${on ? "on" : ""} aria-pressed=${on ? "true" : "false"} aria-label=${label}
-            aria-busy=${this.sending === "climate" ? "true" : "false"} ?disabled=${this.sending !== ""}
-            @click=${(event: Event) => { this.requestQuick(event, "climate", action); }}>${icon("fan")}</button>`
-        : html`<button type="button" class=${on ? "on" : ""} aria-label=${`${t("ctl.climate")} · ${state}`} disabled>${icon("fan")}</button>`}
-      <span>
-        <strong><span aria-hidden="true">${temps}</span><span class="visually-hidden">${outside !== null ? t("overview.temps", inside ?? "—", outside) : temps}</span></strong>
-        <small class=${on ? "on" : ""}>${state}</small>
-      </span>
+    const lines: [string, string][] = [];
+    if (typeof live.inside_temp_c === "number") lines.push([fmt.temperature(live.inside_temp_c), t("overview.inside")]);
+    if (typeof live.outside_temp_c === "number") lines.push([fmt.temperature(live.outside_temp_c), t("overview.outside")]);
+    if (lines.length === 0) return html`<span></span>`;
+    return html`<div class="temps">
+      ${icon("thermometer")}
+      <span>${lines.map(([value, label]) => html`<span class="line"><strong>${value}</strong> ${label}</span>`)}</span>
     </div>`;
   }
 
+  /**
+   * Lock, sentry and climate: round toggle buttons that send the existing commands (unlock asks
+   * first) when the user can control the car, read-only indicators with a tooltip otherwise. A
+   * button is only there when the car reports its state. Pressed means locked, sentry on, climate on.
+   */
   private quick(car: Summary) {
     const live = car.live;
-    const items: { id: string; on: boolean; icon: IconName; label: string; action: CommandName; tone: string }[] = [];
+    const items: { id: string; cls: string; on: boolean; icon: IconName; name: string; state: string; action: CommandName; alert: boolean }[] = [];
     if (typeof live.locked === "boolean") {
       items.push({
         id: "lock",
+        cls: "lock",
         on: live.locked,
         icon: live.locked ? "lock" : "lock-open",
-        label: live.locked ? t("ctl.lock.on") : t("ctl.lock.off"),
+        name: t("overview.lockToggle"),
+        state: live.locked ? t("ctl.lock.on") : t("ctl.lock.off"),
         action: live.locked ? "unlock" : "lock",
-        tone: live.locked ? "" : "alert",
+        alert: !live.locked,
       });
     }
     if (typeof live.sentry === "boolean") {
       items.push({
         id: "sentry",
+        cls: "sentry",
         on: live.sentry,
         icon: "eye",
-        label: `${t("ctl.sentry")} · ${live.sentry ? t("ctl.sentry.on") : t("ctl.sentry.off")}`,
+        name: t("ctl.sentry"),
+        state: live.sentry ? t("ctl.sentry.on") : t("ctl.sentry.off"),
         action: live.sentry ? "sentry_off" : "sentry_on",
-        tone: live.sentry ? "on" : "",
+        alert: false,
+      });
+    }
+    if (typeof live.climate_on === "boolean") {
+      items.push({
+        id: "climate",
+        cls: "climate",
+        on: live.climate_on,
+        icon: "fan",
+        name: t("ctl.climate"),
+        state: live.climate_on ? t("ctl.climate.on") : t("ctl.climate.off"),
+        action: live.climate_on ? "climate_off" : "climate_on",
+        alert: false,
       });
     }
     if (items.length === 0) return nothing;
     return html`<div class="quick">
-      ${items.map((item) =>
-        this.canControl
-          ? html`<button type="button" class=${item.tone} aria-label=${`${item.label} — ${commandVerb(item.action)}`} aria-busy=${this.sending === item.id ? "true" : "false"}
+      ${items.map((item) => {
+        // The lock is pressed when locked, but it only turns red when it is not (never when on).
+        const cls = `${item.cls}${item.on && item.id !== "lock" ? " on" : ""}${item.alert ? " alert" : ""}`;
+        const tip = `${item.name} · ${item.state}`;
+        return this.canControl
+          ? html`<button type="button" class=${cls} aria-pressed=${item.on ? "true" : "false"} aria-label=${item.name}
+              title=${`${tip} — ${commandVerb(item.action)}`} aria-busy=${this.sending === item.id ? "true" : "false"}
               ?disabled=${this.sending !== ""} @click=${(event: Event) => { this.requestQuick(event, item.id, item.action); }}>${icon(item.icon)}</button>`
-          : html`<button type="button" class=${item.tone} aria-label=${item.label} disabled>${icon(item.icon)}</button>`,
-      )}
+          : html`<button type="button" class=${cls} aria-pressed=${item.on ? "true" : "false"} aria-label=${item.name}
+              title=${`${tip} (${t("overview.readOnly")})`} disabled>${icon(item.icon)}</button>`;
+      })}
     </div>`;
   }
 

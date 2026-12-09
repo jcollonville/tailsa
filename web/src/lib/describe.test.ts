@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { useLocaleForTests } from "../i18n/i18n.js";
 import { connection, summary } from "../test/fixtures.js";
+import { NNBSP } from "./format.js";
 import {
   autoWheelLabel,
   bytes,
@@ -16,6 +17,7 @@ import {
   settingValue,
   stepDetail,
   stepTitle,
+  updatedInline,
   wheelLabel,
 } from "./describe.js";
 
@@ -134,5 +136,17 @@ describe("carModelLabel", () => {
 
   it("does not mistake a different model sharing a prefix", () => {
     expect(carModelLabel({ model: "Model S", trim: "Model SX" })).toBe("Model S Model SX");
+  });
+});
+
+describe("updatedInline", () => {
+  const now = "2026-12-01T12:00:00Z";
+  it("says it in a sentence that continues the status line", () => {
+    expect(updatedInline("2026-12-01T11:59:50Z", now)).toBe("mis à jour à l'instant");
+    expect(updatedInline("2026-12-01T11:50:00Z", now)).toBe(`mis à jour il y a 10${NNBSP}min`);
+    expect(updatedInline(null, now)).toBe("mis à jour jamais");
+    useLocaleForTests("en");
+    expect(updatedInline("2026-12-01T11:59:50Z", now)).toBe("updated just now");
+    expect(updatedInline("2026-12-01T10:00:00Z", now)).toBe(`updated 2${NNBSP}h ago`);
   });
 });

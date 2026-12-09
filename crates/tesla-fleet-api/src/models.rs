@@ -349,6 +349,8 @@ pub struct VehicleData {
     pub charge_state: Option<ChargeState>,
     /// Charge schedules of the Tesla app. Absent on older firmware, or when the block is unreadable.
     pub charge_schedule_data: Option<ChargeScheduleData>,
+    /// The response had a `charge_schedule_data` block that could not be decoded.
+    pub charge_schedule_unreadable: bool,
     /// Cabin climate block.
     pub climate_state: Option<ClimateState>,
     /// Drive and location block.
@@ -371,7 +373,14 @@ impl VehicleData {
         let charge_state = take_optional(obj, "charge_state")?;
         // Taken out before the vehicle is read, so the raw block (with its positions) never lands
         // in the unknown fields. An unreadable block is dropped: it must not fail the whole poll.
-        let charge_schedule_data = take_optional(obj, "charge_schedule_data").ok().flatten();
+        let (charge_schedule_data, charge_schedule_unreadable) =
+            match obj.remove("charge_schedule_data") {
+                None | Some(Value::Null) => (None, false),
+                Some(block) => match serde_json::from_value(block) {
+                    Ok(data) => (Some(data), false),
+                    Err(_) => (None, true),
+                },
+            };
         let climate_state = take_optional(obj, "climate_state")?;
         let drive_state = take_optional(obj, "drive_state")?;
         let gui_settings = take_optional(obj, "gui_settings")?;
@@ -382,12 +391,27 @@ impl VehicleData {
             vehicle,
             charge_state,
             charge_schedule_data,
+            charge_schedule_unreadable,
             climate_state,
             drive_state,
             gui_settings,
             vehicle_config,
             vehicle_state,
         })
+    }
+}
+
+impl VehicleData {
+    /// Names (never contents) of top-level blocks that look like schedules but are not the one we
+    /// ask for, to see where Tesla put the schedules if `charge_schedule_data` is missing.
+    #[must_use]
+    pub fn other_schedule_blocks(&self) -> Vec<&str> {
+        self.vehicle
+            .additional
+            .keys()
+            .map(String::as_str)
+            .filter(|key| key.contains("schedule"))
+            .collect()
     }
 }
 
@@ -1358,6 +1382,40 @@ mod tests {
         .unwrap();
         assert!(data.charge_schedule_data.is_none());
         assert_eq!(data.charge_state.unwrap().battery_level, Some(55.0));
+    }
+
+    #[test]
+    fn an_absent_null_or_unreadable_schedule_block_is_told_apart() {
+        use super::ChargeScheduleData;
+        let decode = |block: &str| -> VehicleData {
+            serde_json::from_str(&format!(
+                r#"{{"id": 1, "vin": "TEST00000000VIN01"{block}}}"#
+            ))
+            .unwrap()
+        };
+        let absent = decode("");
+        assert!(absent.charge_schedule_data.is_none() && !absent.charge_schedule_unreadable);
+        let null = decode(r#", "charge_schedule_data": null"#);
+        assert!(null.charge_schedule_data.is_none() && !null.charge_schedule_unreadable);
+        let broken = decode(r#", "charge_schedule_data": {"charge_schedules": "nope"}"#);
+        assert!(broken.charge_schedule_data.is_none() && broken.charge_schedule_unreadable);
+        let empty = decode(r#", "charge_schedule_data": {"charge_schedules": []}"#);
+        assert_eq!(
+            empty.charge_schedule_data,
+            Some(ChargeScheduleData::default())
+        );
+        assert!(!empty.charge_schedule_unreadable);
+    }
+
+    #[test]
+    fn other_schedule_blocks_are_named_without_their_content() {
+        let data: VehicleData = serde_json::from_str(
+            r#"{"id": 1, "vin": "TEST00000000VIN01",
+                "charge_schedule_state": {"charge_schedules": [{"latitude": 0.0}]},
+                "something_else": 1}"#,
+        )
+        .unwrap();
+        assert_eq!(data.other_schedule_blocks(), vec!["charge_schedule_state"]);
     }
 
     #[test]

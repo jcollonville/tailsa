@@ -205,9 +205,9 @@ pub(crate) struct Observation {
     pub off_peak_charging_enabled: Option<bool>,
     /// Minutes after midnight on the car's local clock.
     pub off_peak_hours_end_time: Option<i32>,
-    /// Start windows of the app's charge schedules, from a live read. `Some(empty)` when the read
-    /// found none; `None` when the observation did not ask (telemetry, resting state).
-    pub charge_windows: Option<Vec<crate::charge_schedule::ChargeWindow>>,
+    /// What a live read said about the app's charge schedules: the schedules, or that the block
+    /// was missing. `None` when the observation did not ask (telemetry, resting state).
+    pub charge_schedules: Option<crate::charge_schedule::ScheduleOutcome>,
     pub tpms_pressure_fl: Option<f64>,
     pub tpms_pressure_fr: Option<f64>,
     pub tpms_pressure_rl: Option<f64>,
@@ -297,7 +297,7 @@ impl Observation {
             scheduled_departure_time: None,
             off_peak_charging_enabled: None,
             off_peak_hours_end_time: None,
-            charge_windows: None,
+            charge_schedules: None,
             tpms_pressure_fl: None,
             tpms_pressure_fr: None,
             tpms_pressure_rl: None,

@@ -12,6 +12,11 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   puck is used on the location page (large map) and on the drawn fallback mini-map.
 
 ### Fixed
+- Server: every read of the charge schedules is now logged the same way, whichever poll brought it
+  (`INFO charge schedules read`: `total`, `enabled`, `start_windows`; counts only), and a
+  `vehicle_data` answer **without** the `charge_schedule_data` block is a `WARN` and no longer
+  counts as "read, no schedule": it is retried after 30 min, then 1 h, 2 h, 4 h at most, instead
+  of waiting 4 h. A read that fails is retried after 30 min too.
 - Server: the planned charge time ("Prévue à HH:MM" under "Branchée") now follows the charge
   schedules of the Tesla app. Since firmware 2024.26 they live in `charge_schedule_data`, and the
   legacy `scheduled_charging_*` fields stay `Off`, so nothing was shown. The poll now asks for

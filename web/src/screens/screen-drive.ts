@@ -121,12 +121,14 @@ export class ScreenDrive extends Screen {
     // A finished drive does not change by itself; never disturb a form being typed in.
     if (quiet && (this.editing || (this.load.state === "ready" && this.load.data.end_at))) return;
     const id = this.drive;
-    if (!quiet) this.load = { state: "loading" };
-    const load = await this.fetch((api) => api.drive(id, 600));
+    if (!quiet) this.load = this.seed(`drive:${String(id)}`);
+    const seeded = this.load.state === "ready";
+    if (!quiet && this.load.state === "ready") this.announceTitle(this.heading(this.load.data, localTimeZone()));
+    const load = await this.fetch((api) => api.drive(id, 600), `drive:${String(id)}`);
     if (id !== this.drive) return;
-    this.load = this.settle(this.load, load, quiet);
+    this.load = this.settle(this.load, load, quiet || seeded);
     if (load.state === "ready") this.cursor = Math.min(this.cursor, Math.max(0, load.data.series.length - 1));
-    if (!quiet && load.state === "ready") this.announceTitle(this.heading(load.data, localTimeZone()));
+    if (!quiet && !seeded && load.state === "ready") this.announceTitle(this.heading(load.data, localTimeZone()));
   }
 
   private heading(drive: DriveDetail, timeZone: string): string {

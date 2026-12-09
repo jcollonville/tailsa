@@ -71,13 +71,15 @@ export class ScreenLocation extends Screen {
   async refresh(options: RefreshOptions = {}) {
     const quiet = options.quiet === true;
     const vehicle = this.vehicle;
-    if (!quiet) this.load = { state: "loading" };
+    if (!quiet) this.load = this.seed(`location:${String(vehicle)}`);
+    const seeded = this.load.state === "ready";
+    if (!quiet && seeded) this.announceTitle(t("location.title"));
     this.beginRead();
-    const read = await this.fetch((api) => api.location(vehicle));
+    const read = await this.fetch((api) => api.location(vehicle), `location:${String(vehicle)}`);
     if (vehicle !== this.vehicle) return;
     const load = read.state === "ready" ? { ...read, data: patchLocation(read.data, this.pushedDuringRead) } : read;
-    this.load = this.settle(this.load, load, quiet);
-    if (!quiet) this.announceTitle(t("location.title"));
+    this.load = this.settle(this.load, load, quiet || seeded);
+    if (!quiet && !seeded) this.announceTitle(t("location.title"));
   }
 
   override render() {

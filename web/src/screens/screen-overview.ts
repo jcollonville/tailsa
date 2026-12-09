@@ -7,6 +7,7 @@ import "../components/ts-mini-map.js";
 import "../components/ts-overview-map.js";
 import { centreShift, markerTarget, type CarBox, type Size } from "../lib/map-offset.js";
 import { cssom } from "../lib/cssom.js";
+import { remember, remembered } from "./reads.js";
 import { t } from "../i18n/i18n.js";
 import { duration, fmt, number, unit } from "../lib/format.js";
 import { patchLocation, patchSummary, type Pushed } from "../lib/live-patch.js";
@@ -617,17 +618,32 @@ export class ScreenOverview extends Screen {
   async refresh(options: RefreshOptions = {}) {
     const quiet = options.quiet === true;
     const vehicle = this.vehicle;
+    let early: string | null = null;
+    if (!quiet) {
+      // Back on the page: the last card and position at once, then the reads again behind them.
+      this.load = this.seed(`summary:${String(vehicle)}`);
+      const api = this.api;
+      const known = api === null ? undefined : (remembered(api, `where:${String(vehicle)}`) as Location | null | undefined);
+      if (known !== undefined) this.where = known;
+      if (this.load.state === "ready") {
+        early = updatedText(this.load.data.updated_at);
+        this.announceTitle(carName(this.load.data), early);
+      }
+    }
+    const seeded = !quiet && this.load.state === "ready";
     this.beginRead();
-    const [read] = await Promise.all([this.fetch((api) => api.summary(vehicle)), this.loadWhere(vehicle)]);
+    const [read] = await Promise.all([this.fetch((api) => api.summary(vehicle), `summary:${String(vehicle)}`), this.loadWhere(vehicle)]);
     if (vehicle !== this.vehicle) return;
     // What was pushed while the read ran is newer than its answer.
     const load = read.state === "ready" ? { ...read, data: patchSummary(read.data, this.pushedDuringRead) } : read;
     if (!quiet) void this.checkControls(vehicle);
-    this.load = this.settle(this.load, load, quiet);
+    this.load = this.settle(this.load, load, quiet || seeded);
     if (load.state === "ready") {
       const updated = updatedText(load.data.updated_at);
       if (quiet) this.announceSubtitle(updated);
-      else this.announceTitle(carName(load.data), updated);
+      else if (seeded) {
+        if (updated !== early) this.announceSubtitle(updated);
+      } else this.announceTitle(carName(load.data), updated);
       // The bar names the car with the model the server describes (trim included).
       const car = load.data;
       const model = carModelLabel(car);
@@ -772,11 +788,13 @@ export class ScreenOverview extends Screen {
     if (api === null) return;
     try {
       const where = await api.location(vehicle);
+      remember(api, `where:${String(vehicle)}`, where);
       if (vehicle === this.vehicle) this.where = patchLocation(where, this.pushedDuringRead);
-    } catch {
+    } catch (error) {
       // Unknown position (404) or a failed read: the drawn mini-map is shown. A signed-out
       // session is reported by the summary read.
       if (vehicle === this.vehicle) this.where = null;
+      if (error instanceof ApiError && error.status === 404) remember(api, `where:${String(vehicle)}`, null);
     }
   }
 

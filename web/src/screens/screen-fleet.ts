@@ -26,9 +26,13 @@ export class ScreenFleet extends Screen {
   async refresh(options: RefreshOptions = {}) {
     const quiet = options.quiet === true;
     const ids = this.vehicles.map((vehicle) => vehicle.id);
-    const load = await this.fetch((api) => Promise.all(ids.map((id) => api.summary(id))));
-    this.load = this.settle(this.load, load, quiet);
-    if (!quiet) this.announceTitle(t("fleet.title"));
+    const key = `fleet:${ids.join(",")}`;
+    if (this.load.state !== "ready") this.load = this.seed(key);
+    const seeded = !quiet && this.load.state === "ready";
+    if (seeded) this.announceTitle(t("fleet.title"));
+    const load = await this.fetch((api) => Promise.all(ids.map((id) => api.summary(id))), key);
+    this.load = this.settle(this.load, load, quiet || seeded);
+    if (!quiet && !seeded) this.announceTitle(t("fleet.title"));
   }
 
   override render() {

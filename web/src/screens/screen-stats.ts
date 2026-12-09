@@ -81,7 +81,10 @@ export class ScreenStats extends Screen {
     const quiet = options.quiet === true;
     const route = this.route;
     if (route === null) return;
-    if (!quiet) this.load = { state: "loading" };
+    const key = `stats:${href(route)}`;
+    if (!quiet) this.load = this.seed(key);
+    const seeded = this.load.state === "ready";
+    if (!quiet && seeded) this.announceTitle(t("stats.title"));
     const load = await this.fetch(async (api) => {
       const [series, bins, quality] = await Promise.all([
         api.series(route.vehicle, route.period, route.count),
@@ -89,10 +92,10 @@ export class ScreenStats extends Screen {
         api.quality(route.vehicle),
       ]);
       return { buckets: series.buckets, bins, quality };
-    });
+    }, key);
     if (route !== this.route) return;
-    this.load = this.settle(this.load, load, quiet);
-    if (!quiet) this.announceTitle(t("stats.title"));
+    this.load = this.settle(this.load, load, quiet || seeded);
+    if (!quiet && !seeded) this.announceTitle(t("stats.title"));
   }
 
   override render() {

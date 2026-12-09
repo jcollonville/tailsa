@@ -625,3 +625,19 @@ describe("<tailsa-app> connection banner", () => {
   });
 });
 
+
+describe("<tailsa-app> and what the screens remember", () => {
+  it("forgets it when the session is lost, so the next user never sees it", async () => {
+    const { remember, remembered } = await import("../screens/reads.js");
+    history.replaceState(null, "", "/v/1");
+    const api = fakeApi();
+    const el = document.createElement("tailsa-app");
+    el.liveFeed = () => ({ start: () => undefined, stop: () => undefined });
+    el.api = api;
+    document.body.append(el);
+    await settle(el);
+    remember(api, "location:1", { secret: true });
+    el.dispatchEvent(new CustomEvent("ts-auth-required", { bubbles: true, composed: true }));
+    expect(remembered(api, "location:1")).toBeUndefined();
+  });
+});

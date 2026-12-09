@@ -3,6 +3,7 @@ import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { ApiError, AuthRequiredError, type Api } from "../api/client.js";
 import { LocaleController, t } from "../i18n/i18n.js";
 import { shared } from "../theme/shared.js";
+import { forgetReads, remember, remembered } from "./reads.js";
 
 export type Load<T> = { state: "loading" } | { state: "ready"; data: T } | { state: "error"; message: string };
 
@@ -52,9 +53,24 @@ export const screenStyles = css`
   :host {
     display: block;
   }
+  /* A page that replaces another fades in instead of popping in (the header and bars stay put). */
+  @media (prefers-reduced-motion: no-preference) {
+    :host {
+      animation: screen-in 140ms ease-out;
+    }
+  }
+  @keyframes screen-in {
+    from {
+      opacity: 0;
+    }
+  }
   h1 {
     font-size: var(--ts-text-2xl);
     margin: 0 0 var(--ts-space-4);
+  }
+  /* First load only: keeps the page's height so nothing below jumps when the content arrives. */
+  .loading {
+    min-height: 60vh;
   }
   h2 {
     font-size: var(--ts-text-lg);
@@ -228,6 +244,8 @@ export abstract class Screen extends LitElement {
     this.notice = "";
     try {
       await work(api);
+      // What the screens remembered may be out of date now (a trashed drive, a changed setting).
+      forgetReads(api);
       this.notice = success;
       return null;
     } catch (error) {
@@ -289,11 +307,24 @@ export abstract class Screen extends LitElement {
     return previous.state === "error" && previous.message === next.message ? previous : next;
   }
 
-  protected async fetch<T>(work: (api: Api) => Promise<T>): Promise<Load<T>> {
+  /**
+   * First state of a non-quiet read: what the last visit read under `key` (shown at once, the
+   * read goes on behind it), or the loading state on a first visit.
+   */
+  protected seed<T>(key: string): Load<T> {
+    const api = this.api;
+    const hit = api === null ? undefined : (remembered(api, key) as T | undefined);
+    return hit === undefined ? { state: "loading" } : { state: "ready", data: hit };
+  }
+
+  /** `key`: remember the answer for the next visit (see `seed`). */
+  protected async fetch<T>(work: (api: Api) => Promise<T>, key?: string): Promise<Load<T>> {
     const api = this.api;
     if (api === null) return { state: "loading" };
     try {
-      return { state: "ready", data: await work(api) };
+      const data = await work(api);
+      if (key !== undefined) remember(api, key, data);
+      return { state: "ready", data };
     } catch (error) {
       if (error instanceof AuthRequiredError) {
         this.dispatchEvent(new CustomEvent("ts-auth-required", { bubbles: true, composed: true }));
@@ -313,7 +344,7 @@ export abstract class Screen extends LitElement {
   }
 
   protected show<T>(load: Load<T>, title: string, view: (data: T) => TemplateResult): TemplateResult {
-    if (load.state === "loading") return html`<h1>${title}</h1><p role="status">${t("common.loading")}</p>`;
+    if (load.state === "loading") return html`<h1>${title}</h1><p class="loading" role="status">${t("common.loading")}</p>`;
     if (load.state === "error") return html`<h1>${title}</h1><p class="notice alert" role="alert">${load.message}</p>`;
     return html`${this.liveError === "" ? nothing : html`<p class="notice alert" role="alert">${this.liveError}</p>`}${view(load.data)}`;
   }

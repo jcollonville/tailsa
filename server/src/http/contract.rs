@@ -251,7 +251,9 @@ pub(crate) struct SummaryJson {
     pub place: Option<PlaceJson>,
     /// Last time the car reported data.
     pub updated_at: Option<String>,
-    /// Same-origin official render, absent when there is none.
+    /// Same-origin car PNG (`/api/v1/vehicles/{id}/car.png`), always set for a
+    /// visible vehicle. Official Tesla render when available, else the embedded
+    /// silhouette (`?v=placeholder`).
     pub image_url: Option<String>,
     /// Projected mini-map; no coordinates leave the server.
     pub mini_map: super::viz::MiniMapModel,
@@ -316,11 +318,13 @@ pub(crate) async fn summary(
         super::commands::control_ages(&app.inner.db, id),
     );
     let age_s = ages.map_err(|_| ApiError::Internal)?;
-    let image_url = car
-        .look
-        .render
-        .as_ref()
-        .map(|spec| format!("/api/v1/vehicles/{id}/car.png?v={}", spec.version()));
+    let image_url = Some(match car.look.render.as_ref() {
+        Some(spec) => format!("/api/v1/vehicles/{id}/car.png?v={}", spec.version()),
+        None => format!(
+            "/api/v1/vehicles/{id}/car.png?v={}",
+            super::render::PLACEHOLDER_VERSION
+        ),
+    });
     Ok(Json(SummaryJson {
         id,
         vin,

@@ -262,6 +262,10 @@ async fn summary_describes_the_car_for_the_overview() {
     assert!(body["mini_map"].get("label").is_none(), "{body}");
     assert_eq!(body["month"]["drives"], 0);
     assert_eq!(body["month"]["distance_km"], 0.0);
+    assert_eq!(
+        body["image_url"],
+        format!("/api/v1/vehicles/{id}/car.png?v=placeholder")
+    );
     // Values and codes only: no sentence leaves the server.
     for word in ["Garée", "Portes", "Verrouill", "\u{202f}km"] {
         assert!(!body.to_string().contains(word), "{word}: {body}");

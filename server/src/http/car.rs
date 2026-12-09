@@ -3,8 +3,8 @@
 
 //! Model, paint and the official render for a vehicle card.
 //!
-//! There is no drawn silhouette. The card shows the official render when one
-//! exists, and a text placeholder otherwise.
+//! The card shows the official Tesla render when one exists. Otherwise
+//! `car.png` serves the embedded generic silhouette PNG.
 
 use super::render::Spec;
 

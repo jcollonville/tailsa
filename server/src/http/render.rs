@@ -14,7 +14,8 @@
 //!
 //! Only combinations known to render are requested. The compositor answers an
 //! unknown paint with HTTP 200 and a car without a body, so unknown paints,
-//! Cybertruck, and any failed fetch are not shown. The card uses a text placeholder.
+//! Cybertruck, a disabled fetch, and any failed fetch fall back to an embedded
+//! generic silhouette PNG (`PLACEHOLDER_PNG`) instead of 404.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -38,6 +39,11 @@ const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
 const MEMORY_SLOTS: usize = 32;
 const RETRY_AFTER_REJECTION: Duration = Duration::from_secs(24 * 3600);
 const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(300);
+
+/// Generic sedan silhouette when no official Tesla render is available.
+pub(crate) const PLACEHOLDER_PNG: &[u8] = include_bytes!("../../assets/car-placeholder.png");
+/// Stable `?v=` token for summary `image_url` when serving the placeholder.
+pub(crate) const PLACEHOLDER_VERSION: &str = "placeholder";
 
 /// Paints that render on each body, by Tesla option code. Names are the Fleet API
 /// `exterior_color` values with case and punctuation removed, plus a few aliases.
@@ -483,6 +489,26 @@ fn previewed(spec: Spec, wheel: Option<&str>) -> Option<Spec> {
     Some(spec.with_choice(Some(code)))
 }
 
+/// Official Tesla PNG for `id`, or the embedded placeholder when none is available.
+///
+/// `Err(())` means `?wheel=` is not offered for this body (HTTP 400).
+async fn car_png_bytes(
+    app: &AppState,
+    id: i64,
+    wheel: Option<&str>,
+) -> Result<Vec<u8>, ()> {
+    let Some(spec) = super::overview::render_spec(app, id).await else {
+        return Ok(PLACEHOLDER_PNG.to_vec());
+    };
+    let Some(spec) = previewed(spec, wheel) else {
+        return Err(());
+    };
+    Ok(match app.inner.car_renders.get(&spec).await {
+        Some(bytes) => (*bytes).clone(),
+        None => PLACEHOLDER_PNG.to_vec(),
+    })
+}
+
 /// `GET /v/{id}/car.png`: the cached render for a car the session may see.
 pub(super) async fn car_png(
     State(app): State<AppState>,
@@ -496,16 +522,10 @@ pub(super) async fn car_png(
     if !page.vehicles.iter().any(|vehicle| vehicle.id == id) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let Some(spec) = super::overview::render_spec(&app, id).await else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let Some(spec) = previewed(spec, preview.wheel.as_deref()) else {
+    let Ok(bytes) = car_png_bytes(&app, id, preview.wheel.as_deref()).await else {
         return (StatusCode::BAD_REQUEST, UNKNOWN_WHEEL).into_response();
     };
-    let Some(bytes) = app.inner.car_renders.get(&spec).await else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let mut response = (*bytes).clone().into_response();
+    let mut response = bytes.into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
     headers.insert(
@@ -517,8 +537,9 @@ pub(super) async fn car_png(
 
 /// `GET /api/v1/vehicles/{id}/car.png`: the same cached render, for a read token.
 ///
-/// `{id}` is the numeric vehicle id. A missing picture, a disabled render
-/// service, or a failed fetch is the JSON `404` used by the other API routes.
+/// `{id}` is the numeric vehicle id. When no official picture is available
+/// (disabled renders, unknown paint, failed fetch), the embedded placeholder
+/// PNG is returned. Unknown or inaccessible vehicles still use JSON `404`.
 pub(super) async fn api_car_png(
     State(app): State<AppState>,
     headers: HeaderMap,
@@ -528,14 +549,9 @@ pub(super) async fn api_car_png(
     if !super::vehicle_visible(id) {
         return Err(super::ApiError::NotFound);
     }
-    let Some(spec) = super::overview::render_spec(&app, id).await else {
-        return Err(super::ApiError::NotFound);
-    };
-    let spec = previewed(spec, preview.wheel.as_deref())
-        .ok_or(super::ApiError::BadRequest(UNKNOWN_WHEEL))?;
-    let Some(bytes) = app.inner.car_renders.get(&spec).await else {
-        return Err(super::ApiError::NotFound);
-    };
+    let bytes = car_png_bytes(&app, id, preview.wheel.as_deref())
+        .await
+        .map_err(|_| super::ApiError::BadRequest(UNKNOWN_WHEEL))?;
     let etag = entity_tag(&bytes);
     if not_modified(&headers, &etag) {
         return Ok((
@@ -547,7 +563,7 @@ pub(super) async fn api_car_png(
         )
             .into_response());
     }
-    let mut response = (*bytes).clone().into_response();
+    let mut response = bytes.into_response();
     let out = response.headers_mut();
     out.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
     out.insert(header::ETAG, etag);
@@ -768,8 +784,9 @@ mod tests {
         let (again, _, _) = fetch(&state, &format!("/v/{}/car.png", known.0), &cookie).await;
         assert_eq!(again, StatusCode::OK);
 
-        let (status, _, _) = fetch(&state, &format!("/v/{}/car.png", plain.0), &cookie).await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _, body) = fetch(&state, &format!("/v/{}/car.png", plain.0), &cookie).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, super::PLACEHOLDER_PNG);
         let (status, _, _) = fetch(&state, &format!("/v/{}/car.png", known.0), "").await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
 
@@ -977,12 +994,9 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-        assert_eq!(
-            headers.get(header::CONTENT_TYPE).unwrap(),
-            "application/json"
-        );
-        assert_eq!(body, br#"{"error":"not found"}"#);
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get(header::CONTENT_TYPE).unwrap(), "image/png");
+        assert_eq!(body, super::PLACEHOLDER_PNG);
 
         let (status, _, body) = api(
             &state,
@@ -1020,7 +1034,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn api_render_is_404_when_renders_are_disabled() {
+    async fn api_serves_placeholder_when_renders_are_disabled() {
         let Some(db) = crate::test_util::TestDb::migrated("car-render-off").await else {
             return;
         };
@@ -1046,12 +1060,9 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-        assert_eq!(body, br#"{"error":"not found"}"#);
-        assert_eq!(
-            headers.get(header::CONTENT_TYPE).unwrap(),
-            "application/json"
-        );
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get(header::CONTENT_TYPE).unwrap(), "image/png");
+        assert_eq!(body, super::PLACEHOLDER_PNG);
         let listed =
             String::from_utf8(api(&state, "/api/v1/vehicles", Some(token), None).await.2).unwrap();
         assert!(listed.contains("\"car_render\":false"), "{listed}");

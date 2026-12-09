@@ -34,10 +34,9 @@ describe("overview", () => {
     const car = root.querySelector("section.car");
     expect(car).not.toBeNull();
     expect(car?.querySelector("a.where")?.getAttribute("href")).toBe("/v/1/location");
-    // Parked (the fixture): no address line under the mini-map; the odometer sits under the car.
+    // Parked (the fixture): no address line under the mini-map; no odometer on the card.
     expect(car?.querySelector("a.where .label")).toBeNull();
-    expect(car?.querySelector(".side > .odo")).not.toBeNull();
-    expect(car?.querySelector(".odo")?.textContent).toMatch(/21\s?370/);
+    expect(car?.querySelector(".odo")).toBeNull();
     expect(car?.querySelector(".status strong")).not.toBeNull();
     expect(car?.querySelector(".battery .soc .num")?.textContent).toBe("75");
     expect(car?.querySelector("ts-battery")).not.toBeNull();
@@ -626,7 +625,7 @@ const fake = (live: Record<string, unknown>, top: Record<string, unknown> = {}) 
 describe("top card, as the mockup", () => {
   const text = (el: Element | null | undefined) => el?.textContent.replace(/\s+/g, " ").trim() ?? "";
 
-  it("stacks header and odometer under the car, status, battery, bar, then the footer (no address parked)", async () => {
+  it("stacks header, status, battery, bar, then the footer (no address parked, no odometer)", async () => {
     const { root } = await mount("screen-overview", {
       api: fakeApi({ summary: fake({ odometer_km: 59357, inside_temp_c: 14.8, outside_temp_c: 11.5 }, { battery_pct: 77, range_km: 378, limit_pct: 90 }) }),
       vehicle: 1,
@@ -641,8 +640,7 @@ describe("top card, as the mockup", () => {
       expect((order[i - 1] as Element).compareDocumentPosition(order[i] as Element) & Node.DOCUMENT_POSITION_FOLLOWING, String(i)).toBeTruthy();
     }
     expect(card?.querySelector(".caption")).toBeNull();
-    expect(text(card?.querySelector(".side .odo"))).toMatch(/^59\s?357\skm$/);
-    expect(card?.querySelector(".caption .odo")).toBeNull();
+    expect(card?.querySelector(".odo")).toBeNull();
     expect(text(card?.querySelector(".soc .num"))).toBe("77");
     expect(text(card?.querySelector(".soc .pct"))).toBe("%");
     expect(text(card?.querySelector(".range strong"))).toMatch(/^378\skm$/);
@@ -754,7 +752,7 @@ describe("climate switch on the car card", () => {
   });
 });
 
-describe("overview top card: odometer under the car, address in the speed frame while driving", () => {
+describe("overview top card: address in the speed frame while driving", () => {
   const summaryWith = (status: string, speed?: number) => (id: number) =>
     Promise.resolve({
       ...summary(id),
@@ -790,13 +788,12 @@ describe("overview top card: odometer under the car, address in the speed frame 
     expect(card?.textContent).not.toContain("Maison");
   });
 
-  it("puts the odometer in the header, right under the car image, not in the address row", async () => {
+  it("shows only the car image in the header side, with no odometer", async () => {
     const withImage = (id: number) => summaryWith("driving")(id).then((car) => ({ ...car, image_url: "/renders/test-car.svg" }));
     const { root } = await mount("screen-overview", { api: fakeApi({ summary: withImage }), vehicle: 1 });
     const side = root.querySelector("a.where .scene .side");
     const children = [...(side?.children ?? [])].map((child) => child.tagName.toLowerCase());
-    expect(children).toEqual(["ts-car-image", "span"]);
-    expect(side?.querySelector(".odo")?.textContent).toMatch(/59\s?405\skm/);
-    expect(root.querySelector(".caption .odo")).toBeNull();
+    expect(children).toEqual(["ts-car-image"]);
+    expect(root.querySelector(".odo")).toBeNull();
   });
 });

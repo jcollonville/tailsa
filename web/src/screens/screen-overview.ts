@@ -99,7 +99,7 @@ export class ScreenOverview extends Screen {
         position: relative;
         display: grid;
         grid-template-columns: minmax(0, 1fr);
-        min-height: 172px;
+        min-height: 206px;
       }
       a.where .map-layer {
         position: absolute;
@@ -130,28 +130,14 @@ export class ScreenOverview extends Screen {
         align-content: end;
         justify-items: end;
         justify-self: end;
-        width: 62%;
-        min-height: 172px;
+        width: 74%;
+        min-height: 206px;
       }
       .side ts-car-image {
         width: 100%;
       }
       a.where:focus-visible {
         outline-offset: -3px;
-      }
-      /* Just under the car, right-aligned with it; a chip of the card's colour keeps it readable
-         over the basemap in both themes. */
-      .odo {
-        display: block;
-        justify-self: end;
-        margin: 2px 0 0;
-        padding: 0 5px;
-        border-radius: var(--ts-radius-pill);
-        background: color-mix(in srgb, var(--ts-surface) 82%, transparent);
-        font-size: var(--ts-text-xs);
-        color: var(--ts-text);
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
       }
       .status {
         display: flex;
@@ -506,7 +492,7 @@ export class ScreenOverview extends Screen {
         }
         a.where .scene,
         .side {
-          min-height: 168px;
+          min-height: 202px;
         }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -818,7 +804,6 @@ export class ScreenOverview extends Screen {
   override render() {
     return this.show(this.load, t("overview.title"), (car) => {
       const v = this.vehicle;
-      const live = car.live;
       const tz = localTimeZone();
       const model = carModelLabel(car);
       const soc = typeof car.battery_pct === "number" ? Math.round(car.battery_pct) : null;
@@ -831,15 +816,11 @@ export class ScreenOverview extends Screen {
         <div class="layout">
           <div class="stack">
             <section class="card car" aria-label=${carName(car)}>
-              <a class="where" href=${href({ name: "location", vehicle: v })}
-                aria-label=${[t("overview.location"), typeof live.odometer_km === "number" ? fmt.distance(live.odometer_km) : ""]
-                  .filter((part) => part !== "")
-                  .join(" · ")}>
+              <a class="where" href=${href({ name: "location", vehicle: v })} aria-label=${t("overview.location")}>
                 <span class="scene" aria-hidden="true">
                   <span class="map-layer">${this.basemap(car)}</span>
                   <span class="side">
                     ${car.image_url ? html`<ts-car-image src=${car.image_url} alt=""></ts-car-image>` : nothing}
-                    ${typeof live.odometer_km === "number" ? html`<span class="odo">${fmt.distance(live.odometer_km)}</span>` : nothing}
                   </span>
                 </span>
               </a>

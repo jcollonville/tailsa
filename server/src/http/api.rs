@@ -883,9 +883,9 @@ pub(crate) struct VehicleJson {
     pub charger_power_kw: Option<f64>,
     pub last_poll_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
-    /// Official render can be fetched at `/api/v1/vehicles/{id}/car.png`.
-    /// False when renders are disabled or this model and paint have no picture.
-    /// A true value can still 404 if Tesla's fetch fails.
+    /// Official Tesla render may be fetched at `/api/v1/vehicles/{id}/car.png`.
+    /// False when renders are disabled or this model and paint have no official
+    /// picture; `car.png` then serves the embedded placeholder silhouette.
     #[sqlx(default)]
     pub car_render: bool,
     /// What the car declares, and the wheel picked in Settings: both shape the render.

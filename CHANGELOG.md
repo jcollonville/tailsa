@@ -5,6 +5,12 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### Changed
+- Web: the position marker of the overview is now a shared puck (`ts-heading-puck`): a blue dot with
+  a white ring and, drawn on top of the dot and the halo, a white navigation arrow (Google Maps
+  style) turned to the heading. The small chevron that peeked out above the dot is gone. The same
+  puck is used on the location page (large map) and on the drawn fallback mini-map.
+
 ### Fixed
 - Web: the heading arrow of the overview marker now touches the position dot (its base is on the
   dot's edge, 8 px from the centre; it used to float 8 px away) and is smaller (12 x 8 px). The

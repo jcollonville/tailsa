@@ -87,7 +87,7 @@ export class ScreenLocation extends Screen {
       const osm = `https://www.openstreetmap.org/?mlat=${String(where.latitude)}&mlon=${String(where.longitude)}#map=17/${String(where.latitude)}/${String(where.longitude)}`;
       return html`<div class="stack">
         <div class="layout">
-          <ts-route-map .point=${point} label=${t("location.title")}></ts-route-map>
+          <ts-route-map .point=${point} .heading=${where.heading_deg ?? null} label=${t("location.title")}></ts-route-map>
           <div class="stack">
             <div class="place">
               <span class="tile drive" aria-hidden="true">${icon("map-pin")}</span>

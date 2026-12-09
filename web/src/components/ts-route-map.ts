@@ -1,4 +1,5 @@
-import { LitElement, css, html, unsafeCSS, type PropertyValues } from "lit";
+import "./ts-heading-puck.js";
+import { LitElement, css, html, nothing, unsafeCSS, type PropertyValues } from "lit";
 import { LocaleController, t } from "../i18n/i18n.js";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import mapCss from "maplibre-gl/dist/maplibre-gl.css?inline";
@@ -86,6 +87,9 @@ export class TsRouteMap extends LitElement {
         position: absolute;
         inset: 0;
       }
+      ts-heading-puck.puck {
+        visibility: hidden;
+      }
       .fallback {
         position: absolute;
         inset: 0;
@@ -143,6 +147,7 @@ export class TsRouteMap extends LitElement {
     // points, so that only a different route repaints everything and re-fits the map.
     route: { attribute: false, hasChanged: (value: LngLat[], old: LngLat[] | undefined) => !sameLine(value, old) },
     point: { attribute: false },
+    heading: { attribute: false },
     cursor: { attribute: false },
     label: {},
     failed: { state: true },
@@ -150,6 +155,8 @@ export class TsRouteMap extends LitElement {
 
   declare route: LngLat[];
   declare point: LngLat | null;
+  /** Compass heading of the car at `point`, drawn by the puck when given (location page). */
+  declare heading: number | null | undefined;
   /** Position of the shared map/curves cursor. Moving it never re-fits the map. */
   declare cursor: LngLat | null;
   declare label: string;
@@ -171,6 +178,7 @@ export class TsRouteMap extends LitElement {
     this.route = [];
     this.point = null;
     this.cursor = null;
+    this.heading = undefined;
     this.label = t("map.label");
     this.failed = false;
   }
@@ -181,6 +189,9 @@ export class TsRouteMap extends LitElement {
       ${empty || this.failed
         ? html`<p class="fallback muted">${empty ? t("map.noPosition") : t("map.failed")}</p>`
         : html`<div class="map"></div>`}
+      ${this.heading !== undefined && this.point !== null && !this.failed
+        ? html`<ts-heading-puck class="puck" .heading=${this.heading}></ts-heading-puck>`
+        : nothing}
     </div>`;
   }
 
@@ -193,6 +204,16 @@ export class TsRouteMap extends LitElement {
     if (this.map === null || !this.ready) return;
     if (changed.has("route") || changed.has("point")) this.paint(this.map, true);
     else if (changed.has("cursor")) this.paintCursor(this.map);
+  }
+
+  /** Puts the HTML puck on the pixel MapLibre gives for the car's position. */
+  private placePuck() {
+    const map = this.map;
+    const puck = this.renderRoot.querySelector<HTMLElement>("ts-heading-puck.puck");
+    if (map === null || puck === null || this.point === null || !this.ready) return;
+    const at = map.project(this.point);
+    puck.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)`;
+    puck.style.visibility = "visible";
   }
 
   override disconnectedCallback() {
@@ -210,6 +231,9 @@ export class TsRouteMap extends LitElement {
       map.on("load", () => {
         this.ready = true;
         this.paint(map, true);
+      });
+      map.on("move", () => {
+        this.placePuck();
       });
       this.map = map;
       this.media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
@@ -302,7 +326,7 @@ export class TsRouteMap extends LitElement {
             { kind: "start", at: first },
             { kind: "end", at: last },
           ]
-        : this.point !== null
+        : this.point !== null && this.heading === undefined
           ? [{ kind: "end", at: this.point }]
           : [];
     map.addSource("ends", {
@@ -329,6 +353,7 @@ export class TsRouteMap extends LitElement {
       },
     });
     this.paintCursor(map);
+    this.placePuck();
     if (!fit) return;
     if (line.length >= 2 && first !== undefined) {
       let west = first[0];

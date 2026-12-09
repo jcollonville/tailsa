@@ -38,7 +38,7 @@ describe("<ts-heading-puck>", () => {
 
   it.each([0, 90, 225, 359])("turns the arrow by %i° clockwise", async (heading) => {
     const el = await mount("ts-heading-puck", { heading });
-    expect(el.shadowRoot?.querySelector<HTMLElement>(".arrow")?.getAttribute("style")).toContain(`rotate(${heading}deg)`);
+    expect(el.shadowRoot?.querySelector(".arrow g")?.getAttribute("transform")).toBe(`rotate(${heading} 12 12)`);
   });
 
   it("draws no arrow when the heading is unknown", async () => {

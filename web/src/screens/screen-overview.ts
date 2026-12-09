@@ -6,6 +6,7 @@ import "../components/ts-car-image.js";
 import "../components/ts-mini-map.js";
 import "../components/ts-overview-map.js";
 import { centreShift, markerTarget, type CarBox, type Size } from "../lib/map-offset.js";
+import { cssom } from "../lib/cssom.js";
 import { t } from "../i18n/i18n.js";
 import { duration, fmt, number, unit } from "../lib/format.js";
 import { patchLocation, patchSummary, type Pushed } from "../lib/live-patch.js";
@@ -731,7 +732,7 @@ export class ScreenOverview extends Screen {
       return html`<ts-mini-map
         .model=${car.mini_map}
         place=${car.place?.name ?? ""}
-        style=${this.fallbackShift(car)}
+        ${cssom(this.fallbackShift(car))}
         aria-hidden="true"
       ></ts-mini-map>`;
     }
@@ -749,10 +750,10 @@ export class ScreenOverview extends Screen {
    * The drawn mini-map is centred on the car; when the car image covers that centre, shift the
    * drawing to the same target point as the basemap marker.
    */
-  private fallbackShift(car: Summary): string {
-    if (!car.image_url || this.carBox === null || this.sceneSize === null) return "";
+  private fallbackShift(car: Summary): Record<string, string> {
+    if (!car.image_url || this.carBox === null || this.sceneSize === null) return {};
     const shift = centreShift(this.sceneSize, markerTarget(this.sceneSize, this.carBox));
-    return `translate: ${shift.x.toFixed(1)}px ${shift.y.toFixed(1)}px`;
+    return { translate: `${shift.x.toFixed(1)}px ${shift.y.toFixed(1)}px` };
   }
 
   private point: [number, number] | null = null;

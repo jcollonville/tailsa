@@ -35,7 +35,10 @@ use crate::units::{miles_to_km, speed_to_kmh};
 /// Signals the logger asks the car to stream when telemetry is configured.
 ///
 /// Numeric fields carry a `minimum_delta` so a parked car does not publish on
-/// every sample. `DetailedChargeState` and the charge-schedule fields from the
+/// every sample. A field is sent only when its value changed and its `interval_seconds`
+/// elapsed, so the interval is the longest the screens can lag behind the car: one second for
+/// the speed and the gear, three for the position, five to ten for the charge and the
+/// readings (the car also batches what it sends in 500 ms buckets). `DetailedChargeState` and the charge-schedule fields from the
 /// plugged-in status are included. `ChargeState` stays for older firmware.
 /// `Odometer`, `Soc`, `RatedRange` and `IdealBatteryRange` are re-sent every five minutes: the car only
 /// publishes a change, so a reconnect or a logger restart would otherwise leave
@@ -109,31 +112,31 @@ pub(crate) fn subscription(
     use tesla_fleet_telemetry::FleetTelemetryConfig;
     let ca = crate::telemetry_config::ca_chain_pem(ca_pem);
     let config = FleetTelemetryConfig::builder(hostname, port, ca)
-        .field_with("DetailedChargeState", pace(60, None, Some(900)))
-        .field_with("ChargeState", pace(60, None, Some(900)))
-        .field_with("Gear", pace(5, None, Some(60)))
+        .field_with("DetailedChargeState", pace(5, None, Some(900)))
+        .field_with("ChargeState", pace(5, None, Some(900)))
+        .field_with("Gear", pace(1, None, Some(60)))
         .field_with("Location", pace(3, Some(5.0), None))
-        .field_with("Odometer", pace(60, Some(0.1), Some(300)))
-        .field_with("Soc", pace(60, Some(1.0), Some(300)))
-        .field_with("RatedRange", pace(60, Some(0.5), Some(300)))
-        .field_with("IdealBatteryRange", pace(60, Some(0.5), Some(300)))
-        .field_with("VehicleSpeed", pace(10, Some(1.0), None))
-        .field_with("ChargeLimitSoc", pace(300, Some(1.0), None))
+        .field_with("Odometer", pace(10, Some(0.1), Some(300)))
+        .field_with("Soc", pace(10, Some(1.0), Some(300)))
+        .field_with("RatedRange", pace(10, Some(0.5), Some(300)))
+        .field_with("IdealBatteryRange", pace(10, Some(0.5), Some(300)))
+        .field_with("VehicleSpeed", pace(1, Some(1.0), None))
+        .field_with("ChargeLimitSoc", pace(10, Some(1.0), None))
         .field_with("ScheduledChargingStartTime", pace(300, None, Some(3600)))
         .field_with("ScheduledChargingMode", pace(300, None, Some(3600)))
         .field_with("ScheduledDepartureTime", pace(300, None, Some(3600)))
-        .field_with("ChargePortLatch", pace(60, None, Some(900)))
-        .field_with("ChargingCableType", pace(60, None, Some(900)))
-        .field_with("FastChargerType", pace(60, None, Some(900)))
-        .field_with("ChargePortDoorOpen", pace(60, None, Some(900)))
-        .field_with("TimeToFullCharge", pace(300, Some(0.1), None))
-        .field_with("ACChargingPower", pace(60, Some(0.5), None))
-        .field_with("DCChargingPower", pace(60, Some(0.5), None))
-        .field_with("DCChargingEnergyIn", pace(60, Some(0.1), Some(300)))
+        .field_with("ChargePortLatch", pace(10, None, Some(900)))
+        .field_with("ChargingCableType", pace(10, None, Some(900)))
+        .field_with("FastChargerType", pace(10, None, Some(900)))
+        .field_with("ChargePortDoorOpen", pace(10, None, Some(900)))
+        .field_with("TimeToFullCharge", pace(30, Some(0.1), None))
+        .field_with("ACChargingPower", pace(5, Some(0.5), None))
+        .field_with("DCChargingPower", pace(5, Some(0.5), None))
+        .field_with("DCChargingEnergyIn", pace(10, Some(0.1), Some(300)))
         .field_with("PackVoltage", pace(60, Some(2.0), None))
         .field_with("PackCurrent", pace(10, Some(5.0), None))
-        .field_with("InsideTemp", pace(60, Some(0.5), Some(120)))
-        .field_with("OutsideTemp", pace(60, Some(0.5), Some(120)))
+        .field_with("InsideTemp", pace(10, Some(0.5), Some(120)))
+        .field_with("OutsideTemp", pace(10, Some(0.5), Some(120)))
         // Installed firmware (`vehicle_state.car_version` on a poll). Re-sent
         // after a reconnect: an OTA often lands while the car is offline, and
         // fresh telemetry otherwise suppresses `vehicle_data`.
@@ -143,7 +146,7 @@ pub(crate) fn subscription(
     let config = CONTROL_FIELDS
         .iter()
         .fold(config, |config, name| {
-            config.field_with(name, pace(5, None, Some(900)))
+            config.field_with(name, pace(1, None, Some(900)))
         })
         .build()
         .map_err(|err| AppError::message(err.to_string()))?;
@@ -973,7 +976,7 @@ mod tests {
         );
         assert!(!fields.contains_key("SoftwareUpdateVersion"));
         assert!(fields.contains_key("FastChargerType"));
-        assert_eq!(fields["FastChargerType"].interval_seconds, 60);
+        assert_eq!(fields["FastChargerType"].interval_seconds, 10);
         assert_eq!(fields["FastChargerType"].minimum_delta, None);
         assert_eq!(fields["FastChargerType"].resend_interval_seconds, Some(900));
         // Drive energy is the rated range used times the car's efficiency; the
@@ -988,7 +991,7 @@ mod tests {
         // and re-sent every two minutes so a held reading stays under
         // `temps::MAX_AGE`.
         for name in ["InsideTemp", "OutsideTemp"] {
-            assert_eq!(fields[name].interval_seconds, 60, "{name}");
+            assert_eq!(fields[name].interval_seconds, 10, "{name}");
             assert_eq!(fields[name].minimum_delta, Some(0.5), "{name}");
             let resend = fields[name].resend_interval_seconds.unwrap_or(u32::MAX);
             assert!(
@@ -2094,6 +2097,45 @@ mod control_state_tests {
         }
     }
 
+    /// What the screens show live must not wait on the car's own pacing: each field is sent at
+    /// most this often, on change (Tesla bills streamed signals, 150 000 per USD, and sends a
+    /// field only when its value changed and its interval elapsed).
+    #[test]
+    fn displayed_live_fields_are_streamed_at_short_intervals() {
+        let request = subscription(
+            "logger.example",
+            4443,
+            "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n",
+            &["TEST00000000VIN01".to_owned()],
+        )
+        .unwrap();
+        let fields = &request.config.fields;
+        for (name, longest) in [
+            ("VehicleSpeed", 1),
+            ("Gear", 1),
+            ("Location", 3),
+            ("DetailedChargeState", 5),
+            ("ChargeState", 5),
+            ("ACChargingPower", 5),
+            ("DCChargingPower", 5),
+            ("Soc", 10),
+            ("RatedRange", 10),
+            ("IdealBatteryRange", 10),
+            ("Odometer", 10),
+            ("DCChargingEnergyIn", 10),
+            ("ChargeLimitSoc", 10),
+            ("InsideTemp", 10),
+            ("OutsideTemp", 10),
+            ("TimeToFullCharge", 30),
+        ] {
+            let seconds = fields[name].interval_seconds;
+            assert!(
+                (1..=longest).contains(&seconds),
+                "{name} is sent at most every {seconds} s, expected {longest} s or less"
+            );
+        }
+    }
+
     #[test]
     fn the_subscription_streams_every_control_state_without_a_deadband() {
         let request = subscription(
@@ -2108,7 +2150,7 @@ mod control_state_tests {
             let field = fields
                 .get(name)
                 .unwrap_or_else(|| panic!("{name} is not subscribed"));
-            assert!((5..=10).contains(&field.interval_seconds), "{name}");
+            assert_eq!(field.interval_seconds, 1, "{name}");
             assert_eq!(field.minimum_delta, None, "{name}");
             assert_eq!(field.resend_interval_seconds, Some(900), "{name}");
         }

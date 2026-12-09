@@ -9,12 +9,12 @@ credited in the changelog unless you prefer otherwise.
 
 ## Supported versions
 
-Only the latest release of `tesla-logger` and the `ghcr.io/jcollonville/tesla-logger`
+Only the latest release of `tailsa-server` and the `ghcr.io/jcollonville/tailsa-server`
 image receive security fixes.
 
 ## Scope
 
-In scope: the `tesla-logger` server, its Docker image, and the library crates in
+In scope: the `tailsa-server` server, the `tailsa-web` image, its Docker image, and the library crates in
 `crates/`. Out of scope: Tesla's own services, and deployments that expose the
 logger without TLS or with `TRUSTED_PROXIES` set to networks that are not under
 the operator's control.

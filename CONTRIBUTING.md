@@ -35,7 +35,7 @@ cd tailsa
 
 ## Stack de dev
 
-`dev/up.sh` démarre Postgres 17 (conteneur `tesla-logger-dev-db`, **port hôte 55432**, pas 5432), compile `tailsa-server`, lance le serveur sur `127.0.0.1:4000`, et Vite sur `http://localhost:5173` (hot reload, proxy HTTP vers l'API ; les WebSockets ne passent pas, le live bascule sur le polling).
+`dev/up.sh` démarre Postgres 17 (conteneur `tailsa-dev-db`, **port hôte 55432**, pas 5432), compile `tailsa-server`, lance le serveur sur `127.0.0.1:4000`, et Vite sur `http://localhost:5173` (hot reload, proxy HTTP vers l'API ; les WebSockets ne passent pas, le live bascule sur le polling).
 
 Ctrl-C arrête le serveur et Vite. Le conteneur Postgres reste (données dans `.dev/pgdata`), sauf `STOP_DB_ON_EXIT=true`.
 
@@ -53,7 +53,7 @@ Comptes de démo (réinitialisés à chaque seed ; VIN préfixés `DEVSEED` uniq
 - mot de passe `tailsa-dev-password`
 - 2e étape : un code `dev-code-01` … `dev-code-10` (à usage unique jusqu'au prochain seed)
 
-`up.sh` injecte des identifiants Tesla factices et pointe `TESLA_LOGGER_ENV_FILE` vers un fichier inexistant : rien n'est envoyé à Tesla, tout `.env` du dépôt est ignoré. Pour lancer le binaire à la main, copier [`server/.env.example`](server/.env.example) vers `server/.env` (gitignoré) et le remplir. Ne pas commiter `.env`, `*.pem`, `*.key`, ni de fichiers de tokens.
+`up.sh` injecte des identifiants Tesla factices et pointe `TAILSA_ENV_FILE` vers un fichier inexistant : rien n'est envoyé à Tesla, tout `.env` du dépôt est ignoré. Pour lancer le binaire à la main, copier [`server/.env.example`](server/.env.example) vers `server/.env` (gitignoré) et le remplir. Ne pas commiter `.env`, `*.pem`, `*.key`, ni de fichiers de tokens.
 
 ### Postgres des tests
 
@@ -118,22 +118,22 @@ Le projet s'appelle **Tailsa** (pas de « tesla » dans les noms de produit). D�
 
 | Dossier | Composant | Artefact |
 | --- | --- | --- |
-| `server/` | crate et binaire `tailsa-server` | image `ghcr.io/jcollonville/tailsa-server` (+ `tesla-logger` pendant la transition) |
+| `server/` | crate et binaire `tailsa-server` | image `ghcr.io/jcollonville/tailsa-server` |
 | `web/` | `tailsa-web` | image `ghcr.io/jcollonville/tailsa-web` |
 | `app/` | `tailsa-app` : `app/android/` (TWA) ; `app/ios/` plus tard, avec son propre workflow | APK/AAB signés |
 | `ha/` | `@jcollonville/tailsa-ha` (composants Home Assistant, ex-`ui/`) | tarball, release `ha-v*` |
 
 L'intégration Home Assistant (HACS) reste dans `jcollonville/ha-tesla-logger` : HACS exige `custom_components/` et `hacs.json` à la racine d'un dépôt.
 
-**Inchangés volontairement** (état persistant ou enregistrement externe) : base, rôle et utilisateur Postgres `tesla_logger`, volumes Compose (`logger-data`, `postgres`, `caddy-*`), nom du service Compose `tesla-logger` (conteneur, DNS interne, commandes `docker compose … tesla-logger`), utilisateur `logger` (uid 10001) de l'image, cookie `__Host-tl_session`, préfixe MQTT `tesla_logger` et identifiants de découverte Home Assistant `tesla_logger_<vin>_…`, client MQTT `tesla-logger`, chemins OAuth (`/auth/callback`), sel de chiffrement des jetons (`tesla-logger-tok1`), application Tesla, domaine, clés partenaire, variables d'exécution `TESLA_*` et `TESLA_LOGGER_UI_PASSWORD`, `TESLA_LOGGER_ENV_FILE`, arg de build `TESLA_LOGGER_REVISION`, éléments `tl-*` et jetons CSS `--tl-*`, domaine HA `tesla_logger`, crates `tesla-*` (API Tesla).
+**Inchangés volontairement** (état persistant ou enregistrement externe) : base, rôle et utilisateur Postgres `tesla_logger` (et noms des dumps `tesla_logger-*.dump`), clés de volumes Compose (`logger-data`, `postgres`, `caddy-*` : Compose les nomme `<projet>_<clé>`, indépendamment des services), cookie `__Host-tl_session`, préfixe MQTT `tesla_logger` et identifiants de découverte Home Assistant `tesla_logger_<vin>_…`, chemins OAuth (`/auth/callback`), sel de chiffrement des jetons (`tesla-logger-tok1`), application Tesla, domaine, clés partenaire, variables `TESLA_*` (API Tesla et réglages), éléments `tl-*` et jetons CSS `--tl-*`, domaine HA `tesla_logger`, crates `tesla-*` (API Tesla), mot de passe par défaut de la base de dev (fixé à l'initdb).
 
-**Renommés avec compatibilité** : `TESLA_LOGGER_VERSION` → `TAILSA_SERVER_VERSION` (l'ancien nom reste lu par le compose et `install.sh`) ; binaire `tesla-logger` → `tailsa-server` (lien `tesla-logger` dans l'image) ; image publiée sous les deux noms. Le filtre de journaux suit le nom du crate : `RUST_LOG=…tesla_logger=debug` devient `tailsa_server=debug`.
+**Renommés sans compatibilité** (plus aucun alias) : image `ghcr.io/jcollonville/tailsa-server` seule ; binaire `tailsa-server` seul ; services Compose `tailsa-server` et `tailsa-web` ; `.env` : `TAILSA_SERVER_VERSION` (ex-`TESLA_LOGGER_VERSION`), `TAILSA_ADMIN_PASSWORD` (ex-`TESLA_LOGGER_UI_PASSWORD`), `TAILSA_ENV_FILE` (ex-`TESLA_LOGGER_ENV_FILE`) ; les anciennes clés présentes déclenchent un WARN au démarrage. Arg de build `TAILSA_REVISION`, utilisateur `tailsa` (uid 10001 inchangé), client MQTT `tailsa-server`, émetteur TOTP `Tailsa`, conteneur de dev `tailsa-dev-db`. Filtre de journaux : `RUST_LOG=…tailsa_server=debug`.
 
 ## Tailsa (`web/`) : déploiement indépendant et version d'API
 
 Tailsa vit dans `web/` (importé de `jcollonville/tailsa-app` avec son historique, `git subtree`) : SPA Lit + TypeScript, `web/Dockerfile`, `web/docker/` (Caddyfile, entrypoint, `check-sidecar.sh`), application Android TWA dans `app/android/`. `ui/` reste le paquet npm des composants Home Assistant.
 
-Le serveur ne sert pas l'UI. Le front de production est l'image `ghcr.io/jcollonville/tailsa-web` (serveur statique autonome et durci, publiée par [`.github/workflows/web-image.yml`](.github/workflows/web-image.yml)), déployée telle quelle par le service Compose `tailsa`, **épinglée par digest** dans `TAILSA_WEB_IMAGE` (`.env` de l'hôte, sans valeur par défaut). Une release front = changer ce digest et `docker compose up -d tailsa` ; retour arrière = le digest précédent. En local, `dev/up.sh` (mode `vite`) sert `web/`.
+Le serveur ne sert pas l'UI. Le front de production est l'image `ghcr.io/jcollonville/tailsa-web` (serveur statique autonome et durci, publiée par [`.github/workflows/web-image.yml`](.github/workflows/web-image.yml)), déployée telle quelle par le service Compose `tailsa-web`, **épinglée par digest** dans `TAILSA_WEB_IMAGE` (`.env` de l'hôte, sans valeur par défaut). Une release front = changer ce digest et `docker compose up -d tailsa-web` ; retour arrière = le digest précédent. En local, `dev/up.sh` (mode `vite`) sert `web/`.
 
 Contrat : `web/` n'a pas de copie de l'OpenAPI. `npm run api:check` régénère `web/src/api/schema.d.ts` depuis `server/openapi.json` **du même commit** (aucune différence admise) et vérifie majeur et mineur contre `web/src/api/version.ts`. Un changement d'API côté serveur doit donc régénérer `schema.d.ts` dans la même PR (`cd web && npm run api:generate`), et la CI web tourne dès que `server/openapi.json` change.
 
@@ -159,7 +159,7 @@ Les autres jobs sont sautés. Le job **`ci-ok`** tourne toujours : rouge si un j
 
 Un push de branche ou une PR ne publie rien. Sur `main`, chaque image n'est publiée que par les commits qui la touchent (filtres `paths` du workflow ; les tags `v*` publient toujours les deux) :
 
-- [`image.yml`](.github/workflows/image.yml) → `ghcr.io/jcollonville/tailsa-server`, et pendant la transition sous l'ancien nom `ghcr.io/jcollonville/tesla-logger` (même digest, mêmes tags, deux signatures) (`server/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `.dockerignore`) ;
+- [`image.yml`](.github/workflows/image.yml) → `ghcr.io/jcollonville/tailsa-server` (`server/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `.dockerignore`) ;
 - [`web-image.yml`](.github/workflows/web-image.yml) → `ghcr.io/jcollonville/tailsa-web` (`web/**` sauf `web/e2e/**`, `web/docs/**`, `*.md`) ; tags `main`, `<sha complet>` sans préfixe, `X.Y.Z` sur `v*` ; digest d'index dans le résumé du run.
 
 Conséquence : `tailsa-server:sha-<sha>` n'existe que pour un commit qui change le serveur, `tailsa-web:<sha>` que pour un commit qui change le front.

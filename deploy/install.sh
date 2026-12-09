@@ -6,8 +6,8 @@
 #   sh install.sh
 set -eu
 
-REPO_RAW="${TAILSA_RAW:-${TESLA_LOGGER_RAW:-https://raw.githubusercontent.com/jcollonville/tailsa/main/deploy}}"
-DIR="${TAILSA_INSTALL_DIR:-${TESLA_LOGGER_DIR:-$(pwd)}}"
+REPO_RAW="${TAILSA_RAW:-https://raw.githubusercontent.com/jcollonville/tailsa/main/deploy}"
+DIR="${TAILSA_INSTALL_DIR:-$(pwd)}"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -69,8 +69,7 @@ fi
 mkdir -p backups
 chmod 700 backups
 
-# TESLA_LOGGER_VERSION is the former name, still accepted.
-grep -Eq '^(TAILSA_SERVER_VERSION|TESLA_LOGGER_VERSION)=.+' .env \
+grep -Eq '^TAILSA_SERVER_VERSION=.+' .env \
     || die "set TAILSA_SERVER_VERSION in .env (e.g. sha-<full commit sha>); there is no default"
 grep -Eq '^TAILSA_WEB_IMAGE=ghcr\.io/jcollonville/tailsa-web@sha256:[0-9a-f]{64}$' .env \
     || die "set TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest> in .env (digest from the web image workflow summary, or: docker buildx imagetools inspect ghcr.io/jcollonville/tailsa-web:main); there is no default"
@@ -84,10 +83,10 @@ say ""
 say "waiting for the setup code…"
 code=""
 for _ in $(seq 1 30); do
-    code=$(docker compose logs --no-color tesla-logger 2>/dev/null \
+    code=$(docker compose logs --no-color tailsa-server 2>/dev/null \
         | sed -n 's/.*setup_code=\([0-9A-F-]*\).*/\1/p' | tail -n 1)
     [ -n "$code" ] && break
-    if docker compose logs --no-color tesla-logger 2>/dev/null | grep -q "fleet data source"; then break; fi
+    if docker compose logs --no-color tailsa-server 2>/dev/null | grep -q "fleet data source"; then break; fi
     sleep 2
 done
 say ""

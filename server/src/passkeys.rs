@@ -109,7 +109,7 @@ mod tests {
         map.insert("DATABASE_URL".into(), "postgres://localhost/tesla".into());
         map.insert("TESLA_PRIVATE_KEY_PATH".into(), "/keys/key.pem".into());
         map.insert("TESLA_TOKEN_STORE_PATH".into(), "/data/tokens.json".into());
-        map.insert("TESLA_LOGGER_UI_PASSWORD".into(), "password-value".into());
+        map.insert("TAILSA_ADMIN_PASSWORD".into(), "password-value".into());
         let config = Config::from_map(&map).unwrap();
         assert!(webauthn(&config).is_ok());
     }

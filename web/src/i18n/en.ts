@@ -643,7 +643,7 @@ export const en: Messages = {
   "install.title": "Tailsa setup",
   "install.intro": "This server is not set up yet. The setup code is in the server logs, on the “setup required” line.",
   "install.codeLegend": "Setup code",
-  "install.codeHint": "To prove this server is yours. With Docker: docker compose logs tesla-logger.",
+  "install.codeHint": "To prove this server is yours. With Docker: docker compose logs tailsa-server.",
   "install.code": "Code",
   "install.codeMissing": "Enter the setup code.",
   "install.teslaLegend": "Tesla application",

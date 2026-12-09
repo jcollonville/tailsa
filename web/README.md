@@ -1,6 +1,6 @@
 # Tailsa
 
-Web interface of Tailsa, the self-hosted Tesla drive and charge archive (formerly the "Tesla Logger" console).
+Web interface of Tailsa, the self-hosted Tesla drive and charge archive (it replaced the former server-embedded console).
 It lives in `web/` of [jcollonville/tailsa](https://github.com/jcollonville/tailsa); it was imported from
 `jcollonville/tailsa-app` (to be archived) with its history.
 

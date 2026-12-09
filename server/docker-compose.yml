@@ -3,6 +3,7 @@ services:
     # postgres:17 (index digest), pinned
     image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
     restart: unless-stopped
+    # Database and role keep their original name `tesla_logger` (existing databases).
     environment:
       POSTGRES_USER: tesla_logger
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in server/.env}
@@ -15,7 +16,7 @@ services:
       timeout: 5s
       retries: 10
 
-  tesla-logger:
+  tailsa-server:
     image: tailsa-server:local
     build:
       context: ..
@@ -55,6 +56,7 @@ services:
       retries: 3
       start_period: 20s
 
+# Keys unchanged: volume names do not depend on service names.
 volumes:
   postgres:
   logger-data:

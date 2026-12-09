@@ -19,8 +19,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Database: same defaults as dev/up.sh.
 DB_MODE="${DB_MODE:-docker}"
-DB_CONTAINER="${DB_CONTAINER:-tesla-logger-dev-db}"
+DB_CONTAINER="${DB_CONTAINER:-tailsa-dev-db}"
 DB_PORT="${DB_PORT:-55432}"
+# Name, role and password match the production schema and existing dev data dirs (set at initdb).
 DB_NAME="${DB_NAME:-tesla_logger}"
 DB_USER="${DB_USER:-tesla_logger}"
 DB_PASSWORD="${DB_PASSWORD:-tesla-logger-dev}"

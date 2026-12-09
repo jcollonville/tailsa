@@ -7,7 +7,7 @@
 # `cargo tree -i libsqlite3-sys` do not match a package. Deleting the two
 # crates from Cargo.lock fails `cargo metadata --locked`; the next resolve
 # adds sqlx-mysql, sqlx-sqlite, rsa, and libsqlite3-sys again. They are not
-# linked into tesla-logger.
+# linked into tailsa-server.
 
 [advisories]
 ignore = [

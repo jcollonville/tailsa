@@ -98,7 +98,7 @@ pub(crate) async fn needs(
     let (users,): (i64,) = sqlx::query_as("SELECT count(*) FROM users")
         .fetch_one(pool)
         .await?;
-    let admin = users == 0 && !present(map, "TESLA_LOGGER_UI_PASSWORD");
+    let admin = users == 0 && !present(map, "TAILSA_ADMIN_PASSWORD");
     let domain = map
         .get("TESLA_DOMAIN")
         .map(|domain| domain.trim().to_owned())

@@ -221,8 +221,8 @@ impl Config {
         let token_store_path = PathBuf::from(
             optional(map, "TESLA_TOKEN_STORE_PATH").unwrap_or_else(|| "tokens.json".to_owned()),
         );
-        for key in retired_keys(map) {
-            tracing::warn!(key, "ignored: the Owner API stream was removed");
+        for (key, reason) in retired_keys(map) {
+            tracing::warn!(key, "ignored: {reason}");
         }
         let listen_addr = optional(map, "TESLA_LISTEN_ADDR")
             .unwrap_or_else(|| "0.0.0.0:4000".to_owned())
@@ -338,7 +338,7 @@ impl Config {
             token_encryption_key: optional(map, "TESLA_TOKEN_ENCRYPTION_KEY"),
             // Only used to create the first admin when the setup wizard did not.
             ui_password: SecretString::from(
-                optional(map, "TESLA_LOGGER_UI_PASSWORD").unwrap_or_default(),
+                optional(map, "TAILSA_ADMIN_PASSWORD").unwrap_or_default(),
             ),
             drive_fallback_poll: Duration::from_secs(bounded_secs(
                 map,
@@ -397,6 +397,7 @@ impl Config {
                 .map_err(|_| AppError::message("MQTT_PORT is not a port"))?,
             mqtt_username: optional(map, "MQTT_USERNAME"),
             mqtt_password: optional(map, "MQTT_PASSWORD").map(SecretString::from),
+            // Default kept on purpose: Home Assistant and existing automations subscribe to it.
             mqtt_prefix: optional(map, "MQTT_TOPIC_PREFIX")
                 .unwrap_or_else(|| "tesla_logger".to_owned()),
             telemetry_enabled,
@@ -639,20 +640,34 @@ pub(crate) struct PublicSetting {
     pub source: &'static str,
 }
 
-/// Keys of the removed Owner API stream. An old `.env` may still set them.
-const RETIRED_KEYS: [&str; 2] = ["OWNER_STREAM_ENABLED", "TESLA_OWNER_TOKEN_STORE_PATH"];
+/// Keys an old `.env` may still set, with why they are ignored.
+const RETIRED_KEYS: [(&str, &str); 5] = [
+    ("OWNER_STREAM_ENABLED", "the Owner API stream was removed"),
+    (
+        "TESLA_OWNER_TOKEN_STORE_PATH",
+        "the Owner API stream was removed",
+    ),
+    ("TESLA_LOGGER_UI_PASSWORD", "renamed TAILSA_ADMIN_PASSWORD"),
+    ("TESLA_LOGGER_VERSION", "renamed TAILSA_SERVER_VERSION"),
+    ("TESLA_LOGGER_ENV_FILE", "renamed TAILSA_ENV_FILE"),
+];
 
 /// Retired keys present in `map`, so startup can warn instead of failing.
-fn retired_keys(map: &BTreeMap<String, String>) -> Vec<&'static str> {
+fn retired_keys(map: &BTreeMap<String, String>) -> Vec<(&'static str, &'static str)> {
     RETIRED_KEYS
         .into_iter()
-        .filter(|key| map.contains_key(*key))
+        .filter(|(key, _)| map.contains_key(*key))
         .collect()
+}
+
+/// Dotenv path: `TAILSA_ENV_FILE`, or `.env` in the working directory.
+fn env_file_path(var: Option<String>) -> String {
+    var.unwrap_or_else(|| ".env".to_owned())
 }
 
 pub(crate) fn environment() -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
-    let path = std::env::var("TESLA_LOGGER_ENV_FILE").unwrap_or_else(|_| ".env".to_owned());
+    let path = env_file_path(std::env::var("TAILSA_ENV_FILE").ok());
     if let Ok(text) = std::fs::read_to_string(path) {
         for (key, value) in parse_dotenv(&text) {
             map.insert(key, value);
@@ -982,6 +997,7 @@ fn validate_public_base(value: &str) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::{Config, parse_dotenv};
+    use secrecy::ExposeSecret;
 
     #[test]
     fn parses_dotenv_without_overriding_later_process_values() {
@@ -1023,7 +1039,7 @@ mod tests {
             "/data/tokens.json".to_owned(),
         );
         map.insert(
-            "TESLA_LOGGER_UI_PASSWORD".to_owned(),
+            "TAILSA_ADMIN_PASSWORD".to_owned(),
             "ui-secret-value".to_owned(),
         );
         map.insert(
@@ -1102,7 +1118,7 @@ mod tests {
         map.insert("DATABASE_URL".into(), "postgres://localhost/tesla".into());
         map.insert("TESLA_PRIVATE_KEY_PATH".into(), "/keys/key.pem".into());
         map.insert("TESLA_TOKEN_STORE_PATH".into(), "/data/tokens.json".into());
-        map.insert("TESLA_LOGGER_UI_PASSWORD".into(), "password-value".into());
+        map.insert("TAILSA_ADMIN_PASSWORD".into(), "password-value".into());
         map.insert("AUTH_MODE".into(), "proxy".into());
         assert!(Config::from_map(&map).is_err());
         map.insert("AUTH_PROXY_ALLOWLIST".into(), "10.0.0.1, 10.0.0.2".into());
@@ -1125,15 +1141,16 @@ mod tests {
         map.insert("DATABASE_URL".into(), "postgres://localhost/tesla".into());
         map.insert("TESLA_PRIVATE_KEY_PATH".into(), "/keys/key.pem".into());
         map.insert("TESLA_TOKEN_STORE_PATH".into(), "/data/tokens.json".into());
-        map.insert("TESLA_LOGGER_UI_PASSWORD".into(), "password-value".into());
+        map.insert("TAILSA_ADMIN_PASSWORD".into(), "password-value".into());
         map.insert("OWNER_STREAM_ENABLED".into(), "retired".into());
         map.insert(
             "TESLA_OWNER_TOKEN_STORE_PATH".into(),
             "/data/owner-tokens.json".into(),
         );
         assert!(Config::from_map(&map).is_ok());
+        let keys: Vec<_> = super::retired_keys(&map).iter().map(|k| k.0).collect();
         assert_eq!(
-            super::retired_keys(&map),
+            keys,
             vec!["OWNER_STREAM_ENABLED", "TESLA_OWNER_TOKEN_STORE_PATH"]
         );
     }
@@ -1151,7 +1168,7 @@ mod tests {
         map.insert("DATABASE_URL".into(), "postgres://localhost/tesla".into());
         map.insert("TESLA_PRIVATE_KEY_PATH".into(), "/keys/key.pem".into());
         map.insert("TESLA_TOKEN_STORE_PATH".into(), "/data/tokens.json".into());
-        map.insert("TESLA_LOGGER_UI_PASSWORD".into(), "password-value".into());
+        map.insert("TAILSA_ADMIN_PASSWORD".into(), "password-value".into());
         map.insert("DRIVE_END_GRACE_SECS".into(), "10".into());
         assert!(Config::from_map(&map).is_err());
         map.insert("DRIVE_END_GRACE_SECS".into(), "120".into());
@@ -1161,6 +1178,40 @@ mod tests {
         let config = Config::from_map(&map).unwrap();
         assert_eq!(config.drive_end_grace, std::time::Duration::from_secs(120));
         assert_eq!(config.drive_park_grace, std::time::Duration::from_secs(60));
+    }
+
+    #[test]
+    fn the_first_admin_password_is_read_from_tailsa_admin_password() {
+        let config = Config::from_map(&base_map()).unwrap();
+        assert_eq!(config.ui_password.expose_secret(), "password-value");
+    }
+
+    /// An `.env` from before the rename still starts, and startup names the stale keys.
+    #[test]
+    fn former_tesla_logger_keys_are_reported_as_retired() {
+        let mut map = base_map();
+        map.insert("TESLA_LOGGER_UI_PASSWORD".into(), "old".into());
+        map.insert("TESLA_LOGGER_VERSION".into(), "sha-old".into());
+        map.insert("TESLA_LOGGER_ENV_FILE".into(), "/old.env".into());
+        assert!(Config::from_map(&map).is_ok());
+        let keys: Vec<_> = super::retired_keys(&map).iter().map(|k| k.0).collect();
+        assert_eq!(
+            keys,
+            vec![
+                "TESLA_LOGGER_UI_PASSWORD",
+                "TESLA_LOGGER_VERSION",
+                "TESLA_LOGGER_ENV_FILE"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_dotenv_path_comes_from_tailsa_env_file() {
+        assert_eq!(super::env_file_path(None), ".env");
+        assert_eq!(
+            super::env_file_path(Some("/etc/tailsa.env".into())),
+            "/etc/tailsa.env"
+        );
     }
 
     fn base_map() -> std::collections::BTreeMap<String, String> {
@@ -1175,7 +1226,7 @@ mod tests {
         map.insert("DATABASE_URL".into(), "postgres://localhost/tesla".into());
         map.insert("TESLA_PRIVATE_KEY_PATH".into(), "/keys/key.pem".into());
         map.insert("TESLA_TOKEN_STORE_PATH".into(), "/data/tokens.json".into());
-        map.insert("TESLA_LOGGER_UI_PASSWORD".into(), "password-value".into());
+        map.insert("TAILSA_ADMIN_PASSWORD".into(), "password-value".into());
         map
     }
 
@@ -1278,7 +1329,7 @@ mod tests {
     #[test]
     fn a_missing_encryption_key_is_generated_once_and_reused() {
         let dir = std::env::temp_dir().join(format!(
-            "tesla-logger-key-{}-{}",
+            "tailsa-key-{}-{}",
             std::process::id(),
             crate::crypto::random_token().unwrap()
         ));

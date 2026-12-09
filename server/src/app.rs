@@ -478,7 +478,7 @@ async fn test_state_full(
         dir.join("tokens.json").display().to_string(),
     );
     map.insert(
-        "TESLA_LOGGER_UI_PASSWORD".to_owned(),
+        "TAILSA_ADMIN_PASSWORD".to_owned(),
         "test-password".to_owned(),
     );
     map.insert(

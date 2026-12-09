@@ -21,7 +21,7 @@ Vehicle commands are not part of this server. Use `tesla-vehicle-command` separa
 
 ## Configure
 
-Copy `server/.env.example` to `server/.env` for Docker Compose. For `cargo run` on the host, the container hostnames and `/data` paths in that example do not apply; use the local file in the repository README. `tailsa-server` reads `TESLA_LOGGER_ENV_FILE` or `./.env`, and a process environment variable overrides the file. The Fleet redirect is always `https://<TESLA_DOMAIN>/auth/callback`.
+Copy `server/.env.example` to `server/.env` for Docker Compose. For `cargo run` on the host, the container hostnames and `/data` paths in that example do not apply; use the local file in the repository README. `tailsa-server` reads `TAILSA_ENV_FILE` or `./.env`, and a process environment variable overrides the file. The Fleet redirect is always `https://<TESLA_DOMAIN>/auth/callback`.
 
 The UI password protects the status page, the logs page, and the OAuth start button. API calls use a bearer token created on that page (`Authorization: Bearer tl_...`). The WebSocket also accepts `access_token` in the query string; prefer the header so proxy logs do not store it. Recent application logs are kept in memory and shown at `/logs` after signing in. A request with no session is redirected to `/`, which is the sign-in page. Passwords, tokens, authorization headers, and websocket subscribe frames are redacted. The list resets when the process restarts.
 
@@ -46,7 +46,7 @@ The image runs as uid 10001, uses `postgres:17`, and healthchecks `/healthz`. Pu
 Import an existing TeslaMate database (read-only role). `import-tesla-mate` is accepted as an alias.
 
 ```bash
-docker compose -f server/docker-compose.yml run --rm tesla-logger \
+docker compose -f server/docker-compose.yml run --rm tailsa-server \
   import-teslamate --source 'postgres://readonly:secret@teslamate-host:5432/teslamate'
 ```
 
@@ -55,21 +55,21 @@ Positions are copied in pages of 5000 rows. Each page orders by `positions.id` a
 `repair-drive-ends` recomputes `end_at` with the same rule as a live close. The end becomes the first exact 0 km/h sample of the final zero run. Attached positions strictly after that instant are detached (`drive_id` set to null), not deleted. A missing speed inside the run stays non-moving and cannot start the run. A tail with no 0 km/h sample, or a 0 km/h sample followed by movement, is left unchanged. Rows that already have a null `drive_id` are never attached. The command is not part of startup. The default is a dry-run that prints `mode`, `closed`, `changed`, `unchanged`, and `drive_id` lines only. `--apply` writes, one transaction per drive, and refreshes the summary. A second run reports `changed=0`.
 
 ```bash
-docker compose -f server/docker-compose.yml run --rm tesla-logger repair-drive-ends
-docker compose -f server/docker-compose.yml run --rm tesla-logger repair-drive-ends --apply
+docker compose -f server/docker-compose.yml run --rm tailsa-server repair-drive-ends
+docker compose -f server/docker-compose.yml run --rm tailsa-server repair-drive-ends --apply
 ```
 
 Images are published to `ghcr.io/jcollonville/tailsa-server` on `main` and on version tags. The workflow builds the runner architecture (amd64). The Dockerfile itself is not architecture-specific.
 
 ## Tailsa (UI, separate process)
 
-Tailsa (`web/` in this repository) is the only UI. This package is a REST server: JSON under `/api`, Tesla OAuth (`/auth/login`, `/auth/callback`), CSV exports (`/v/{id}/drives.csv`, `/v/{id}/charges.csv`), car renders (`/v/{id}/car.png`), backup (`POST /api/v1/system/backup`), map tiles (`/tiles/p/…`) and `/.well-known`. It does not serve HTML. In production, the front proxy routes UI traffic to the `tailsa` service (the published `tailsa-web` image, pinned by digest in `TAILSA_WEB_IMAGE`) and API traffic here. Locally, `dev/up.sh` runs Vite for Tailsa. Diagnostics for admins: `GET /api/v1/debug`. To update Tailsa, change `TAILSA_WEB_IMAGE` (digest from the `web image` workflow run summary) and restart the `tailsa` service; no logger build is involved. `GET /api/v1/info` reports `api_version` (breaking changes) and `api_minor` (additive changes).
+Tailsa (`web/` in this repository) is the only UI. This package is a REST server: JSON under `/api`, Tesla OAuth (`/auth/login`, `/auth/callback`), CSV exports (`/v/{id}/drives.csv`, `/v/{id}/charges.csv`), car renders (`/v/{id}/car.png`), backup (`POST /api/v1/system/backup`), map tiles (`/tiles/p/…`) and `/.well-known`. It does not serve HTML. In production, the front proxy routes UI traffic to the `tailsa-web` service (the published `tailsa-web` image, pinned by digest in `TAILSA_WEB_IMAGE`) and API traffic here. Locally, `dev/up.sh` runs Vite for Tailsa. Diagnostics for admins: `GET /api/v1/debug`. To update Tailsa, change `TAILSA_WEB_IMAGE` (digest from the `web image` workflow run summary) and restart the `tailsa-web` service; no server build is involved. `GET /api/v1/info` reports `api_version` (breaking changes) and `api_minor` (additive changes).
 
 ## API
 
 `GET /api/openapi.json` is the contract (OpenAPI 3.1, generated from the code with `utoipa` and committed as `server/openapi.json`; `UPDATE_OPENAPI=1 cargo test -p tailsa-server committed_openapi_json` refreshes it, and the test fails when it is stale). The older hand-written `GET /api/openapi.yaml` is gone (it described 15 paths and was not kept in sync); `/api/openapi.json` is the only contract. Read routes accept a bearer token or, from the same origin, a signed-in browser session (`__Host-tl_session`) whose setup is complete; with a session, anything but GET/HEAD also needs `X-CSRF-Token` from `GET /api/v1/me`. The WebSocket stays token-only. Authenticated routes:
 
-* `GET /api/v1/info` returns `api_version` (major, currently 2), `server_version`, `server_revision` (git sha from the `TESLA_LOGGER_REVISION` build argument)
+* `GET /api/v1/info` returns `api_version` (major, currently 2), `server_version`, `server_revision` (git sha from the `TAILSA_REVISION` build argument)
 * `GET /api/v1/me` (session only) returns the user name, the admin flag, the last opened vehicle and the CSRF token (`sudo` is deprecated and always false)
 * Sensitive actions take the signed-in user's password again in the request body (`current_password`), checked with the sign-in throttle: an API token with the `admin` scope, another account's password or two-factor reset, deleting an account, replacing your own two-factor, and the database backup (`POST /api/v1/system/backup`, admins). Every other admin write needs only the admin role
 * `GET /api/v1/vehicles/{id}/summary` returns what the overview card shows (status, battery, range, schedule, place, projected mini-map, last drive and charge, this month's totals, telemetry notice), with French display strings

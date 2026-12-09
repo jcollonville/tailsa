@@ -923,7 +923,7 @@ mod tests {
             ),
             ("TESLA_PRIVATE_KEY_PATH".into(), "key.pem".into()),
             ("TESLA_TOKEN_STORE_PATH".into(), "tokens.json".into()),
-            ("TESLA_LOGGER_UI_PASSWORD".into(), "password".into()),
+            ("TAILSA_ADMIN_PASSWORD".into(), "password".into()),
             ("MQTT_ENABLED".into(), "false".into()),
             ("POLL_PARKED_LIVE_LIMIT".into(), "2".into()),
         ]))

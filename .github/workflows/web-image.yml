@@ -5,10 +5,10 @@ name: web image
 # Tags: `main`, the full commit sha (no prefix), and X.Y.Z on a v* tag.
 #
 # On main, only commits that touch the image publish it (paths below): a server change
-# publishes tesla-logger (image.yml) and no tailsa-web. Path filters do not apply to tags.
+# publishes tailsa-server (image.yml) and no tailsa-web. Path filters do not apply to tags.
 #
 # The package must let this repository write to it: package settings → Manage Actions
-# access → jcollonville/tailsa (formerly tesla-rs), role Write (it was created by jcollonville/tailsa-app).
+# access → jcollonville/tailsa, role Write (the package was created by jcollonville/tailsa-app).
 on:
   push:
     branches: [main]

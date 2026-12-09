@@ -19,6 +19,11 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   outside temperatures and three round buttons (lock, sentry, climate; `aria-pressed`, same
   commands and confirmation as before, read-only with a tooltip without control rights).
 
+### Fixed
+- Web: the cabin and outside temperatures now refresh live. The live feed's change signature
+  ignored them, so on a parked car (activity, battery and odometer unchanged) a pushed temperature
+  waited for the 45 s re-read. A change at the displayed 0.1 °C now triggers a quiet refresh.
+
 ### Changed (breaking for existing deployments)
 - The former name `tesla-logger` is gone from the product: the server image is published only as
   `ghcr.io/jcollonville/tailsa-server` (no more `ghcr.io/jcollonville/tesla-logger`), the image

@@ -58,7 +58,11 @@ const CONTROL_FIELDS = [
   "rp_window",
 ] as const;
 
-/** What matters for a refresh: activity, battery percent and whole kilometres, plus the control states the message carries. */
+/** Temperatures (°C), merged like the control states and compared at the 0.1 °C the screens show.
+ * A parked car changes them while activity, battery and odometer stay put. */
+const TEMPERATURE_FIELDS = ["inside_temp_c", "outside_temp_c"] as const;
+
+/** What matters for a refresh: activity, battery percent and whole kilometres, plus the control states and temperatures the message carries. */
 export function signature(message: unknown): { vehicle: number; key: string; controls: Record<string, string> } | null {
   if (typeof message !== "object" || message === null) return null;
   const record = message as Record<string, unknown>;
@@ -72,6 +76,10 @@ export function signature(message: unknown): { vehicle: number; key: string; con
     if (typeof value === "boolean" || typeof value === "string" || (typeof value === "number" && Number.isFinite(value))) {
       controls[name] = String(value);
     }
+  }
+  for (const name of TEMPERATURE_FIELDS) {
+    const value = record[name];
+    if (typeof value === "number" && Number.isFinite(value)) controls[name] = value.toFixed(1);
   }
   return { vehicle, key: `${activity}|${whole(record.battery_level)}|${whole(record.odometer_km)}`, controls };
 }

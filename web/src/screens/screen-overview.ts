@@ -869,7 +869,7 @@ export class ScreenOverview extends Screen {
                     ? html`<p class="range"><strong>${fmt.distance(car.range_km)}</strong><small>${t("overview.rangeCaption")}</small></p>`
                     : nothing}
                 </div>
-                <ts-battery slim .level=${car.battery_pct ?? null} .limit=${isPlugged(car.status) ? (car.limit_pct ?? null) : null} .charging=${car.status === "charging"}></ts-battery>
+                <ts-battery slim .level=${car.battery_pct ?? null} .limit=${isPlugged(car.status) ? (car.limit_pct ?? null) : null} .limitLabel=${isPlugged(car.status)} .charging=${car.status === "charging"}></ts-battery>
                 ${this.liveFigures(car)}
                 <div class="foot">
                   ${this.temps(car)}

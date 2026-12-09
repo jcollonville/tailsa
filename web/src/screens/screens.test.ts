@@ -811,14 +811,18 @@ describe("overview top card: charge limit marker and scheduled charge time when 
   const schedule = { charge: true, charge_minute: 120, departure: false, off_peak: false };
   const limitOf = (card: Element | null | undefined) => (card?.querySelector("ts-battery") as unknown as { limit: number | null }).limit;
 
-  it.each(["plugged", "charging"])("passes the charge limit to the bar when %s", async (status) => {
-    const { root } = await mount("screen-overview", { api: fakeApi({ summary: car(status) }), vehicle: 1 });
+  const labelOf = (card: Element | null | undefined) => (card?.querySelector("ts-battery") as unknown as { limitLabel: boolean }).limitLabel;
+
+  it("passes the charge limit and its label to the bar when plugged", async () => {
+    const { root } = await mount("screen-overview", { api: fakeApi({ summary: car("plugged") }), vehicle: 1 });
     expect(limitOf(root.querySelector("section.car"))).toBe(80);
+    expect(labelOf(root.querySelector("section.car"))).toBe(true);
   });
 
-  it.each(["parked", "driving", "asleep"])("draws no charge limit marker when %s", async (status) => {
+  it.each(["charging", "parked", "driving", "asleep"])("draws no charge limit marker nor label when %s", async (status) => {
     const { root } = await mount("screen-overview", { api: fakeApi({ summary: car(status) }), vehicle: 1 });
     expect(limitOf(root.querySelector("section.car"))).toBeNull();
+    expect(labelOf(root.querySelector("section.car"))).toBe(false);
   });
 
   it("shows the planned charge time small under « Branchée » when a scheduled charge is set", async () => {

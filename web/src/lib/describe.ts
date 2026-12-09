@@ -104,9 +104,9 @@ export function statusLabel(status: Summary["status"]): string {
   return lookup("status.", status, status);
 }
 
-/** Plugged in, waiting or charging: the states where the charge limit matters. */
+/** Plugged in and waiting (not charging): the only state where the overview shows the charge-limit marker. */
 export function isPlugged(status: Summary["status"]): boolean {
-  return status === "plugged" || status === "charging";
+  return status === "plugged";
 }
 
 /** "22:00" from minutes after midnight. */

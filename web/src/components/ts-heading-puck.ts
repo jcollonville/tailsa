@@ -68,9 +68,10 @@ export class TsHeadingPuck extends LitElement {
     return html`<span class="halo"></span>
       <span class="dot"></span>
       ${known
-        ? svg`<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"
-            style=${`transform: rotate(${String(((Math.round(heading) % 360) + 360) % 360)}deg)`}>
-            <path d="M12 3.2 18.6 19.2 12 15.6 5.4 19.2Z"></path>
+        ? svg`<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true">
+            <g transform=${`rotate(${String(((Math.round(heading) % 360) + 360) % 360)} 12 12)`}>
+              <path d="M12 3.2 18.6 19.2 12 15.6 5.4 19.2Z"></path>
+            </g>
           </svg>`
         : nothing}`;
   }

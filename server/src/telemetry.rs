@@ -64,11 +64,12 @@ const CONTROL_FIELDS: [&str; 10] = [
 ];
 
 /// Every field [`subscription`] asks for. An installed config missing one of them is sent again.
-pub(crate) const SUBSCRIBED_FIELDS: [&str; 36] = [
+pub(crate) const SUBSCRIBED_FIELDS: [&str; 37] = [
     "DetailedChargeState",
     "ChargeState",
     "Gear",
     "Location",
+    "GpsHeading",
     "Odometer",
     "Soc",
     "RatedRange",
@@ -116,6 +117,9 @@ pub(crate) fn subscription(
         .field_with("ChargeState", pace(5, None, Some(900)))
         .field_with("Gear", pace(1, None, Some(60)))
         .field_with("Location", pace(3, Some(5.0), None))
+        // Heading of the car (degrees, 0 = north, clockwise), for the arrow of the overview
+        // marker. Only sent when it changed by 5°, so a straight road or a parked car is quiet.
+        .field_with("GpsHeading", pace(2, Some(5.0), None))
         .field_with("Odometer", pace(10, Some(0.1), Some(300)))
         .field_with("Soc", pace(10, Some(1.0), Some(300)))
         .field_with("RatedRange", pace(10, Some(0.5), Some(300)))
@@ -2100,6 +2104,28 @@ mod control_state_tests {
     /// What the screens show live must not wait on the car's own pacing: each field is sent at
     /// most this often, on change (Tesla bills streamed signals, 150 000 per USD, and sends a
     /// field only when its value changed and its interval elapsed).
+    /// The heading arrow of the overview follows the car: `GpsHeading` (degrees, 0 = north,
+    /// clockwise) has to be streamed, or the arrow keeps the heading of the last `vehicle_data`
+    /// poll (every `POLL_TELEMETRY_FALLBACK_SECS` while telemetry is fresh).
+    #[test]
+    fn the_subscription_streams_the_heading() {
+        let request = subscription(
+            "logger.example",
+            4443,
+            "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n",
+            &["TEST00000000VIN01".to_owned()],
+        )
+        .unwrap();
+        let heading = request
+            .config
+            .fields
+            .get("GpsHeading")
+            .expect("GpsHeading is not subscribed");
+        assert!((1..=2).contains(&heading.interval_seconds));
+        assert_eq!(heading.minimum_delta, Some(5.0));
+        assert!(crate::telemetry::SUBSCRIBED_FIELDS.contains(&"GpsHeading"));
+    }
+
     #[test]
     fn displayed_live_fields_are_streamed_at_short_intervals() {
         let request = subscription(

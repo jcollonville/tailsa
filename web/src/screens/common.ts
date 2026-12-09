@@ -1,3 +1,4 @@
+import type { Pushed } from "../lib/live-patch.js";
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { ApiError, AuthRequiredError, type Api } from "../api/client.js";
 import { LocaleController, t } from "../i18n/i18n.js";
@@ -246,6 +247,26 @@ export abstract class Screen extends LitElement {
 
   /** Re-read the screen's data. The shell calls it with `quiet` on live updates. */
   abstract refresh(options?: RefreshOptions): Promise<void>;
+
+  /** What the socket pushed since the current re-read began: that read may predate it. */
+  protected pushedDuringRead: Pushed = {};
+
+  /** Starts a re-read: only what is pushed from now on can be newer than its answer. */
+  protected beginRead(): void {
+    this.pushedDuringRead = {};
+  }
+
+  /**
+   * A message pushed by the socket for this screen's car, shown at once. The shell calls it for
+   * every message; screens that show live readings override {@link showPushed}.
+   */
+  applyLive(pushed: Pushed): void {
+    this.pushedDuringRead = { ...this.pushedDuringRead, ...pushed };
+    this.showPushed(pushed);
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- nothing live here: the throttled re-read is enough.
+  protected showPushed(_pushed: Pushed): void {}
 
   /**
    * What to show after a refresh. A quiet refresh never replaces shown data with an error and

@@ -8,6 +8,7 @@ import "../components/ts-overview-map.js";
 import { centreShift, markerTarget, type CarBox, type Size } from "../lib/map-offset.js";
 import { t } from "../i18n/i18n.js";
 import { duration, fmt, number, unit } from "../lib/format.js";
+import { patchLocation, patchSummary, type Pushed } from "../lib/live-patch.js";
 import { tyreSummary } from "../lib/tyres.js";
 import { commandErrorText } from "../lib/controls.js";
 import { commandConfirmation } from "../lib/critical-commands.js";
@@ -615,8 +616,11 @@ export class ScreenOverview extends Screen {
   async refresh(options: RefreshOptions = {}) {
     const quiet = options.quiet === true;
     const vehicle = this.vehicle;
-    const [load] = await Promise.all([this.fetch((api) => api.summary(vehicle)), this.loadWhere(vehicle)]);
+    this.beginRead();
+    const [read] = await Promise.all([this.fetch((api) => api.summary(vehicle)), this.loadWhere(vehicle)]);
     if (vehicle !== this.vehicle) return;
+    // What was pushed while the read ran is newer than its answer.
+    const load = read.state === "ready" ? { ...read, data: patchSummary(read.data, this.pushedDuringRead) } : read;
     if (!quiet) void this.checkControls(vehicle);
     this.load = this.settle(this.load, load, quiet);
     if (load.state === "ready") {
@@ -629,6 +633,17 @@ export class ScreenOverview extends Screen {
       this.dispatchEvent(
         new CustomEvent("ts-car", { detail: { id: vehicle, name: carName(car), model }, bubbles: true, composed: true }),
       );
+    }
+  }
+
+  protected override showPushed(pushed: Pushed): void {
+    if (this.load.state === "ready") {
+      const data = patchSummary(this.load.data, pushed);
+      if (data !== this.load.data) this.load = { state: "ready", data };
+    }
+    if (this.where !== null) {
+      const where = patchLocation(this.where, pushed);
+      if (where !== this.where) this.where = where;
     }
   }
 
@@ -721,7 +736,7 @@ export class ScreenOverview extends Screen {
       ></ts-mini-map>`;
     }
     return html`<ts-overview-map
-      .point=${[where.longitude, where.latitude] satisfies [number, number]}
+      .point=${this.pointOf(where)}
       .heading=${where.heading_deg ?? null}
       .car=${car.image_url ? this.carBox : null}
       @ts-map-failed=${() => {
@@ -740,13 +755,23 @@ export class ScreenOverview extends Screen {
     return `translate: ${shift.x.toFixed(1)}px ${shift.y.toFixed(1)}px`;
   }
 
+  private point: [number, number] | null = null;
+
+  /** The same array while the car has not moved: the map jumps when it gets a new one. */
+  private pointOf(where: Location): [number, number] {
+    const known = this.point;
+    if (known !== null && known[0] === where.longitude && known[1] === where.latitude) return known;
+    this.point = [where.longitude, where.latitude];
+    return this.point;
+  }
+
   /** Reads the car's position for the basemap. Unknown position (404) keeps the drawn mini-map. */
   private async loadWhere(vehicle: number) {
     const api = this.api;
     if (api === null) return;
     try {
       const where = await api.location(vehicle);
-      if (vehicle === this.vehicle) this.where = where;
+      if (vehicle === this.vehicle) this.where = patchLocation(where, this.pushedDuringRead);
     } catch {
       // Unknown position (404) or a failed read: the drawn mini-map is shown. A signed-out
       // session is reported by the summary read.

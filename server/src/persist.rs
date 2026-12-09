@@ -4007,6 +4007,117 @@ mod tests {
         assert_eq!(value["speed_kmh"], 42.0);
     }
 
+    /// The web signature (`web/src/app/live.ts`) reads these names from every pushed frame,
+    /// and the screens patch them in (`web/src/lib/live-patch.ts`). A renamed or dropped field
+    /// would silently stop refreshing: keep this list in step with them.
+    #[test]
+    fn frame_carries_every_field_the_web_live_feed_reads() {
+        let mut obs = Observation::at(at_secs(0), Presence::Online);
+        obs.battery_level = Some(80.0);
+        obs.odometer_km = Some(1000.0);
+        obs.speed_kmh = Some(50.0);
+        obs.charger_power_kw = Some(11.0);
+        obs.charge_energy_added_kwh = Some(4.0);
+        obs.time_to_full_charge_h = Some(0.5);
+        obs.rated_range_km = Some(300.0);
+        obs.est_range_km = Some(290.0);
+        obs.latitude = Some(1.0);
+        obs.longitude = Some(2.0);
+        obs.heading_deg = Some(90.0);
+        obs.inside_temp_c = Some(20.0);
+        obs.outside_temp_c = Some(8.0);
+        obs.tpms_pressure_fl = Some(2.9);
+        obs.tpms_pressure_fr = Some(2.9);
+        obs.tpms_pressure_rl = Some(2.9);
+        obs.tpms_pressure_rr = Some(2.9);
+        obs.fast_charger = Some(false);
+        obs.software_version = Some("2026.1.1 abc".to_owned());
+        obs.update_status = Some("available".to_owned());
+        obs.charging_state = Some("Charging".to_owned());
+        obs.plugged_in = Some(true);
+        obs.scheduled_charging_start_time = Some(60);
+        obs.scheduled_charging_mode = Some("StartAt".to_owned());
+        obs.scheduled_departure_time = Some(420);
+        obs.off_peak_charging_enabled = Some(true);
+        obs.off_peak_hours_end_time = Some(360);
+        obs.climate_on = Some(false);
+        obs.locked = Some(true);
+        obs.sentry_mode = Some(false);
+        obs.charge_port_door_open = Some(false);
+        obs.charge_limit_soc = Some(80.0);
+        obs.battery_heater_on = Some(false);
+        obs.is_preconditioning = Some(false);
+        for slot in [
+            &mut obs.df,
+            &mut obs.dr,
+            &mut obs.pf,
+            &mut obs.pr,
+            &mut obs.ft,
+            &mut obs.rt,
+            &mut obs.fd_window,
+            &mut obs.fp_window,
+            &mut obs.rd_window,
+            &mut obs.rp_window,
+        ] {
+            *slot = Some(0);
+        }
+        let value = frame(&obs, None);
+        for name in [
+            "activity",
+            "vehicle_id",
+            "battery_level",
+            "odometer_km",
+            "speed_kmh",
+            "charger_power_kw",
+            "charge_energy_added_kwh",
+            "time_to_full_charge_h",
+            "rated_range_km",
+            "est_range_km",
+            "latitude",
+            "longitude",
+            "heading_deg",
+            "inside_temp_c",
+            "outside_temp_c",
+            "tpms_pressure_fl",
+            "tpms_pressure_fr",
+            "tpms_pressure_rl",
+            "tpms_pressure_rr",
+            "is_dc",
+            "software_version",
+            "update_status",
+            "charging_state",
+            "charge_status",
+            "scheduled_charging_start_time",
+            "scheduled_charging_mode",
+            "scheduled_departure_time",
+            "off_peak_charging_enabled",
+            "off_peak_hours_end_time",
+            "climate_on",
+            "locked",
+            "sentry_mode",
+            "plugged_in",
+            "charge_port_door_open",
+            "charge_limit_soc",
+            "battery_heater_on",
+            "is_preconditioning",
+            "df",
+            "dr",
+            "pf",
+            "pr",
+            "ft",
+            "rt",
+            "fd_window",
+            "fp_window",
+            "rd_window",
+            "rp_window",
+        ] {
+            assert!(
+                value.get(name).is_some(),
+                "the pushed frame lacks `{name}`: {value}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn disconnect_keeps_trips_and_reconnect_does_not_duplicate_the_vehicle() {
         let Some(db) = crate::test_util::TestDb::migrated("keep-data").await else {

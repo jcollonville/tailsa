@@ -30,6 +30,7 @@ import { applyThemePreference } from "./theme-preference.js";
 import { applyTextSizePreference } from "./text-size-preference.js";
 import { boot, type BootState } from "./boot.js";
 import { clickTarget } from "./navigation.js";
+import { forgetReads } from "../screens/reads.js";
 import { modelName } from "../lib/describe.js";
 import { LiveFeed, type ConnectionStatus } from "./live.js";
 import { href, listRoute, parseRoute, type Route } from "./routes.js";
@@ -810,6 +811,8 @@ export class TailsaApp extends LitElement {
   };
 
   private readonly onAuthRequired = () => {
+    // Sign-out or lost session: what the screens remembered must not show to the next user.
+    if (this.api !== null) forgetReads(this.api);
     this.feed?.stop();
     this.feed = null;
     this.state = { kind: "login", totp_required: true };

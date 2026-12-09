@@ -292,11 +292,13 @@ export class ScreenTyres extends Screen {
   async refresh(options: RefreshOptions = {}) {
     const quiet = options.quiet === true;
     const vehicle = this.vehicle;
-    if (!quiet) this.load = { state: "loading" };
-    const load = await this.fetch((api) => api.summary(vehicle));
+    if (!quiet) this.load = this.seed(`summary:${String(vehicle)}`);
+    const seeded = this.load.state === "ready";
+    if (!quiet && seeded) this.announceTitle(t("tyres.title"));
+    const load = await this.fetch((api) => api.summary(vehicle), `summary:${String(vehicle)}`);
     if (vehicle !== this.vehicle) return;
-    this.load = this.settle(this.load, load, quiet);
-    if (!quiet) this.announceTitle(t("tyres.title"));
+    this.load = this.settle(this.load, load, quiet || seeded);
+    if (!quiet && !seeded) this.announceTitle(t("tyres.title"));
   }
 
   private statusLabel(status: TyreStatus): string {

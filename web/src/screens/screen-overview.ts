@@ -7,6 +7,7 @@ import "../components/ts-mini-map.js";
 import "../components/ts-overview-map.js";
 import { centreShift, markerTarget, type CarBox, type Size } from "../lib/map-offset.js";
 import { cssom } from "../lib/cssom.js";
+import { remember, remembered } from "./reads.js";
 import { t } from "../i18n/i18n.js";
 import { duration, fmt, number, unit } from "../lib/format.js";
 import { patchLocation, patchSummary, type Pushed } from "../lib/live-patch.js";
@@ -138,28 +139,17 @@ export class ScreenOverview extends Screen {
       a.where:focus-visible {
         outline-offset: -3px;
       }
-      .caption {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: var(--ts-space-3);
-        padding: 0 var(--ts-pad);
-      }
-      .caption .label {
-        min-width: 0;
-        font-size: var(--ts-text-base);
-        font-weight: 700;
-        line-height: 1.3;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
+      /* Just under the car, right-aligned with it; a chip of the card's colour keeps it readable
+         over the basemap in both themes. */
       .odo {
         display: block;
-        flex: none;
-        margin: 0;
+        justify-self: end;
+        margin: 2px 0 0;
+        padding: 0 5px;
+        border-radius: var(--ts-radius-pill);
+        background: color-mix(in srgb, var(--ts-surface) 82%, transparent);
         font-size: var(--ts-text-xs);
-        color: var(--ts-muted);
+        color: var(--ts-text);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
       }
@@ -331,6 +321,17 @@ export class ScreenOverview extends Screen {
         margin: 0;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
+      }
+      /* Address under the speed, smaller, one line, cut with an ellipsis; the line is reserved. */
+      .live dd.addr {
+        min-height: 1.35em;
+        font-size: var(--ts-text-xs);
+        font-weight: 400;
+        line-height: 1.35;
+        color: var(--ts-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       p.vin {
         margin: var(--ts-space-2) 0 0;
@@ -617,17 +618,32 @@ export class ScreenOverview extends Screen {
   async refresh(options: RefreshOptions = {}) {
     const quiet = options.quiet === true;
     const vehicle = this.vehicle;
+    let early: string | null = null;
+    if (!quiet) {
+      // Back on the page: the last card and position at once, then the reads again behind them.
+      this.load = this.seed(`summary:${String(vehicle)}`);
+      const api = this.api;
+      const known = api === null ? undefined : (remembered(api, `where:${String(vehicle)}`) as Location | null | undefined);
+      if (known !== undefined) this.where = known;
+      if (this.load.state === "ready") {
+        early = updatedText(this.load.data.updated_at);
+        this.announceTitle(carName(this.load.data), early);
+      }
+    }
+    const seeded = !quiet && this.load.state === "ready";
     this.beginRead();
-    const [read] = await Promise.all([this.fetch((api) => api.summary(vehicle)), this.loadWhere(vehicle)]);
+    const [read] = await Promise.all([this.fetch((api) => api.summary(vehicle), `summary:${String(vehicle)}`), this.loadWhere(vehicle)]);
     if (vehicle !== this.vehicle) return;
     // What was pushed while the read ran is newer than its answer.
     const load = read.state === "ready" ? { ...read, data: patchSummary(read.data, this.pushedDuringRead) } : read;
     if (!quiet) void this.checkControls(vehicle);
-    this.load = this.settle(this.load, load, quiet);
+    this.load = this.settle(this.load, load, quiet || seeded);
     if (load.state === "ready") {
       const updated = updatedText(load.data.updated_at);
       if (quiet) this.announceSubtitle(updated);
-      else this.announceTitle(carName(load.data), updated);
+      else if (seeded) {
+        if (updated !== early) this.announceSubtitle(updated);
+      } else this.announceTitle(carName(load.data), updated);
       // The bar names the car with the model the server describes (trim included).
       const car = load.data;
       const model = carModelLabel(car);
@@ -772,11 +788,13 @@ export class ScreenOverview extends Screen {
     if (api === null) return;
     try {
       const where = await api.location(vehicle);
+      remember(api, `where:${String(vehicle)}`, where);
       if (vehicle === this.vehicle) this.where = patchLocation(where, this.pushedDuringRead);
-    } catch {
+    } catch (error) {
       // Unknown position (404) or a failed read: the drawn mini-map is shown. A signed-out
       // session is reported by the summary read.
       if (vehicle === this.vehicle) this.where = null;
+      if (error instanceof ApiError && error.status === 404) remember(api, `where:${String(vehicle)}`, null);
     }
   }
 
@@ -814,16 +832,15 @@ export class ScreenOverview extends Screen {
           <div class="stack">
             <section class="card car" aria-label=${carName(car)}>
               <a class="where" href=${href({ name: "location", vehicle: v })}
-                aria-label=${[t("overview.location"), car.place?.short ?? t("overview.unknownPosition"), typeof live.odometer_km === "number" ? fmt.distance(live.odometer_km) : ""].filter((part) => part !== "").join(" · ")}>
+                aria-label=${[t("overview.location"), typeof live.odometer_km === "number" ? fmt.distance(live.odometer_km) : ""]
+                  .filter((part) => part !== "")
+                  .join(" · ")}>
                 <span class="scene" aria-hidden="true">
                   <span class="map-layer">${this.basemap(car)}</span>
                   <span class="side">
                     ${car.image_url ? html`<ts-car-image src=${car.image_url} alt=""></ts-car-image>` : nothing}
+                    ${typeof live.odometer_km === "number" ? html`<span class="odo">${fmt.distance(live.odometer_km)}</span>` : nothing}
                   </span>
-                </span>
-                <span class="caption" aria-hidden="true">
-                  <span class="label">${car.place?.short ?? t("overview.unknownPosition")}</span>
-                  ${typeof live.odometer_km === "number" ? html`<span class="odo">${fmt.distance(live.odometer_km)}</span>` : nothing}
                 </span>
               </a>
               <div class="body">
@@ -1067,8 +1084,21 @@ export class ScreenOverview extends Screen {
     } else if (car.status === "driving" && typeof live.speed_kmh === "number") {
       items.push([t("overview.speed"), fmt.speed(live.speed_kmh)]);
     }
+    // Driving: the address goes in the speed frame, in smaller text; its line is always there
+    // (empty when unknown) so the card does not jump when the address arrives or changes.
+    const driving = car.status === "driving";
+    const address = driving ? (car.place?.short ?? "") : "";
+    if (driving && items.length === 0 && address !== "") items.push([t("overview.speed"), "—"]);
     if (items.length === 0) return nothing;
-    return html`<dl class="live">${items.map(([label, value]) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`)}</dl>`;
+    return html`<dl class="live">
+      ${items.map(
+        ([label, value]) => html`<div role=${driving && address !== "" ? "group" : nothing} aria-label=${driving && address !== "" ? `${label} : ${value} · ${address}` : nothing}>
+          <dt aria-hidden=${driving && address !== "" ? "true" : nothing}>${label}</dt>
+          <dd aria-hidden=${driving && address !== "" ? "true" : nothing}>${value}</dd>
+          ${driving ? html`<dd class="addr" aria-hidden="true">${address}</dd>` : nothing}
+        </div>`,
+      )}
+    </dl>`;
   }
 
   private telemetryNotice(notice: NonNullable<Summary["telemetry_notice"]>) {

@@ -148,11 +148,13 @@ export class ScreenCharge extends Screen {
     const quiet = options.quiet === true;
     if (quiet && (this.editing || (this.load.state === "ready" && this.load.data.end_at))) return;
     const id = this.charge;
-    if (!quiet) this.load = { state: "loading" };
-    const load = await this.fetch((api) => api.charge(id));
+    if (!quiet) this.load = this.seed(`charge:${String(id)}`);
+    const seeded = this.load.state === "ready";
+    if (!quiet && this.load.state === "ready") this.announceTitle(this.heading(this.load.data, localTimeZone()));
+    const load = await this.fetch((api) => api.charge(id), `charge:${String(id)}`);
     if (id !== this.charge) return;
-    this.load = this.settle(this.load, load, quiet);
-    if (!quiet && load.state === "ready") this.announceTitle(this.heading(load.data, localTimeZone()));
+    this.load = this.settle(this.load, load, quiet || seeded);
+    if (!quiet && !seeded && load.state === "ready") this.announceTitle(this.heading(load.data, localTimeZone()));
   }
 
   private heading(charge: ChargeDetail, timeZone: string): string {

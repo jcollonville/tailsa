@@ -1,4 +1,5 @@
 import { css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
+import { keyed } from "lit/directives/keyed.js";
 import type { ChargeList, ChargeRow, DriveList, DriveRow, ListCursor, VehicleListQuery } from "../api/client.js";
 import { filterQuery, href, listRoute, parseRoute, type ListFilters, type ListRoute, type Sort, type Source, type Suspect } from "../app/routes.js";
 import { formStyles } from "../components/forms.js";
@@ -390,26 +391,29 @@ export class ScreenList extends Screen {
     const quiet = options.quiet === true;
     const route = this.route;
     if (route === null) return;
+    const key = `${route.name}:${href({ ...route, before: null, beforeId: null })}`;
     if (!quiet) {
-      this.load = { state: "loading" };
+      this.load = this.seed(key);
       this.loadMoreError = "";
       this.loadingMore = false;
     }
+    const seeded = !quiet && this.load.state === "ready";
+    if (seeded) this.announceTitle(this.heading);
     // Always load the canonical first page; cursor belongs to loadMore, not the URL.
     const query = apiQuery({ ...route, before: null, beforeId: null });
     const load = await this.fetch<ListData>(async (api) => {
       const listing =
         route.name === "drives" ? await api.driveList(route.vehicle, query) : await api.chargeList(route.vehicle, query);
       return { totals: listing.totals, items: listing.items, next: listing.next ?? null };
-    });
+    }, key);
     if (route !== this.route) return;
     if (load.state === "ready") {
       this.#listEpoch += 1;
       // Drop ownership so a stale loadMore finally cannot clear a newer fetch's flag.
       this.loadingMore = false;
     }
-    this.load = this.settle(this.load, load, quiet);
-    if (!quiet) this.announceTitle(this.heading);
+    this.load = this.settle(this.load, load, quiet || seeded);
+    if (!quiet && !seeded) this.announceTitle(this.heading);
   }
 
   /** Append the next page; used by the sentinel observer and tests. */
@@ -506,7 +510,7 @@ export class ScreenList extends Screen {
       </div>
       ${this.filtersOpen && !this.phone ? this.filtersPanel(route) : nothing}
       ${this.phone ? this.filtersSheet(route) : nothing}
-      ${this.show(this.load, this.heading, (listing) => this.listing(route, listing))}
+      ${/* Drives and charges share this element: rebuild the rows, never morph one kind into the other. */ keyed(route.name, this.show(this.load, this.heading, (listing) => this.listing(route, listing)))}
     </div>`;
   }
 

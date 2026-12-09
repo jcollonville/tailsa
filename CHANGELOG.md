@@ -31,6 +31,15 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   telemetry configuration" action after deploying the server): the logger re-sends the config on
   its own only when a field is missing or the hostname changed.
 
+### Fixed
+- Web: live readings refresh in real time. The live feed's change signature ignored most pushed
+  fields (temperatures, speed, charge power, range, position, tyre pressures, firmware, schedule...),
+  so on a parked or driving car they waited for the 45 s re-read. They are now compared at the
+  precision the screens print, a message is shown at once on the overview and the location
+  (`lib/live-patch.ts`) and an activity or control change re-reads within 1 s. Findings per page:
+  `docs/live-refresh-audit.md`. Faster streaming of the speed and other fields needs the server
+  change in #141 and a telemetry config push.
+
 ### Changed (breaking for existing deployments)
 - The former name `tesla-logger` is gone from the product: the server image is published only as
   `ghcr.io/jcollonville/tailsa-server` (no more `ghcr.io/jcollonville/tesla-logger`), the image

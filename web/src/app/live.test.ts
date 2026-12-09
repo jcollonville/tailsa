@@ -158,7 +158,7 @@ describe("live feed", () => {
     expect(signature({ vehicle_id: "1" })).toBeNull();
     expect(signature({ vehicle_id: 3, activity: "online", battery_level: 55.9, odometer_km: 1234.5 })).toEqual({
       vehicle: 3,
-      key: "online|55|1234",
+      key: "online|56|1235",
       controls: {},
     });
     expect(signature({ vehicle_id: 3, climate_on: true, locked: false })?.controls).toEqual({ climate_on: "true", locked: "false" });

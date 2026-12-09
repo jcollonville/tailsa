@@ -220,6 +220,35 @@ describe("<tailsa-app> with an API", () => {
     expect(el.shadowRoot?.querySelector("main [role=status]")).toBeNull();
   });
 
+  it("shows a pushed reading on the screen of that car at once, without reading the summary again", async () => {
+    history.replaceState(null, "", "/v/1");
+    const feed: { message?: (vehicle: number, fields: Record<string, unknown>) => void } = {};
+    const el = document.createElement("tailsa-app");
+    el.liveFeed = (_onChange, _onStatus, onMessage) => {
+      if (onMessage !== undefined) feed.message = onMessage;
+      return { start: () => undefined, stop: () => undefined };
+    };
+    let summaries = 0;
+    el.api = fakeApi({
+      summary: (id: number) => {
+        summaries += 1;
+        return fakeApi().summary(id);
+      },
+    });
+    document.body.append(el);
+    await settle(el);
+    const screen = el.shadowRoot?.querySelector("screen-overview") as (Element & { updateComplete: Promise<boolean> }) | null;
+    expect(screen).not.toBeNull();
+    const before = summaries;
+    expect(screen?.shadowRoot?.textContent).toContain("19,5");
+    feed.message?.(2, { inside_temp_c: 30.1 });
+    feed.message?.(1, { inside_temp_c: 24.7 });
+    await screen?.updateComplete;
+    expect(screen?.shadowRoot?.textContent).toContain("24,7");
+    expect(screen?.shadowRoot?.textContent).not.toContain("30,1");
+    expect(summaries).toBe(before);
+  });
+
   it("shows the message an action leaves for the next screen", async () => {
     const el = await start("/v/1/charges/7");
     el.dispatchEvent(new CustomEvent("ts-navigate", { detail: { href: "/v/1/charges", flash: "La charge a été supprimée." } }));

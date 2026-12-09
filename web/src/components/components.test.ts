@@ -90,6 +90,24 @@ describe("<ts-battery>", () => {
   });
 });
 
+describe("<ts-battery> card look", () => {
+  it("draws the fill up to the level, the marker at the limit and the hatching after it", async () => {
+    const { root } = await mount("ts-battery", { level: 77, limit: 90, slim: true });
+    const bar = root.querySelector<HTMLElement>(".bar");
+    expect(bar?.classList.contains("slim")).toBe(true);
+    expect(root.querySelector<HTMLElement>(".fill")?.style.width).toBe("77.0%");
+    expect(root.querySelector<HTMLElement>(".limit")?.style.left).toBe("90.0%");
+    expect(root.querySelector<HTMLElement>(".reserve")?.style.width).toBe("10.0%");
+  });
+
+  it("has no marker nor hatching without a limit, and keeps the default look unless asked", async () => {
+    const { root } = await mount("ts-battery", { level: 50, limit: null });
+    expect(root.querySelector(".limit")).toBeNull();
+    expect(root.querySelector(".reserve")).toBeNull();
+    expect(root.querySelector(".bar")?.classList.contains("slim")).toBe(false);
+  });
+});
+
 describe("<ts-tabs>", () => {
   it("marks only the current link", async () => {
     const { root } = await mount("ts-tabs", {

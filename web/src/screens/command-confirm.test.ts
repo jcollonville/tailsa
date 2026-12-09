@@ -166,7 +166,8 @@ describe("overview quick buttons confirmation", () => {
     });
     await settle(el);
     const lock = root.querySelector<HTMLButtonElement>(".quick button");
-    expect(lock?.getAttribute("aria-label")).toMatch(/Déverrouiller$/);
+    expect(lock?.getAttribute("aria-pressed")).toBe("true");
+    expect(lock?.title).toMatch(/Déverrouiller$/);
     lock?.focus();
     lock?.click();
     await settle(el);

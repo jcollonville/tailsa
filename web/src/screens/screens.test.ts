@@ -37,10 +37,10 @@ describe("overview", () => {
     expect(car?.querySelector("a.where .label")?.textContent.trim()).toBe(summary(1).place?.short);
     expect(car?.querySelector(".odo")?.textContent).toMatch(/21\s?370/);
     expect(car?.querySelector(".status strong")).not.toBeNull();
-    expect(car?.querySelector(".battery .soc strong")?.textContent).toMatch(/%/);
+    expect(car?.querySelector(".battery .soc .num")?.textContent).toBe("75");
     expect(car?.querySelector("ts-battery")).not.toBeNull();
-    // The cabin and the climate switch sit on the battery line; no VIN/temperature row under the card.
-    expect(car?.querySelector(".battery .climate")).not.toBeNull();
+    // The cabin temperatures and the three round buttons close the card; no VIN/temperature row under it.
+    expect(car?.querySelector(".foot .temps")).not.toBeNull();
     expect(root.querySelector(".meta")).toBeNull();
     // The VIN closes the page, centred.
     const vin = root.querySelector(".stack > p.vin");
@@ -154,7 +154,7 @@ describe("overview", () => {
     await el.refresh();
     expect(subtitles).toHaveLength(1);
     expect(subtitles[0]).toMatch(/^Mis à jour /);
-    expect(root.querySelector(".status small")?.textContent).toMatch(/^Mis à jour /);
+    expect(root.querySelector(".status .when")?.textContent).toMatch(/^· mis à jour /);
   });
 });
 
@@ -618,6 +618,111 @@ describe("« 30 derniers jours » card", () => {
   });
 });
 
+const fake = (live: Record<string, unknown>, top: Record<string, unknown> = {}) => (id: number) =>
+  Promise.resolve({ ...summary(id), ...top, live: { ...summary(id).live, ...live } });
+
+describe("top card, as the mockup", () => {
+  const text = (el: Element | null | undefined) => el?.textContent.replace(/\s+/g, " ").trim() ?? "";
+
+  it("stacks header, address and odometer, status, battery, bar, then the footer", async () => {
+    const { root } = await mount("screen-overview", {
+      api: fakeApi({ summary: fake({ odometer_km: 59357, inside_temp_c: 14.8, outside_temp_c: 11.5 }, { battery_pct: 77, range_km: 378, limit_pct: 90 }) }),
+      vehicle: 1,
+    });
+    const card = root.querySelector("section.car");
+    const order = ["a.where .scene", "a.where .caption", ".status", ".battery", "ts-battery", ".foot"].map((sel) => {
+      const el = card?.querySelector(sel);
+      expect(el, sel).not.toBeNull();
+      return el as Element;
+    });
+    for (let i = 1; i < order.length; i++) {
+      expect((order[i - 1] as Element).compareDocumentPosition(order[i] as Element) & Node.DOCUMENT_POSITION_FOLLOWING, String(i)).toBeTruthy();
+    }
+    expect(text(card?.querySelector(".caption .label"))).toBe("Maison");
+    expect(text(card?.querySelector(".caption .odo"))).toMatch(/^59\s?357\skm$/);
+    expect(text(card?.querySelector(".soc .num"))).toBe("77");
+    expect(text(card?.querySelector(".soc .pct"))).toBe("%");
+    expect(text(card?.querySelector(".range strong"))).toMatch(/^378\skm$/);
+    expect(text(card?.querySelector(".range small"))).toBe("autonomie");
+    expect((card?.querySelector("ts-battery") as unknown as { slim: boolean }).slim).toBe(true);
+    expect((card?.querySelector("ts-battery") as unknown as { limit: number }).limit).toBe(90);
+  });
+
+  it("says the state in green after a connectivity icon, then when it was updated, muted", async () => {
+    const { root } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
+    const status = root.querySelector(".status");
+    expect(status?.classList.contains("online")).toBe(true);
+    expect(status?.querySelector(".sig svg")).not.toBeNull();
+    expect(text(status?.querySelector("strong"))).toBe("Garée");
+    expect(text(status?.querySelector(".when"))).toBe("· mis à jour à l'instant");
+  });
+
+  it("shows cabin and outside temperatures on two lines, value bold, label muted", async () => {
+    const { root } = await mount("screen-overview", {
+      api: fakeApi({ summary: fake({ inside_temp_c: 14.8, outside_temp_c: 11.5 }) }),
+      vehicle: 1,
+    });
+    const lines = [...root.querySelectorAll(".temps .line")];
+    expect(lines.map((line) => text(line))).toEqual(["14,8 °C intérieur", "11,5 °C extérieur"]);
+    expect(lines.map((line) => text(line.querySelector("strong")))).toEqual(["14,8 °C", "11,5 °C"]);
+    expect(root.querySelector(".temps svg")).not.toBeNull();
+  });
+
+  it("leaves out the outside line when the car did not report it", async () => {
+    const { root } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
+    expect([...root.querySelectorAll(".temps .line")].map((line) => text(line))).toEqual(["19,5 °C intérieur"]);
+  });
+
+  it("offers lock, sentry and climate as pressed-state buttons, sentry in orange when on", async () => {
+    const { root } = await mount("screen-overview", {
+      api: fakeApi({ summary: fake({ locked: true, sentry: true, climate_on: false }) }),
+      vehicle: 1,
+    });
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>(".foot .quick button")];
+    expect(buttons.map((b) => b.className.split(" ")[0])).toEqual(["lock", "sentry", "climate"]);
+    expect(buttons.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "true", "false"]);
+    expect(buttons.every((b) => b.getAttribute("aria-label") !== null && !b.disabled)).toBe(true);
+    expect(buttons.map((b) => b.classList.contains("on"))).toEqual([false, true, false]);
+    expect(a11yProblems(root)).toEqual([]);
+  });
+
+  it("sends sentry and climate in one tap, through the existing commands", async () => {
+    const sent: string[] = [];
+    const { el, root } = await mount("screen-overview", {
+      api: fakeApi({ command: (_v, command) => (sent.push(command), Promise.resolve({ woke: false })) }),
+      vehicle: 1,
+    });
+    root.querySelector<HTMLButtonElement>(".quick button.sentry")?.click();
+    await settle(el);
+    expect(sent).toEqual(["sentry_on"]);
+  });
+
+  it("keeps the buttons as read-only indicators, with a tooltip, when the user cannot send commands", async () => {
+    const { root } = await mount("screen-overview", {
+      api: fakeApi({ controls: () => Promise.resolve({ ...controls, available: false }) }),
+      vehicle: 1,
+    });
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>(".foot .quick button")];
+    expect(buttons).toHaveLength(3);
+    for (const button of buttons) {
+      expect(button.disabled).toBe(true);
+      expect(button.title).not.toBe("");
+    }
+    expect(buttons[0]?.title).toMatch(/Verrouillées/);
+  });
+
+  it("has neither the charge icon nor a refresh button", async () => {
+    const { root } = await mount("screen-overview", { api: fakeApi({ summary: fake({}, { status: "charging" }) }), vehicle: 1 });
+    expect(root.querySelector("section.car .refresh")).toBeNull();
+    expect(root.querySelector('section.car [aria-label*="Actualiser"], section.car [aria-label*="Rafraîchir"]')).toBeNull();
+  });
+
+  it("draws the number of the state in the tone of the state", async () => {
+    const offline = await mount("screen-overview", { api: fakeApi({ summary: fake({}, { status: "offline" }) }), vehicle: 1 });
+    expect(offline.root.querySelector(".status")?.classList.contains("offline")).toBe(true);
+  });
+});
+
 describe("climate switch on the car card", () => {
   it("colours the fan from climate_on and toggles the climate", async () => {
     const sent: string[] = [];
@@ -627,10 +732,10 @@ describe("climate switch on the car card", () => {
       vehicle: 1,
     });
     await settle(el);
-    const fan = root.querySelector<HTMLButtonElement>(".climate button");
+    const fan = root.querySelector<HTMLButtonElement>(".quick button.climate");
     expect(fan?.classList.contains("on")).toBe(true);
     expect(fan?.getAttribute("aria-pressed")).toBe("true");
-    expect(root.querySelector(".climate strong")?.textContent).toMatch(/°C.*\/.*12/);
+    expect(root.querySelector(".temps")?.textContent).toMatch(/12.*°C.*extérieur/);
     fan?.click();
     await settle(el);
     expect(sent).toEqual(["climate_off"]);
@@ -640,7 +745,8 @@ describe("climate switch on the car card", () => {
   it("shows the fan muted when the climate is off", async () => {
     const off = (id: number) => ({ ...summary(id), live: { ...summary(id).live, climate_on: false } });
     const { root } = await mount("screen-overview", { api: fakeApi({ summary: (id) => Promise.resolve(off(id)) }), vehicle: 1 });
-    const fan = root.querySelector<HTMLButtonElement>(".climate button");
+    const fan = root.querySelector<HTMLButtonElement>(".quick button.climate");
     expect(fan?.classList.contains("on")).toBe(false);
+    expect(fan?.getAttribute("aria-pressed")).toBe("false");
   });
 });

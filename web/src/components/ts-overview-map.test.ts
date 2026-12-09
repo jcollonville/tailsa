@@ -29,6 +29,12 @@ class FakeMap {
   project() {
     return { x: 40, y: 50 };
   }
+  features: unknown[] = [];
+  queried: unknown = null;
+  queryRenderedFeatures(box: unknown) {
+    this.queried = box;
+    return this.features;
+  }
   resize() {}
   remove() {}
 }
@@ -74,6 +80,29 @@ describe("<ts-overview-map>", () => {
     const marker = el.shadowRoot?.querySelector<HTMLElement>(".marker");
     expect(marker?.classList.contains("shown")).toBe(true);
     expect(marker?.style.transform).toBe("translate(40.0px, 50.0px)");
+  });
+
+  it("names the road under the position with the label the tiles carry, once the map is idle", async () => {
+    const { el, map } = await mount({ left: 80, top: 10 });
+    const chip = () => el.shadowRoot?.querySelector<HTMLElement>(".road");
+    expect(chip()).toBeNull();
+    map.features = [{ sourceLayer: "transportation", properties: { class: "primary", ref: "D 999", name: "Route Fictive" } }];
+    map.emit("idle");
+    await el.updateComplete;
+    expect(chip()?.textContent.trim()).toBe("D 999");
+    // The chip is looked up in a box around the marker (40, 50).
+    expect(map.queried).toEqual([
+      [20, 30],
+      [60, 70],
+    ]);
+  });
+
+  it("shows no chip when no named road is under the position", async () => {
+    const { el, map } = await mount({ left: 80, top: 10 });
+    map.features = [{ sourceLayer: "landuse", properties: { class: "park", name: "Parc" } }];
+    map.emit("idle");
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".road")).toBeNull();
   });
 
   it("reports a failure when the style cannot load, so the overview falls back to the drawn mini-map", async () => {

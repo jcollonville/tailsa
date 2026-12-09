@@ -53,16 +53,60 @@ impl ChargeWindow {
     }
 }
 
-/// The usable windows of a `charge_schedule_data` block, at most [`MAX_WINDOWS`].
-pub(crate) fn windows_from(data: Option<&ChargeScheduleData>) -> Vec<ChargeWindow> {
-    data.map(|data| {
-        data.charge_schedules
-            .iter()
-            .filter_map(ChargeWindow::from_schedule)
-            .take(MAX_WINDOWS)
-            .collect()
-    })
-    .unwrap_or_default()
+/// Counts and usable windows of one `charge_schedule_data` block: what is logged (counts only) and
+/// what the overview uses (windows only).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ScheduleRead {
+    /// Schedules in the block.
+    pub total: usize,
+    /// Of those, the ones that are switched on.
+    pub enabled: usize,
+    /// Start windows, at most [`MAX_WINDOWS`].
+    pub windows: Vec<ChargeWindow>,
+}
+
+impl ScheduleRead {
+    pub(crate) fn from_data(data: &ChargeScheduleData) -> Self {
+        Self {
+            total: data.charge_schedules.len(),
+            enabled: data.charge_schedules.iter().filter(|s| s.enabled).count(),
+            windows: data
+                .charge_schedules
+                .iter()
+                .filter_map(ChargeWindow::from_schedule)
+                .take(MAX_WINDOWS)
+                .collect(),
+        }
+    }
+}
+
+/// What one live read said about the schedules. A response without the block is **not** a car
+/// without schedules: it is not a read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ScheduleOutcome {
+    Read(ScheduleRead),
+    /// The block was absent (or null), or present but undecodable (`unreadable`).
+    Missing {
+        unreadable: bool,
+        /// Names of other top-level blocks that look like schedules (never their content).
+        other_blocks: Vec<String>,
+    },
+}
+
+impl ScheduleOutcome {
+    pub(crate) fn from_block(
+        data: Option<&ChargeScheduleData>,
+        unreadable: bool,
+        other_blocks: &[&str],
+    ) -> Self {
+        data.map_or_else(
+            || Self::Missing {
+                unreadable,
+                other_blocks: other_blocks.iter().map(|name| (*name).to_owned()).collect(),
+            },
+            |data| Self::Read(ScheduleRead::from_data(data)),
+        )
+    }
 }
 
 /// Minute of the day of the nearest start at or after `now` (the car's local time), looking a
@@ -84,11 +128,21 @@ pub(crate) fn next_start(windows: &[ChargeWindow], now: NaiveDateTime) -> Option
         .map(|(_, minute)| minute)
 }
 
+/// First wait before a missing or failed read is tried again; doubled at each further miss, up to
+/// [`REFRESH`].
+pub(crate) const RETRY: Duration = Duration::from_secs(30 * 60);
+
 /// What the poller knows of a car's schedules, and when it last asked.
 #[derive(Debug, Default)]
 pub(crate) struct ChargeBook {
     windows: Vec<ChargeWindow>,
-    checked: Option<Instant>,
+    /// A read that really returned the block. Only this starts the [`REFRESH`] period.
+    read_at: Option<Instant>,
+    /// Not before this instant after a failed or empty-handed read.
+    retry_at: Option<Instant>,
+    /// Not before this instant after a read was started, whatever came back.
+    attempt_until: Option<Instant>,
+    misses: u32,
 }
 
 impl ChargeBook {
@@ -96,33 +150,58 @@ impl ChargeBook {
         &self.windows
     }
 
-    /// A read came back: replace the windows (empty for a car without schedules).
-    pub(crate) fn record(&mut self, windows: Vec<ChargeWindow>, at: Instant) {
-        self.windows = windows;
-        self.checked = Some(at);
+    /// A read returned the block: replace the windows (empty for a car without schedules).
+    pub(crate) fn record(&mut self, read: ScheduleRead, at: Instant) {
+        self.windows = read.windows;
+        self.read_at = Some(at);
+        self.retry_at = None;
+        self.attempt_until = None;
+        self.misses = 0;
     }
 
-    /// A read was started. Counts as a check even if it fails, so a failing read is not retried
-    /// before [`REFRESH`].
-    pub(crate) fn checked(&mut self, at: Instant) {
-        self.checked = Some(at);
+    /// A read is about to start. If it fails nothing comes back, so the next try is [`RETRY`]
+    /// away, not a whole [`REFRESH`].
+    pub(crate) fn attempted(&mut self, at: Instant) {
+        self.attempt_until = Some(at + RETRY);
+    }
+
+    /// A live read came back without the block. Returns `true` for a new miss (to log it), `false`
+    /// when it falls inside the wait of the previous one, e.g. a regular poll a minute later.
+    /// The windows already known are kept: they are old, not wrong.
+    pub(crate) fn missed(&mut self, at: Instant) -> bool {
+        if self.retry_at.is_some_and(|retry| at < retry) {
+            return false;
+        }
+        self.misses = self.misses.saturating_add(1);
+        let doublings = self.misses.saturating_sub(1).min(8);
+        let wait = RETRY.saturating_mul(1 << doublings).min(REFRESH);
+        self.retry_at = Some(at + wait);
+        true
     }
 
     pub(crate) fn due(&self, now: Instant) -> bool {
         self.until_due(now).is_zero()
     }
 
-    /// Time left before the next read is due; zero when it never ran.
+    /// Time left before the next read is due: zero when it never ran.
     pub(crate) fn until_due(&self, now: Instant) -> Duration {
-        self.checked.map_or(Duration::ZERO, |at| {
-            REFRESH.saturating_sub(now.saturating_duration_since(at))
-        })
+        let left = |since: Instant, wait: Duration| {
+            wait.saturating_sub(now.saturating_duration_since(since))
+        };
+        let refresh = self.read_at.map_or(Duration::ZERO, |at| left(at, REFRESH));
+        let until =
+            |at: Option<Instant>| at.map_or(Duration::ZERO, |at| at.saturating_duration_since(now));
+        refresh
+            .max(until(self.retry_at))
+            .max(until(self.attempt_until))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ChargeBook, ChargeWindow, MAX_WINDOWS, REFRESH, next_start, windows_from};
+    use super::{
+        ChargeBook, ChargeWindow, MAX_WINDOWS, REFRESH, ScheduleOutcome, ScheduleRead, next_start,
+    };
     use chrono::NaiveDate;
     use std::time::Duration;
     use tesla_fleet_api::{ChargeSchedule, ChargeScheduleData};
@@ -204,17 +283,54 @@ mod tests {
     }
 
     #[test]
-    fn windows_keep_only_usable_schedules_and_stay_bounded() {
+    fn a_read_counts_all_enabled_and_usable_schedules_and_stays_bounded() {
         let data = ChargeScheduleData {
             charge_schedules: std::iter::repeat_n(schedule(ALL_DAYS, 120), MAX_WINDOWS + 10)
-                .chain([ChargeSchedule {
-                    enabled: false,
-                    ..schedule(ALL_DAYS, 60)
-                }])
+                .chain([
+                    ChargeSchedule {
+                        enabled: false,
+                        ..schedule(ALL_DAYS, 60)
+                    },
+                    ChargeSchedule {
+                        start_enabled: false,
+                        ..schedule(ALL_DAYS, 60)
+                    },
+                ])
                 .collect(),
         };
-        assert_eq!(windows_from(Some(&data)).len(), MAX_WINDOWS);
-        assert_eq!(windows_from(None), Vec::new());
+        let read = ScheduleRead::from_data(&data);
+        assert_eq!(read.total, MAX_WINDOWS + 10 + 2);
+        assert_eq!(read.enabled, MAX_WINDOWS + 10 + 1);
+        assert_eq!(read.windows.len(), MAX_WINDOWS);
+        assert_eq!(
+            ScheduleRead::from_data(&ChargeScheduleData::default()),
+            ScheduleRead::default()
+        );
+    }
+
+    #[test]
+    fn a_missing_block_is_not_a_read_with_no_schedule() {
+        let none = ScheduleOutcome::from_block(None, false, &["charge_schedule_state"]);
+        assert_eq!(
+            none,
+            ScheduleOutcome::Missing {
+                unreadable: false,
+                other_blocks: vec!["charge_schedule_state".to_owned()],
+            }
+        );
+        let broken = ScheduleOutcome::from_block(None, true, &[]);
+        assert_eq!(
+            broken,
+            ScheduleOutcome::Missing {
+                unreadable: true,
+                other_blocks: Vec::new(),
+            }
+        );
+        let empty = ChargeScheduleData::default();
+        assert_eq!(
+            ScheduleOutcome::from_block(Some(&empty), false, &[]),
+            ScheduleOutcome::Read(ScheduleRead::default())
+        );
     }
 
     #[test]
@@ -267,7 +383,7 @@ mod tests {
         let now = Instant::now();
         let mut book = ChargeBook::default();
         assert!(book.due(now), "never asked");
-        book.checked(now);
+        book.record(ScheduleRead::default(), now);
         assert!(!book.due(now + REFRESH - Duration::from_secs(1)));
         assert!(book.due(now + REFRESH));
     }
@@ -276,10 +392,56 @@ mod tests {
     fn the_book_keeps_what_the_last_read_returned() {
         let mut book = ChargeBook::default();
         assert_eq!(book.windows(), []);
-        book.record(vec![window(ALL_DAYS, 120)], Instant::now());
+        let one = ScheduleRead {
+            total: 1,
+            enabled: 1,
+            windows: vec![window(ALL_DAYS, 120)],
+        };
+        book.record(one, Instant::now());
         assert_eq!(book.windows(), [window(ALL_DAYS, 120)]);
         // A car without schedules empties it.
-        book.record(Vec::new(), Instant::now());
+        book.record(ScheduleRead::default(), Instant::now());
         assert_eq!(book.windows(), []);
+    }
+
+    #[test]
+    fn a_missing_block_is_retried_with_a_bounded_backoff_and_is_never_a_read() {
+        let t0 = Instant::now();
+        let mut book = ChargeBook::default();
+        let step = |secs: u64| t0 + Duration::from_secs(secs);
+        // First miss: back in 30 min.
+        assert!(book.missed(t0));
+        assert!(!book.due(step(1_799)));
+        assert!(book.due(step(1_800)));
+        // A regular poll inside the window is the same miss, not a new one (no log, no growth).
+        assert!(!book.missed(step(600)));
+        assert!(!book.due(step(1_799)));
+        // Second miss: 1 h, then 2 h, then capped at the refresh delay.
+        assert!(book.missed(step(1_800)));
+        assert!(!book.due(step(1_800 + 3_599)));
+        assert!(book.missed(step(10_000)));
+        assert!(book.missed(step(20_000)));
+        assert!(book.missed(step(40_000)));
+        assert!(!book.due(step(40_000) + REFRESH - Duration::from_secs(1)));
+        assert!(book.due(step(40_000) + REFRESH));
+        // A read resets everything.
+        book.record(ScheduleRead::default(), step(50_000));
+        assert!(book.missed(step(50_000) + REFRESH));
+        assert!(!book.due(step(50_000) + REFRESH + Duration::from_secs(1_799)));
+    }
+
+    #[test]
+    fn a_read_that_fails_is_retried_in_half_an_hour_not_after_the_refresh_delay() {
+        let t0 = Instant::now();
+        let mut book = ChargeBook::default();
+        book.attempted(t0);
+        assert!(!book.due(t0 + Duration::from_secs(1_799)));
+        assert!(book.due(t0 + Duration::from_secs(1_800)));
+        assert_eq!(book.windows(), []);
+        // Having tried is not having read: `until_due` still counts the attempt window.
+        assert_eq!(
+            book.until_due(t0 + Duration::from_secs(600)),
+            Duration::from_secs(1_200)
+        );
     }
 }

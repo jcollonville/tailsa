@@ -273,6 +273,47 @@ pub(crate) fn keep_parked_snapshot_count(presence: Presence, activity: Activity)
     presence == Presence::Online && !matches!(activity, Activity::Driving | Activity::Charging)
 }
 
+/// Folds one live read of the charge schedules into the car's book and logs it, whatever poll
+/// brought it (regular or extra). Counts only: no VIN, no position.
+pub(crate) fn note_schedule_outcome(
+    book: &mut crate::charge_schedule::ChargeBook,
+    outcome: &crate::charge_schedule::ScheduleOutcome,
+    vehicle_id: i64,
+    at: Instant,
+) {
+    use crate::charge_schedule::{ScheduleOutcome, ScheduleRead};
+    match outcome {
+        ScheduleOutcome::Read(read) => {
+            let ScheduleRead {
+                total,
+                enabled,
+                windows,
+            } = read;
+            tracing::info!(
+                vehicle_id,
+                total,
+                enabled,
+                start_windows = windows.len(),
+                "charge schedules read"
+            );
+            book.record(read.clone(), at);
+        }
+        ScheduleOutcome::Missing {
+            unreadable,
+            other_blocks,
+        } => {
+            if book.missed(at) {
+                tracing::warn!(
+                    vehicle_id,
+                    unreadable,
+                    other_schedule_blocks = ?other_blocks,
+                    "charge_schedule_data absent from the vehicle_data response: schedules not read, retrying later"
+                );
+            }
+        }
+    }
+}
+
 /// A plugged-in car that is awake and whose app charge schedules are older than
 /// [`crate::charge_schedule::REFRESH`]: one more `vehicle_data` read, even while fresh telemetry
 /// would skip it. Telemetry does not carry these schedules, and a car that sleeps is never woken
@@ -827,10 +868,14 @@ async fn write_observation(
         if from_telemetry {
             runtime.last_telemetry = Some(tokio::time::Instant::now());
         }
-        if let Some(windows) = &obs.charge_windows {
-            runtime
-                .charge_book
-                .record(windows.clone(), tokio::time::Instant::now());
+        if let Some(outcome) = &obs.charge_schedules {
+            let vehicle_id = runtime.vehicle_id;
+            note_schedule_outcome(
+                &mut runtime.charge_book,
+                outcome,
+                vehicle_id,
+                tokio::time::Instant::now(),
+            );
         }
         let filled;
         let obs = match known_odometer(from_telemetry, obs, runtime.published.as_ref()) {
@@ -1415,9 +1460,11 @@ pub(crate) fn observation_from_vehicle_data(data: VehicleData) -> Observation {
         .and_then(|gui| gui.gui_distance_units.clone());
     let mut obs = Observation::at(Utc::now(), Presence::Online);
     obs.distance_unit.clone_from(&units);
-    // Always `Some` after a live read: an empty list says "asked, nothing scheduled".
-    obs.charge_windows = Some(crate::charge_schedule::windows_from(
+    // Always `Some` after a live read. A response without the block is `Missing`, not "no schedule".
+    obs.charge_schedules = Some(crate::charge_schedule::ScheduleOutcome::from_block(
         data.charge_schedule_data.as_ref(),
+        data.charge_schedule_unreadable,
+        &data.other_schedule_blocks(),
     ));
     if let Some(charge) = data.charge_state {
         let read_at = block_time(charge.timestamp, obs.at);
@@ -2160,8 +2207,8 @@ async fn poll_vehicle(
         return skip_live(archive, &slot, summary, vehicle_id, plan).await;
     }
     if schedule_due {
-        // Marked before the call: a failing read is not retried before the next period.
-        slot.lock().await.charge_book.checked(Instant::now());
+        // A failing read brings nothing back: it is retried after `RETRY`, not after `REFRESH`.
+        slot.lock().await.charge_book.attempted(Instant::now());
     }
     let observed = source.observe(&summary.vin).await;
     if schedule_due && !matches!(observed, Ok(ObserveResult::Live(_))) {
@@ -2233,14 +2280,6 @@ async fn poll_vehicle(
         ObserveResult::Live(obs) => {
             note_vehicle_data(archive, 200).await;
             archive.fleet_strikes.lock().await.on_success();
-            if schedule_due && let Some(windows) = &obs.charge_windows {
-                // Counts only: neither a position nor a VIN.
-                tracing::info!(
-                    vehicle_id,
-                    start_windows = windows.len(),
-                    "charge schedules read"
-                );
-            }
             let driving = crate::drive_gps::sample_is_driving(
                 activity,
                 obs.shift_state.as_deref(),
@@ -2833,6 +2872,9 @@ mod tests {
         );
     }
 
+    use crate::charge_schedule::{ScheduleOutcome, ScheduleRead};
+    use crate::state::Observation;
+
     fn fixture_window(days: u32, start: i32) -> crate::charge_schedule::ChargeWindow {
         crate::charge_schedule::ChargeWindow::from_schedule(&tesla_fleet_api::ChargeSchedule {
             days_of_week: Some(days),
@@ -2872,20 +2914,134 @@ mod tests {
         )
         .unwrap();
         let obs = super::observation_from_vehicle_data(data);
-        assert_eq!(obs.charge_windows, Some(vec![fixture_window(62, 120)]));
+        assert_eq!(
+            obs.charge_schedules,
+            Some(ScheduleOutcome::Read(ScheduleRead {
+                total: 2,
+                enabled: 1,
+                windows: vec![fixture_window(62, 120)],
+            }))
+        );
         // The legacy fields say Off: they are still read as they are.
         assert_eq!(obs.scheduled_charging_mode.as_deref(), Some("Off"));
     }
 
+    fn decoded(json: &str) -> Observation {
+        super::observation_from_vehicle_data(serde_json::from_str(json).unwrap())
+    }
+
     #[test]
-    fn a_read_without_schedules_gives_an_empty_list_so_the_poller_knows_it_asked() {
-        let data: tesla_fleet_api::VehicleData =
-            serde_json::from_str(r#"{"id": 1, "vin": "TEST00000000VIN01", "charge_state": {}}"#)
-                .unwrap();
-        assert_eq!(
-            super::observation_from_vehicle_data(data).charge_windows,
-            Some(Vec::new())
+    fn an_empty_schedule_list_is_a_read_but_a_missing_block_is_not() {
+        let empty = decoded(
+            r#"{"id": 1, "vin": "TEST00000000VIN01", "charge_state": {},
+                "charge_schedule_data": {"charge_schedules": []}}"#,
         );
+        assert_eq!(
+            empty.charge_schedules,
+            Some(ScheduleOutcome::Read(ScheduleRead::default()))
+        );
+        let absent = decoded(r#"{"id": 1, "vin": "TEST00000000VIN01", "charge_state": {}}"#);
+        assert_eq!(
+            absent.charge_schedules,
+            Some(ScheduleOutcome::Missing {
+                unreadable: false,
+                other_blocks: Vec::new()
+            })
+        );
+        let broken = decoded(
+            r#"{"id": 1, "vin": "TEST00000000VIN01",
+                "charge_schedule_data": {"charge_schedules": "nope"},
+                "charge_schedule_state": {"charge_schedules": []}}"#,
+        );
+        assert_eq!(
+            broken.charge_schedules,
+            Some(ScheduleOutcome::Missing {
+                unreadable: true,
+                other_blocks: vec!["charge_schedule_state".to_owned()]
+            })
+        );
+    }
+
+    #[derive(Clone, Default)]
+    struct LogBuf(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogBuf {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl LogBuf {
+        fn capture(f: impl FnOnce()) -> String {
+            let buf = Self::default();
+            let writer = buf.clone();
+            let subscriber = tracing_subscriber::fmt()
+                .with_writer(move || writer.clone())
+                .with_ansi(false)
+                .with_max_level(tracing::Level::INFO)
+                .finish();
+            tracing::subscriber::with_default(subscriber, f);
+            let bytes = buf.0.lock().unwrap().clone();
+            String::from_utf8(bytes).unwrap()
+        }
+    }
+
+    #[test]
+    fn every_schedule_read_is_logged_with_counts_only() {
+        use crate::charge_schedule::ChargeBook;
+        let now = tokio::time::Instant::now();
+        let mut book = ChargeBook::default();
+        let read = ScheduleOutcome::Read(ScheduleRead {
+            total: 3,
+            enabled: 2,
+            windows: vec![fixture_window(62, 120)],
+        });
+        let log = LogBuf::capture(|| super::note_schedule_outcome(&mut book, &read, 7, now));
+        assert!(log.contains("INFO"), "{log}");
+        assert!(log.contains("charge schedules read"), "{log}");
+        assert!(log.contains("total=3 enabled=2 start_windows=1"), "{log}");
+        assert!(
+            !log.to_lowercase().contains("latitude") && !log.contains("TEST0"),
+            "{log}"
+        );
+        assert_eq!(book.windows().len(), 1);
+        assert!(!book.due(now + Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn a_missing_block_warns_once_per_miss_and_is_not_a_read() {
+        use crate::charge_schedule::ChargeBook;
+        let now = tokio::time::Instant::now();
+        let mut book = ChargeBook::default();
+        book.record(
+            ScheduleRead {
+                total: 1,
+                enabled: 1,
+                windows: vec![fixture_window(62, 120)],
+            },
+            now,
+        );
+        let missing = ScheduleOutcome::Missing {
+            unreadable: false,
+            other_blocks: vec!["charge_schedule_state".to_owned()],
+        };
+        let at = now + crate::charge_schedule::REFRESH;
+        let log = LogBuf::capture(|| {
+            super::note_schedule_outcome(&mut book, &missing, 7, at);
+            // A regular poll a minute later says the same: no second line.
+            super::note_schedule_outcome(&mut book, &missing, 7, at + Duration::from_secs(60));
+        });
+        assert_eq!(log.matches("WARN").count(), 1, "{log}");
+        assert!(log.contains("charge_schedule_data absent"), "{log}");
+        assert!(log.contains("charge_schedule_state"), "{log}");
+        // Not read: the old windows stay, and the next try is a retry, not a 4 h wait.
+        assert_eq!(book.windows().len(), 1);
+        assert!(!book.due(at + Duration::from_secs(1_799)));
+        assert!(book.due(at + Duration::from_secs(1_860)));
     }
 
     #[test]
@@ -2899,7 +3055,7 @@ mod tests {
         };
         let plugged = Some(CableStatus::Plugged);
         assert!(due(&book, Presence::Online, plugged, now), "never read");
-        book.checked(now);
+        book.record(ScheduleRead::default(), now);
         assert!(!due(&book, Presence::Online, plugged, now + REFRESH / 2));
         assert!(due(&book, Presence::Online, plugged, now + REFRESH));
         let later = now + REFRESH;
@@ -2923,7 +3079,7 @@ mod tests {
         use crate::state::CableStatus;
         let now = tokio::time::Instant::now();
         let mut book = ChargeBook::default();
-        book.checked(now);
+        book.record(ScheduleRead::default(), now);
         let recheck = |book: &ChargeBook, presence, cable| {
             super::schedule_recheck(presence, cable, book, now + Duration::from_secs(60))
         };
@@ -3016,6 +3172,101 @@ mod tests {
             source.observed.load(std::sync::atomic::Ordering::Relaxed),
             1
         );
+    }
+
+    /// Always online; `vehicle_data` answers with `outcome` for the schedules.
+    struct AnswersWith {
+        vin: &'static str,
+        outcome: ScheduleOutcome,
+        observed: std::sync::atomic::AtomicUsize,
+    }
+
+    impl IngestSource for AnswersWith {
+        async fn discover(&self) -> Result<Vec<super::Summary>, crate::error::AppError> {
+            std::future::ready(Ok(vec![summary(self.vin, 1)])).await
+        }
+
+        async fn observe(
+            &self,
+            _vin: &str,
+        ) -> Result<super::ObserveResult, crate::error::AppError> {
+            self.observed
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let mut obs = Observation::at(chrono::Utc::now(), Presence::Online);
+            obs.charging_state = Some("Stopped".to_owned());
+            obs.charge_schedules = Some(self.outcome.clone());
+            std::future::ready(Ok(super::ObserveResult::Live(obs))).await
+        }
+    }
+
+    /// Plugged, telemetry fresh, schedules never read: the extra read runs. Without the block in
+    /// the answer it is not a read: the book stays "never read" and the retry is half an hour away
+    /// (not the 4 h of a real read). With the block, the next one is 4 h away.
+    #[tokio::test]
+    async fn the_extra_read_without_the_block_is_retried_soon_and_with_it_is_not() {
+        use crate::ingest::apply_telemetry_for_vin;
+        use crate::persist::VehicleIdentity;
+        let Some(db) = crate::test_util::TestDb::migrated("schedmissing").await else {
+            return;
+        };
+        let vin = "TEST00000000VIN01";
+        let archive = super::Archive::new(
+            db.pool.clone(),
+            crate::geocode::Geocoder::disabled(),
+            tokio::sync::broadcast::channel(8).0,
+            crate::drive_gps::GpsBoard::default(),
+        );
+        let mut policy = policy();
+        policy.telemetry_mode = true;
+        let mut tel = Observation::at(chrono::Utc::now(), Presence::Online);
+        tel.charging_state = Some("Stopped".to_owned());
+        let identity = VehicleIdentity {
+            vin,
+            tesla_id: Some(1),
+            legacy_vehicle_id: None,
+            name: Some(vin),
+        };
+        apply_telemetry_for_vin(&archive, vin, identity, tel, false)
+            .await
+            .unwrap();
+        let slot = archive.runtimes.lock().await.get(vin).cloned().unwrap();
+        for (outcome, min_wait, max_wait) in [
+            (
+                ScheduleOutcome::Missing {
+                    unreadable: false,
+                    other_blocks: Vec::new(),
+                },
+                Duration::from_secs(1_700),
+                Duration::from_secs(1_800),
+            ),
+            (
+                ScheduleOutcome::Read(ScheduleRead::default()),
+                crate::charge_schedule::REFRESH.saturating_sub(Duration::from_secs(100)),
+                crate::charge_schedule::REFRESH,
+            ),
+        ] {
+            let source = AnswersWith {
+                vin,
+                outcome,
+                observed: std::sync::atomic::AtomicUsize::new(0),
+            };
+            slot.lock().await.next_due = tokio::time::Instant::now();
+            super::run_cycle(&source, &archive, &policy, None)
+                .await
+                .unwrap();
+            assert_eq!(
+                source.observed.load(std::sync::atomic::Ordering::Relaxed),
+                1
+            );
+            let left = slot
+                .lock()
+                .await
+                .charge_book
+                .until_due(tokio::time::Instant::now());
+            assert!(left > min_wait && left <= max_wait, "next read in {left:?}");
+            // Forgotten between rounds: the next round starts as a car never read.
+            slot.lock().await.charge_book = crate::charge_schedule::ChargeBook::default();
+        }
     }
 
     struct SplitSource {

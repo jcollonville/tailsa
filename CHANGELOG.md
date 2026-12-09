@@ -5,6 +5,14 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### Fixed
+- Web: the heading arrow of the overview marker now touches the position dot (its base is on the
+  dot's edge, 8 px from the centre; it used to float 8 px away) and is smaller (12 x 8 px). The
+  drawn fallback mini-map arrow moves in the same way. The rotation was already right: it turns
+  clockwise about the dot's centre, 0° = north. The direction looked wrong because the heading
+  itself is not streamed: `GpsHeading` is not in the telemetry subscription, so the arrow keeps
+  the heading of the last `vehicle_data` poll (see the separate server PR).
+
 ### Added
 - `latest` tag on both images (`ghcr.io/jcollonville/tailsa-server`, `ghcr.io/jcollonville/tailsa-web`)
   for pushes to `main`, next to `main` and the commit tag.

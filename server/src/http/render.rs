@@ -547,7 +547,7 @@ pub(super) async fn api_car_png(
     }
     let bytes = car_png_bytes(&app, id, preview.wheel.as_deref())
         .await
-        .map_err(|_| super::ApiError::BadRequest(UNKNOWN_WHEEL))?;
+        .map_err(|()| super::ApiError::BadRequest(UNKNOWN_WHEEL))?;
     let etag = entity_tag(&bytes);
     if not_modified(&headers, &etag) {
         return Ok((

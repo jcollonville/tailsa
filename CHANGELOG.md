@@ -5,6 +5,14 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### Added
+- `latest` tag on both images (`ghcr.io/jcollonville/tailsa-server`, `ghcr.io/jcollonville/tailsa-web`)
+  for pushes to `main`, next to `main` and the commit tag.
+- `TAILSA_SERVER_VERSION` and `TAILSA_WEB_IMAGE` accept a tag (`latest`, `main`, `sha-<sha>`) or a
+  digest (`sha-<sha>@sha256:<digest>`, `…@sha256:<digest>`). New `deploy/check-env.sh`, run by
+  `install.sh` and tested in CI: checks the format, refuses the former `TESLA_LOGGER_VERSION`,
+  notes a moving tag. The digest-only requirement on `TAILSA_WEB_IMAGE` is removed.
+
 ### Changed (breaking for existing deployments)
 - The former name `tesla-logger` is gone from the product: the server image is published only as
   `ghcr.io/jcollonville/tailsa-server` (no more `ghcr.io/jcollonville/tesla-logger`), the image

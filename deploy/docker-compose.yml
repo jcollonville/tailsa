@@ -34,13 +34,13 @@ services:
       - tailsa-web
 
   # Lit UI (web/ in this repository): a standalone static server published as
-  # ghcr.io/jcollonville/tailsa-web, deployed on its own and pinned by digest, never built
-  # here. A front release is: change TAILSA_WEB_IMAGE, `docker compose up -d tailsa-web`;
-  # rollback is the previous digest. No default: install.sh asks for it like TAILSA_SERVER_VERSION.
+  # ghcr.io/jcollonville/tailsa-web, deployed on its own, never built here. TAILSA_WEB_IMAGE
+  # is a tag (`:latest`, `:<sha>`) or a digest (`@sha256:…`). A front release is: change
+  # TAILSA_WEB_IMAGE (or pull, with a moving tag), `docker compose up -d tailsa-web`. No default: install.sh asks for it like TAILSA_SERVER_VERSION.
   # It sets the UI's security headers; the server sends none (see docs/ARCHITECTURE.md).
   tailsa-web:
     <<: *hardening
-    image: ${TAILSA_WEB_IMAGE:?set TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest> in .env (web image workflow summary)}
+    image: ${TAILSA_WEB_IMAGE:?set TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web:latest (or @sha256:<digest>) in .env}
     user: "10001:10001"
     read_only: true
     cap_drop: [ALL]
@@ -58,7 +58,7 @@ services:
   # The Tailsa server (REST API, Tesla-facing routes, Fleet Telemetry on 4443).
   tailsa-server:
     <<: *hardening
-    image: ghcr.io/jcollonville/tailsa-server:${TAILSA_SERVER_VERSION:?set TAILSA_SERVER_VERSION=sha-<full commit sha> (or a digest) in .env}
+    image: ghcr.io/jcollonville/tailsa-server:${TAILSA_SERVER_VERSION:?set TAILSA_SERVER_VERSION=latest (or sha-<full commit sha>, sha-<sha>@sha256:<digest>) in .env}
     read_only: true
     cap_drop: [ALL]
     tmpfs:

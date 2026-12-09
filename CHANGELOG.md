@@ -12,6 +12,12 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   puck is used on the location page (large map) and on the drawn fallback mini-map.
 
 ### Fixed
+- Server: the planned charge time ("Prévue à HH:MM" under "Branchée") now follows the charge
+  schedules of the Tesla app. Since firmware 2024.26 they live in `charge_schedule_data`, and the
+  legacy `scheduled_charging_*` fields stay `Off`, so nothing was shown. The poll now asks for
+  `charge_schedule_data`; only the start windows (days, minute) are kept, in memory, never the
+  schedules' position. While a car is plugged in and awake, they are re-read at most every 4 h
+  even under fresh telemetry (never waking the car). No migration.
 - Web: the heading arrow of the overview marker now touches the position dot (its base is on the
   dot's edge, 8 px from the centre; it used to float 8 px away) and is smaller (12 x 8 px). The
   drawn fallback mini-map arrow moves in the same way. The rotation was already right: it turns

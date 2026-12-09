@@ -49,13 +49,13 @@ mod token;
 pub use client::{FleetClient, FleetClientBuilder};
 pub use error::{FleetError, RateLimit};
 pub use models::{
-    ChargeState, ChargingFee, ChargingHistory, ChargingHistoryQuery, ChargingInvoice,
-    ChargingSession, ClimateState, DriveState, FleetStatus, FleetTelemetryConfig,
-    FleetTelemetryConfigRequest, FleetTelemetryConfigUpdate, FleetVehicleInfo, GranularAccess,
-    GuiSettings, ListVehiclesQuery, PageRef, Pagination, PartnerAccount, PartnerPublicKey,
-    RegisterPartnerAccount, SensitiveString, SkippedVehicles, SoftwareUpdate, SortOrder,
-    TelemetryConfig, TelemetryField, UserRegion, Vehicle, VehicleConfig, VehicleData,
-    VehicleDataEndpoint, VehicleList, VehicleState, VehicleTag,
+    ChargeSchedule, ChargeScheduleData, ChargeState, ChargingFee, ChargingHistory,
+    ChargingHistoryQuery, ChargingInvoice, ChargingSession, ClimateState, DriveState, FleetStatus,
+    FleetTelemetryConfig, FleetTelemetryConfigRequest, FleetTelemetryConfigUpdate,
+    FleetVehicleInfo, GranularAccess, GuiSettings, ListVehiclesQuery, PageRef, Pagination,
+    PartnerAccount, PartnerPublicKey, RegisterPartnerAccount, SensitiveString, SkippedVehicles,
+    SoftwareUpdate, SortOrder, TelemetryConfig, TelemetryField, UserRegion, Vehicle, VehicleConfig,
+    VehicleData, VehicleDataEndpoint, VehicleList, VehicleState, VehicleTag,
 };
 pub use policy::RequestPolicy;
 pub use tesla_auth::Region;

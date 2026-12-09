@@ -8055,7 +8055,7 @@
               "string",
               "null"
             ],
-            "description": "Same-origin official render, absent when there is none."
+            "description": "Same-origin car PNG (`/api/v1/vehicles/{id}/car.png`), always set for a\nvisible vehicle. Official Tesla render when available, else the embedded\nsilhouette (`?v=placeholder`)."
           },
           "last_30_days": {
             "$ref": "#/components/schemas/MonthJson",
@@ -8591,7 +8591,7 @@
           },
           "car_render": {
             "type": "boolean",
-            "description": "Official render can be fetched at `/api/v1/vehicles/{id}/car.png`.\nFalse when renders are disabled or this model and paint have no picture.\nA true value can still 404 if Tesla's fetch fails."
+            "description": "Official Tesla render may be fetched at `/api/v1/vehicles/{id}/car.png`.\nFalse when renders are disabled or this model and paint have no official\npicture; `car.png` then serves the embedded placeholder silhouette."
           },
           "charger_power_kw": {
             "type": [

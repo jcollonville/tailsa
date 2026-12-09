@@ -41,6 +41,7 @@ use crate::state::{Activity, Observation, Presence, refresh_plugged_in, sanitize
 
 const LIVE_ENDPOINTS: &[VehicleDataEndpoint] = &[
     VehicleDataEndpoint::ChargeState,
+    VehicleDataEndpoint::ChargeScheduleData,
     VehicleDataEndpoint::ClimateState,
     VehicleDataEndpoint::DriveState,
     VehicleDataEndpoint::LocationData,
@@ -272,6 +273,21 @@ pub(crate) fn keep_parked_snapshot_count(presence: Presence, activity: Activity)
     presence == Presence::Online && !matches!(activity, Activity::Driving | Activity::Charging)
 }
 
+/// A plugged-in car that is awake and whose app charge schedules are older than
+/// [`crate::charge_schedule::REFRESH`]: one more `vehicle_data` read, even while fresh telemetry
+/// would skip it. Telemetry does not carry these schedules, and a car that sleeps is never woken
+/// for them (the plan only observes an online car).
+pub(crate) fn schedule_read_due(
+    presence: Presence,
+    cable: Option<crate::state::CableStatus>,
+    book: &crate::charge_schedule::ChargeBook,
+    now: Instant,
+) -> bool {
+    presence == Presence::Online
+        && cable == Some(crate::state::CableStatus::Plugged)
+        && book.due(now)
+}
+
 fn budget_query(policy: &PollPolicy, now: DateTime<Utc>) -> crate::budget::BudgetQuery {
     crate::budget::BudgetQuery {
         daily_cap: policy.daily_cap,
@@ -448,6 +464,18 @@ impl Archive {
             }
         }
         false
+    }
+
+    /// Start windows of the car's app charge schedules, as of its last live read.
+    pub(crate) async fn charge_windows(
+        &self,
+        vin: &str,
+    ) -> Vec<crate::charge_schedule::ChargeWindow> {
+        let slot = self.runtimes.lock().await.get(vin).cloned();
+        match slot {
+            Some(slot) => slot.lock().await.charge_book.windows().to_vec(),
+            None => Vec::new(),
+        }
     }
 
     pub(crate) async fn telemetry_age(&self, vin: &str) -> Option<Duration> {
@@ -771,6 +799,11 @@ async fn write_observation(
         let mut runtime = slot.lock().await;
         if from_telemetry {
             runtime.last_telemetry = Some(tokio::time::Instant::now());
+        }
+        if let Some(windows) = &obs.charge_windows {
+            runtime
+                .charge_book
+                .record(windows.clone(), tokio::time::Instant::now());
         }
         let filled;
         let obs = match known_odometer(from_telemetry, obs, runtime.published.as_ref()) {
@@ -1355,6 +1388,10 @@ pub(crate) fn observation_from_vehicle_data(data: VehicleData) -> Observation {
         .and_then(|gui| gui.gui_distance_units.clone());
     let mut obs = Observation::at(Utc::now(), Presence::Online);
     obs.distance_unit.clone_from(&units);
+    // Always `Some` after a live read: an empty list says "asked, nothing scheduled".
+    obs.charge_windows = Some(crate::charge_schedule::windows_from(
+        data.charge_schedule_data.as_ref(),
+    ));
     if let Some(charge) = data.charge_state {
         let read_at = block_time(charge.timestamp, obs.at);
         obs.battery_level = charge.battery_level;
@@ -2019,6 +2056,7 @@ async fn poll_vehicle(
         movement_recent,
         open_drive_id,
         unconfirmed,
+        schedule_due,
     ) = {
         let runtime = slot.lock().await;
         let telemetry_fresh = runtime
@@ -2035,6 +2073,14 @@ async fn poll_vehicle(
             ),
             runtime.open_drive_id,
             control_unconfirmed(runtime.published.as_ref(), now_utc, telemetry_fresh),
+            schedule_read_due(
+                summary.presence,
+                runtime.published.as_ref().and_then(|obs| {
+                    crate::state::cable_status(obs.charging_state.as_deref(), obs.plugged_in)
+                }),
+                &runtime.charge_book,
+                Instant::now(),
+            ),
         )
     };
     let facts = PollFacts {
@@ -2059,6 +2105,11 @@ async fn poll_vehicle(
     if reread_only {
         plan.observe = true;
     }
+    // Same shape: a periodic read of the charge schedules, which telemetry does not carry.
+    let schedule_only = schedule_due && !plan.observe;
+    if schedule_only {
+        plan.observe = true;
+    }
     if !plan.observe
         && crate::drive_gps::fallback_observe(
             summary.presence,
@@ -2077,6 +2128,10 @@ async fn poll_vehicle(
     }
     if summary.presence != Presence::Online || !plan.observe {
         return skip_live(archive, &slot, summary, vehicle_id, plan).await;
+    }
+    if schedule_due {
+        // Marked before the call: a failing read is not retried before the next period.
+        slot.lock().await.charge_book.checked(Instant::now());
     }
     match source.observe(&summary.vin).await? {
         ObserveResult::RateLimited(retry_after) => {
@@ -2164,7 +2219,7 @@ async fn poll_vehicle(
                     Activity::Driving | Activity::Charging
                 ) {
                     runtime.parked_live_polls = 0;
-                } else if !reread_only {
+                } else if !(reread_only || schedule_only) {
                     runtime.parked_live_polls = runtime.parked_live_polls.saturating_add(1);
                 }
                 runtime.next_due = Instant::now() + plan.wait;
@@ -2730,6 +2785,90 @@ mod tests {
                 .as_deref(),
             Some("Combo")
         );
+    }
+
+    fn fixture_window(days: u32, start: i32) -> crate::charge_schedule::ChargeWindow {
+        crate::charge_schedule::ChargeWindow::from_schedule(&tesla_fleet_api::ChargeSchedule {
+            days_of_week: Some(days),
+            enabled: true,
+            start_enabled: true,
+            start_time: Some(start),
+            ..tesla_fleet_api::ChargeSchedule::default()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn the_live_read_asks_for_the_charge_schedules() {
+        assert!(
+            super::LIVE_ENDPOINTS
+                .contains(&tesla_fleet_api::VehicleDataEndpoint::ChargeScheduleData)
+        );
+    }
+
+    #[test]
+    fn app_charge_schedules_become_windows() {
+        let data: tesla_fleet_api::VehicleData = serde_json::from_str(
+            r#"{
+                "id": 1,
+                "vin": "TEST00000000VIN01",
+                "charge_state": {"charging_state": "Stopped", "scheduled_charging_mode": "Off"},
+                "charge_schedule_data": {
+                    "charge_schedules": [
+                        {"id": 1731000000, "days_of_week": 62, "start_enabled": true,
+                         "start_time": 120, "end_enabled": true, "end_time": 420,
+                         "one_time": false, "enabled": true, "latitude": 0.0, "longitude": 0.0},
+                        {"id": 1731000001, "days_of_week": 65, "start_enabled": true,
+                         "start_time": 60, "enabled": false, "latitude": 0.0, "longitude": 0.0}
+                    ]
+                }
+            }"#,
+        )
+        .unwrap();
+        let obs = super::observation_from_vehicle_data(data);
+        assert_eq!(obs.charge_windows, Some(vec![fixture_window(62, 120)]));
+        // The legacy fields say Off: they are still read as they are.
+        assert_eq!(obs.scheduled_charging_mode.as_deref(), Some("Off"));
+    }
+
+    #[test]
+    fn a_read_without_schedules_gives_an_empty_list_so_the_poller_knows_it_asked() {
+        let data: tesla_fleet_api::VehicleData =
+            serde_json::from_str(r#"{"id": 1, "vin": "TEST00000000VIN01", "charge_state": {}}"#)
+                .unwrap();
+        assert_eq!(
+            super::observation_from_vehicle_data(data).charge_windows,
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn a_plugged_in_awake_car_with_old_schedules_is_read_even_under_fresh_telemetry() {
+        use crate::charge_schedule::{ChargeBook, REFRESH};
+        use crate::state::CableStatus;
+        let now = tokio::time::Instant::now();
+        let mut book = ChargeBook::default();
+        let due = |book: &ChargeBook, presence, cable, at| {
+            super::schedule_read_due(presence, cable, book, at)
+        };
+        let plugged = Some(CableStatus::Plugged);
+        assert!(due(&book, Presence::Online, plugged, now), "never read");
+        book.checked(now);
+        assert!(!due(&book, Presence::Online, plugged, now + REFRESH / 2));
+        assert!(due(&book, Presence::Online, plugged, now + REFRESH));
+        let later = now + REFRESH;
+        // Never for a car that is not awake, or not idle on a cable.
+        for presence in [Presence::Asleep, Presence::Offline] {
+            assert!(!due(&book, presence, plugged, later), "{presence:?}");
+        }
+        for cable in [
+            Some(CableStatus::Unplugged),
+            Some(CableStatus::Charging),
+            Some(CableStatus::Unknown),
+            None,
+        ] {
+            assert!(!due(&book, Presence::Online, cable, later), "{cable:?}");
+        }
     }
 
     struct SplitSource {

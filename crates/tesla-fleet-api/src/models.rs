@@ -84,6 +84,8 @@ impl fmt::Display for VehicleTag {
 pub enum VehicleDataEndpoint {
     /// `charge_state`.
     ChargeState,
+    /// `charge_schedule_data`. The charge schedules of the Tesla app (firmware 2024.26+).
+    ChargeScheduleData,
     /// `climate_state`.
     ClimateState,
     /// `closures_state`.
@@ -119,6 +121,7 @@ impl VehicleDataEndpoint {
         }
         Ok(match name {
             "charge_state" => Self::ChargeState,
+            "charge_schedule_data" => Self::ChargeScheduleData,
             "climate_state" => Self::ClimateState,
             "closures_state" => Self::ClosuresState,
             "drive_state" => Self::DriveState,
@@ -136,6 +139,7 @@ impl VehicleDataEndpoint {
     pub fn as_str(&self) -> &str {
         match self {
             Self::ChargeState => "charge_state",
+            Self::ChargeScheduleData => "charge_schedule_data",
             Self::ClimateState => "climate_state",
             Self::ClosuresState => "closures_state",
             Self::DriveState => "drive_state",
@@ -343,6 +347,8 @@ pub struct VehicleData {
     pub vehicle: Vehicle,
     /// Charge and battery block.
     pub charge_state: Option<ChargeState>,
+    /// Charge schedules of the Tesla app. Absent on older firmware, or when the block is unreadable.
+    pub charge_schedule_data: Option<ChargeScheduleData>,
     /// Cabin climate block.
     pub climate_state: Option<ClimateState>,
     /// Drive and location block.
@@ -363,6 +369,9 @@ impl VehicleData {
             ));
         };
         let charge_state = take_optional(obj, "charge_state")?;
+        // Taken out before the vehicle is read, so the raw block (with its positions) never lands
+        // in the unknown fields. An unreadable block is dropped: it must not fail the whole poll.
+        let charge_schedule_data = take_optional(obj, "charge_schedule_data").ok().flatten();
         let climate_state = take_optional(obj, "climate_state")?;
         let drive_state = take_optional(obj, "drive_state")?;
         let gui_settings = take_optional(obj, "gui_settings")?;
@@ -372,6 +381,7 @@ impl VehicleData {
         Ok(Self {
             vehicle,
             charge_state,
+            charge_schedule_data,
             climate_state,
             drive_state,
             gui_settings,
@@ -386,6 +396,46 @@ impl<'de> Deserialize<'de> for VehicleData {
         let value = Value::deserialize(deserializer)?;
         Self::from_value(value).map_err(serde::de::Error::custom)
     }
+}
+
+/// `charge_schedule_data` block, reduced to the schedules.
+///
+/// Tesla ties each schedule to a place (`latitude`, `longitude`). Those fields are deliberately not
+/// modelled: serde drops them while decoding, so they cannot be stored, logged or serialised.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChargeScheduleData {
+    /// The schedules set in the car or the app.
+    #[serde(default, deserialize_with = "empty_vec_if_null")]
+    pub charge_schedules: Vec<ChargeSchedule>,
+}
+
+/// One charge schedule. Times are minutes after midnight on the car's local clock.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChargeSchedule {
+    /// Tesla's id (a creation timestamp).
+    #[serde(default)]
+    pub id: Option<u64>,
+    /// Days of the week, one bit each: Sunday 1, Monday 2, … Saturday 64.
+    #[serde(default)]
+    pub days_of_week: Option<u32>,
+    /// The schedule is on.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Charging starts at [`Self::start_time`].
+    #[serde(default)]
+    pub start_enabled: bool,
+    /// Start of the charge.
+    #[serde(default)]
+    pub start_time: Option<i32>,
+    /// Charging ends at [`Self::end_time`].
+    #[serde(default)]
+    pub end_enabled: bool,
+    /// End of the charge.
+    #[serde(default)]
+    pub end_time: Option<i32>,
+    /// The schedule applies once.
+    #[serde(default)]
+    pub one_time: bool,
 }
 
 fn take_optional<T: DeserializeOwned>(
@@ -1244,6 +1294,83 @@ mod tests {
         assert_eq!(state.fd_window, Some(0));
         assert_eq!(state.df, Some(1));
         assert_eq!(state.tpms_pressure_fl, Some(2.9));
+    }
+
+    const SCHEDULE_FIXTURE: &str = r#"{
+        "id": 1,
+        "vin": "TEST00000000VIN01",
+        "charge_schedule_data": {
+            "charge_schedules": [
+                {
+                    "id": 1731000000,
+                    "name": "",
+                    "days_of_week": 62,
+                    "start_enabled": true,
+                    "start_time": 120,
+                    "end_enabled": true,
+                    "end_time": 420,
+                    "one_time": false,
+                    "enabled": true,
+                    "latitude": 0.0,
+                    "longitude": 0.0
+                },
+                {"days_of_week": 65, "start_enabled": false, "end_enabled": true, "end_time": 540}
+            ],
+            "charge_schedule_window": {"id": 7, "latitude": 0.0, "longitude": 0.0},
+            "max_num_charge_schedules": 8,
+            "next_schedule": true
+        }
+    }"#;
+
+    #[test]
+    fn vehicle_data_decodes_the_charge_schedules() {
+        let data: VehicleData = serde_json::from_str(SCHEDULE_FIXTURE).unwrap();
+        let schedules = data.charge_schedule_data.unwrap().charge_schedules;
+        assert_eq!(schedules.len(), 2);
+        let first = &schedules[0];
+        assert_eq!(first.id, Some(1_731_000_000));
+        assert_eq!(first.days_of_week, Some(62));
+        assert!(first.enabled && first.start_enabled && first.end_enabled && !first.one_time);
+        assert_eq!((first.start_time, first.end_time), (Some(120), Some(420)));
+        // Missing flags are off, not an error.
+        let second = &schedules[1];
+        assert!(!second.enabled && !second.start_enabled && second.end_enabled);
+        assert_eq!(second.start_time, None);
+    }
+
+    #[test]
+    fn charge_schedules_never_keep_a_position() {
+        let data: VehicleData = serde_json::from_str(SCHEDULE_FIXTURE).unwrap();
+        let kept = serde_json::to_string(&data).unwrap();
+        assert!(!kept.contains("latitude"), "{kept}");
+        assert!(!kept.contains("longitude"), "{kept}");
+        // The raw block does not fall through to the vehicle's unknown fields either.
+        assert!(!data.vehicle.additional.contains_key("charge_schedule_data"));
+    }
+
+    #[test]
+    fn a_malformed_charge_schedule_block_does_not_break_the_poll() {
+        let data: VehicleData = serde_json::from_str(
+            r#"{"id": 1, "vin": "TEST00000000VIN01",
+                "charge_state": {"battery_level": 55},
+                "charge_schedule_data": {"charge_schedules": "nope"}}"#,
+        )
+        .unwrap();
+        assert!(data.charge_schedule_data.is_none());
+        assert_eq!(data.charge_state.unwrap().battery_level, Some(55.0));
+    }
+
+    #[test]
+    fn the_schedule_endpoint_is_requested_by_name() {
+        use super::VehicleDataEndpoint;
+        assert_eq!(
+            VehicleDataEndpoint::ChargeScheduleData.as_str(),
+            "charge_schedule_data"
+        );
+        assert_eq!(
+            VehicleDataEndpoint::new("charge_schedule_data").unwrap(),
+            VehicleDataEndpoint::ChargeScheduleData
+        );
     }
 
     #[test]

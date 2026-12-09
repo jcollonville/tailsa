@@ -222,3 +222,25 @@ describe("rows and cards", () => {
     expect(getComputedStyle(scroller).overflowX).toMatch(/auto|scroll/);
   });
 });
+
+describe("<ts-battery> limit label", () => {
+  const text = (el: Element | null | undefined) => el?.textContent.replace(/\s+/g, " ").trim() ?? "";
+
+  it("writes the charge limit in small text under the marker, aligned on it, hidden from readers", async () => {
+    const { root } = await mount("ts-battery", { level: 62, limit: 80, slim: true, limitLabel: true });
+    const label = root.querySelector<HTMLElement>(".limit-label");
+    expect(text(label)).toBe("Limite de charge 80 %");
+    expect(label?.getAttribute("aria-hidden")).toBe("true");
+    expect(label?.style.left).toBe("80.0%");
+    expect(label?.style.transform).toBe("translateX(-80.0%)");
+    expect(root.querySelector(".bar")?.getAttribute("aria-label")).toContain("limite de charge 80 %");
+  });
+
+  it("draws no label without the option, or without a marker", async () => {
+    const plain = await mount("ts-battery", { level: 62, limit: 80, slim: true });
+    expect(plain.root.querySelector(".limit-label")).toBeNull();
+    document.body.replaceChildren();
+    const none = await mount("ts-battery", { level: 62, limit: null, slim: true, limitLabel: true });
+    expect(none.root.querySelector(".limit-label")).toBeNull();
+  });
+});

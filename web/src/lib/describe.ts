@@ -104,6 +104,11 @@ export function statusLabel(status: Summary["status"]): string {
   return lookup("status.", status, status);
 }
 
+/** Plugged in and waiting (not charging): the only state where the overview shows the charge-limit marker. */
+export function isPlugged(status: Summary["status"]): boolean {
+  return status === "plugged";
+}
+
 /** "22:00" from minutes after midnight. */
 export function minuteClock(minutes: number): string {
   return `${String(Math.trunc(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;

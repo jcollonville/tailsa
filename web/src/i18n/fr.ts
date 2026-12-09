@@ -1076,6 +1076,7 @@ export const fr = {
   "setting.ADMIN_SEES_ALL_TRIPS": "L'admin voit tous les trajets",
   "schedule.departAt": (time: string) => `Départ programmé à ${time}`,
   "schedule.chargeAt": (time: string) => `Charge programmée à ${time}`,
+  "schedule.plannedAt": (time: string) => `Prévue à ${time}`,
   "schedule.offPeakUntil": (time: string) => `Heures creuses jusqu'à ${time}`,
   "live.limitIn": (limit: string, time: string) => `${limit} dans ${time}`,
   "live.driving": (speed: string) => `Roule à ${speed}`,

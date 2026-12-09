@@ -17,3 +17,12 @@ export function batteryBar(level: number | null | undefined, limit: number | nul
   const capped = typeof limit === "number" && Number.isFinite(limit) && limit > 0 && limit < 100;
   return { fill, limit: capped ? limit : null, reserve: capped ? 100 - limit : 0 };
 }
+
+/**
+ * Horizontal shift of the small label under the charge-limit marker, in % of the label's own width.
+ * The label sits at `left: limit%`; shifting it by `-limit%` of its width keeps it centered on the
+ * marker in the middle and flush with the bar edge at 0 % and 100 %.
+ */
+export function limitLabelShift(limit: number): number {
+  return 0 - Math.min(100, Math.max(0, limit));
+}

@@ -1,7 +1,8 @@
 import { LitElement, css, html, nothing } from "lit";
-import { batteryBar } from "../lib/battery-bar.js";
+import { batteryBar, limitLabelShift } from "../lib/battery-bar.js";
 import { cssom } from "../lib/cssom.js";
 import { LocaleController, t } from "../i18n/i18n.js";
+import { fmt } from "../lib/format.js";
 import { shared } from "../theme/shared.js";
 
 /**
@@ -75,6 +76,21 @@ export class TsBattery extends LitElement {
           color-mix(in srgb, var(--ts-text) 10%, transparent) 3px 5px
         );
       }
+      /* Small caption under the bar, aligned on the charge-limit marker and kept inside the bar edges. */
+      /* In normal flow right under the bar, so the label never overlaps what follows. */
+      .caption-row {
+        position: relative;
+        height: calc(var(--ts-text-xs) * 1.2);
+        margin-top: 3px;
+      }
+      .limit-label {
+        position: absolute;
+        top: 0;
+        white-space: nowrap;
+        font-size: var(--ts-text-xs);
+        line-height: 1.2;
+        color: var(--ts-muted);
+      }
       .limit {
         position: absolute;
         top: 1px;
@@ -113,6 +129,7 @@ export class TsBattery extends LitElement {
     limit: { type: Number },
     charging: { type: Boolean },
     slim: { type: Boolean },
+    limitLabel: { type: Boolean, attribute: "limit-label" },
   };
 
   declare level: number | null;
@@ -120,6 +137,8 @@ export class TsBattery extends LitElement {
   declare charging: boolean;
   /** The card look: 8 px, blue to violet gradient. */
   declare slim: boolean;
+  /** Write the charge limit in small text under the marker (the bar's aria-label already announces it). */
+  declare limitLabel: boolean;
 
   constructor() {
     super();
@@ -127,6 +146,7 @@ export class TsBattery extends LitElement {
     this.limit = null;
     this.charging = false;
     this.slim = false;
+    this.limitLabel = false;
   }
 
   override render() {
@@ -134,13 +154,26 @@ export class TsBattery extends LitElement {
     if (this.level === null || bar === null) return nothing;
     const pct = Math.min(100, Math.max(0, this.level));
     const tone = this.charging ? "charging" : pct <= 20 ? "low" : "";
+    const caption = bar.limit !== null && this.limitLabel;
     const label = `${t("battery.label", Math.round(pct))}${bar.limit !== null ? t("battery.limit", Math.round(bar.limit)) : ""}${this.charging ? t("battery.charging") : ""}`;
-    return html`<div class=${`bar ${tone}${this.slim ? " slim" : ""}`} role="img" aria-label=${label}>
+    return html`<div class="wrap"><div class=${`bar ${tone}${this.slim ? " slim" : ""}`} role="img" aria-label=${label}>
       ${bar.limit !== null ? html`<span class="reserve" ${cssom({ width: `${bar.reserve.toFixed(1)}%` })}></span>` : nothing}
       <span class="fill" ${cssom({ width: `${bar.fill.toFixed(1)}%` })}></span>
       ${bar.limit !== null ? html`<span class="limit" ${cssom({ left: `${bar.limit.toFixed(1)}%` })}></span>` : nothing}
-    </div>`;
+    </div>
+    ${caption
+        ? html`<div class="caption-row">
+            <span class="limit-label" aria-hidden="true" ${cssom(labelPosition(bar.limit ?? 0))}
+              >${t("live.limit", fmt.percent(Math.round(bar.limit ?? 0)))}</span
+            >
+          </div>`
+        : nothing}</div>`;
   }
+}
+
+function labelPosition(limit: number): Record<string, string> {
+  const at = limit.toFixed(1);
+  return { left: `${at}%`, transform: `translateX(${limitLabelShift(limit).toFixed(1)}%)` };
 }
 
 customElements.define("ts-battery", TsBattery);

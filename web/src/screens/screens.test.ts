@@ -646,7 +646,8 @@ describe("top card, as the mockup", () => {
     expect(text(card?.querySelector(".range strong"))).toMatch(/^378\skm$/);
     expect(text(card?.querySelector(".range small"))).toBe("autonomie");
     expect((card?.querySelector("ts-battery") as unknown as { slim: boolean }).slim).toBe(true);
-    expect((card?.querySelector("ts-battery") as unknown as { limit: number }).limit).toBe(90);
+    // Parked: the charge limit marker is only drawn while plugged in.
+    expect((card?.querySelector("ts-battery") as unknown as { limit: number | null }).limit).toBeNull();
   });
 
   it("says the state in green after a connectivity icon, then when it was updated, muted", async () => {
@@ -800,5 +801,48 @@ describe("overview top card: address in the speed frame while driving", () => {
     const children = [...(side?.children ?? [])].map((child) => child.tagName.toLowerCase());
     expect(children).toEqual(["ts-car-image"]);
     expect(root.querySelector(".odo")).toBeNull();
+  });
+});
+
+describe("overview top card: charge limit marker and scheduled charge time when plugged in", () => {
+  const text = (el: Element | null | undefined) => el?.textContent.replace(/\s+/g, " ").trim() ?? "";
+  const car = (status: string, extra: Record<string, unknown> = {}) => (id: number) =>
+    Promise.resolve({ ...summary(id), status, limit_pct: 80, ...extra }) as Promise<ReturnType<typeof summary>>;
+  const schedule = { charge: true, charge_minute: 120, departure: false, off_peak: false };
+  const limitOf = (card: Element | null | undefined) => (card?.querySelector("ts-battery") as unknown as { limit: number | null }).limit;
+
+  const labelOf = (card: Element | null | undefined) => (card?.querySelector("ts-battery") as unknown as { limitLabel: boolean }).limitLabel;
+
+  it("passes the charge limit and its label to the bar when plugged", async () => {
+    const { root } = await mount("screen-overview", { api: fakeApi({ summary: car("plugged") }), vehicle: 1 });
+    expect(limitOf(root.querySelector("section.car"))).toBe(80);
+    expect(labelOf(root.querySelector("section.car"))).toBe(true);
+  });
+
+  it.each(["charging", "parked", "driving", "asleep"])("draws no charge limit marker nor label when %s", async (status) => {
+    const { root } = await mount("screen-overview", { api: fakeApi({ summary: car(status) }), vehicle: 1 });
+    expect(limitOf(root.querySelector("section.car"))).toBeNull();
+    expect(labelOf(root.querySelector("section.car"))).toBe(false);
+  });
+
+  it("shows the planned charge time small under « Branchée » when a scheduled charge is set", async () => {
+    const { root } = await mount("screen-overview", { api: fakeApi({ summary: car("plugged", { schedule }) }), vehicle: 1 });
+    const planned = root.querySelector(".status .planned");
+    expect(text(planned)).toBe("Prévue à 02:00");
+    const strong = root.querySelector(".status strong");
+    expect(strong?.compareDocumentPosition(planned as Node)).toBeTruthy();
+  });
+
+  it("shows no planned time when plugged without a scheduled charge, or with a departure schedule only", async () => {
+    for (const extra of [{}, { schedule: { ...schedule, charge: false, departure: true, departure_minute: 450 } }]) {
+      const { root } = await mount("screen-overview", { api: fakeApi({ summary: car("plugged", extra) }), vehicle: 1 });
+      expect(root.querySelector(".status .planned")).toBeNull();
+      document.body.replaceChildren();
+    }
+  });
+
+  it("shows no planned time when parked even if a scheduled charge is set", async () => {
+    const { root } = await mount("screen-overview", { api: fakeApi({ summary: car("parked", { schedule }) }), vehicle: 1 });
+    expect(root.querySelector(".status .planned")).toBeNull();
   });
 });

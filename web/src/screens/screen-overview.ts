@@ -155,12 +155,17 @@ export class ScreenOverview extends Screen {
         text-overflow: ellipsis;
         white-space: nowrap;
       }
+      /* Just under the car, right-aligned with it; a chip of the card's colour keeps it readable
+         over the basemap in both themes. */
       .odo {
         display: block;
-        flex: none;
-        margin: 0;
+        justify-self: end;
+        margin: 2px 0 0;
+        padding: 0 5px;
+        border-radius: var(--ts-radius-pill);
+        background: color-mix(in srgb, var(--ts-surface) 82%, transparent);
         font-size: var(--ts-text-xs);
-        color: var(--ts-muted);
+        color: var(--ts-text);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
       }
@@ -832,17 +837,23 @@ export class ScreenOverview extends Screen {
           <div class="stack">
             <section class="card car" aria-label=${carName(car)}>
               <a class="where" href=${href({ name: "location", vehicle: v })}
-                aria-label=${[t("overview.location"), car.place?.short ?? t("overview.unknownPosition"), typeof live.odometer_km === "number" ? fmt.distance(live.odometer_km) : ""].filter((part) => part !== "").join(" · ")}>
+                aria-label=${[
+                  t("overview.location"),
+                  car.status === "driving" ? (car.place?.short ?? t("overview.unknownPosition")) : "",
+                  typeof live.odometer_km === "number" ? fmt.distance(live.odometer_km) : "",
+                ].filter((part) => part !== "").join(" · ")}>
                 <span class="scene" aria-hidden="true">
                   <span class="map-layer">${this.basemap(car)}</span>
                   <span class="side">
                     ${car.image_url ? html`<ts-car-image src=${car.image_url} alt=""></ts-car-image>` : nothing}
+                    ${typeof live.odometer_km === "number" ? html`<span class="odo">${fmt.distance(live.odometer_km)}</span>` : nothing}
                   </span>
                 </span>
-                <span class="caption" aria-hidden="true">
-                  <span class="label">${car.place?.short ?? t("overview.unknownPosition")}</span>
-                  ${typeof live.odometer_km === "number" ? html`<span class="odo">${fmt.distance(live.odometer_km)}</span>` : nothing}
-                </span>
+                ${car.status === "driving"
+                  ? html`<span class="caption" aria-hidden="true">
+                      <span class="label">${car.place?.short ?? t("overview.unknownPosition")}</span>
+                    </span>`
+                  : nothing}
               </a>
               <div class="body">
                 <p class=${`status ${car.status === "parked" ? "online" : car.status}`}>

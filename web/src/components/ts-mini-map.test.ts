@@ -34,7 +34,7 @@ describe("mini-map background", () => {
     if (!svg) throw new Error("no svg");
     expect(svg.querySelector("rect")).toBeNull();
     expect(svg.querySelectorAll("path.road")).toHaveLength(1);
-    expect(svg.querySelector("circle.car")).not.toBeNull();
+    expect(el.shadowRoot?.querySelector("ts-heading-puck")).not.toBeNull();
     expect(svg.querySelector(".scale")).not.toBeNull();
   });
 });

@@ -1,4 +1,5 @@
-import { LitElement, css, nothing, svg } from "lit";
+import "./ts-heading-puck.js";
+import { LitElement, css, html, nothing, svg } from "lit";
 import { LocaleController, t } from "../i18n/i18n.js";
 import { scaleLabel } from "../lib/describe.js";
 import type { Schemas } from "../api/client.js";
@@ -15,6 +16,14 @@ export class TsMiniMap extends LitElement {
     css`
       :host {
         display: block;
+      }
+      .wrap {
+        position: relative;
+      }
+      .wrap ts-heading-puck {
+        position: absolute;
+        left: 50%;
+        top: 50%;
       }
       /* A set height crops the drawing evenly around its centre, where the car is. */
       svg {
@@ -98,23 +107,22 @@ export class TsMiniMap extends LitElement {
     const cx = width / 2;
     const cy = height / 2;
     const heading = model.heading;
-    return svg`<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid slice" role="img" aria-label=${model.empty ? t("map.unknown") : t("map.at", this.place || t("rows.unknownPlace"))}>
+    const drawing = svg`<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid slice" role="img" aria-label=${model.empty ? t("map.unknown") : t("map.at", this.place || t("rows.unknownPlace"))}>
       ${model.empty ? nothing : model.roads.map((road) => svg`<path class="road" d=${road}></path>`)}
       ${model.moving ? svg`<circle class="pulse" cx=${cx} cy=${cy} r="26"></circle>` : nothing}
       ${model.empty
         ? nothing
-        : svg`<circle class="halo" cx=${cx} cy=${cy} r="15"></circle>
-          ${typeof heading === "number" && Number.isFinite(heading)
-            ? svg`<path class="heading" d=${`M${String(cx)} ${(cy - 15).toFixed(1)} l7 9 l-7 -2.7 l-7 2.7 z`}
-                transform=${`rotate(${String(Math.round(heading))} ${String(cx)} ${String(cy)})`}></path>`
-            : nothing}
-          <circle class="car" cx=${cx} cy=${cy} r="7"></circle>
+        : svg`
           ${model.scale_m > 0
             ? svg`<g class="scale" transform=${`translate(16 ${String(Math.round(height - 16))})`}>
                 <path d=${`M0 -4 V0 H${model.scale_width.toFixed(1)} V-4`}></path>
                 <text x=${(model.scale_width + 6).toFixed(1)} y="-2">${scaleLabel(model.scale_m)}</text></g>`
             : nothing}`}
     </svg>`;
+    return html`<div class="wrap">
+      ${drawing}
+      ${model.empty ? nothing : html`<ts-heading-puck .heading=${heading ?? null}></ts-heading-puck>`}
+    </div>`;
   }
 }
 

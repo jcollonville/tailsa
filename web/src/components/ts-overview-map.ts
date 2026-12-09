@@ -1,3 +1,4 @@
+import "./ts-heading-puck.js";
 import { LitElement, css, html, nothing, unsafeCSS, type PropertyValues } from "lit";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import mapCss from "maplibre-gl/dist/maplibre-gl.css?inline";
@@ -91,30 +92,16 @@ export class TsOverviewMap extends LitElement {
       .marker.shown {
         visibility: visible;
       }
-      .marker span {
+      .marker ts-heading-puck {
         position: absolute;
-        border-radius: 50%;
-        transform: translate(-50%, -50%);
-      }
-      .halo {
-        width: 34px;
-        height: 34px;
-        background: var(--ts-accent);
-        opacity: 0.22;
-      }
-      .dot {
-        width: 16px;
-        height: 16px;
-        box-sizing: border-box;
-        background: var(--ts-accent);
-        border: 3px solid var(--ts-surface);
-        box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ts-text) 55%, transparent), 0 1px 4px rgb(0 0 0 / 0.35);
+        left: 0;
+        top: 0;
       }
       /* The label the basemap prints for the road under the car, as a chip below the dot. */
       .road {
         position: absolute;
         left: 0;
-        top: 16px;
+        top: 22px;
         transform: translateX(-50%);
         padding: 2px 8px;
         border-radius: var(--ts-radius-pill);
@@ -126,20 +113,6 @@ export class TsOverviewMap extends LitElement {
         font-weight: 650;
         line-height: 1.35;
         white-space: nowrap;
-      }
-      /* A chevron whose base is on the dot's edge (8 px from the centre), turning about the
-         dot's centre. The dot and its ring are drawn over the base, so the two join. */
-      .marker .heading {
-        position: absolute;
-        left: -6px;
-        top: -16px;
-        width: 12px;
-        height: 8px;
-        background: var(--ts-accent);
-        border-radius: 0;
-        clip-path: polygon(50% 0, 100% 100%, 50% 70%, 0 100%);
-        transform-origin: 6px 16px;
-        filter: drop-shadow(0 0 1px var(--ts-surface)) drop-shadow(0 0 1px var(--ts-surface));
       }
     `,
   ];
@@ -182,11 +155,7 @@ export class TsOverviewMap extends LitElement {
   override render() {
     return html`<div class="map"></div>
       <div class="marker" aria-hidden="true">
-        <span class="halo"></span>
-        ${typeof this.heading === "number" && Number.isFinite(this.heading)
-          ? html`<span class="heading" style=${`transform: rotate(${String(Math.round(this.heading))}deg)`}></span>`
-          : nothing}
-        <span class="dot"></span>
+        <ts-heading-puck .heading=${this.heading}></ts-heading-puck>
         ${this.road !== null ? html`<span class="road">${this.road}</span>` : nothing}
       </div>`;
   }

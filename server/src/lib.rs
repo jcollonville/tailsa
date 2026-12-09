@@ -14,6 +14,7 @@ pub mod cli;
 mod accounts;
 mod app;
 mod budget;
+mod charge_schedule;
 mod config;
 mod connection;
 mod crypto;

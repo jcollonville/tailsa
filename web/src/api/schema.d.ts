@@ -2584,7 +2584,11 @@ export interface components {
             battery_pct?: number | null;
             /** Format: int64 */
             id: number;
-            /** @description Same-origin official render, absent when there is none. */
+            /**
+             * @description Same-origin car PNG (`/api/v1/vehicles/{id}/car.png`), always set for a
+             *     visible vehicle. Official Tesla render when available, else the embedded
+             *     silhouette (`?v=placeholder`).
+             */
             image_url?: string | null;
             /** @description The last 30 days, ending now. */
             last_30_days: components["schemas"]["MonthJson"];
@@ -2759,9 +2763,9 @@ export interface components {
             /** Format: double */
             battery_level?: number | null;
             /**
-             * @description Official render can be fetched at `/api/v1/vehicles/{id}/car.png`.
-             *     False when renders are disabled or this model and paint have no picture.
-             *     A true value can still 404 if Tesla's fetch fails.
+             * @description Official Tesla render may be fetched at `/api/v1/vehicles/{id}/car.png`.
+             *     False when renders are disabled or this model and paint have no official
+             *     picture; `car.png` then serves the embedded placeholder silhouette.
              */
             car_render: boolean;
             /** Format: double */

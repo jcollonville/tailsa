@@ -492,11 +492,7 @@ fn previewed(spec: Spec, wheel: Option<&str>) -> Option<Spec> {
 /// Official Tesla PNG for `id`, or the embedded placeholder when none is available.
 ///
 /// `Err(())` means `?wheel=` is not offered for this body (HTTP 400).
-async fn car_png_bytes(
-    app: &AppState,
-    id: i64,
-    wheel: Option<&str>,
-) -> Result<Vec<u8>, ()> {
+async fn car_png_bytes(app: &AppState, id: i64, wheel: Option<&str>) -> Result<Vec<u8>, ()> {
     let Some(spec) = super::overview::render_spec(app, id).await else {
         return Ok(PLACEHOLDER_PNG.to_vec());
     };
@@ -551,7 +547,7 @@ pub(super) async fn api_car_png(
     }
     let bytes = car_png_bytes(&app, id, preview.wheel.as_deref())
         .await
-        .map_err(|_| super::ApiError::BadRequest(UNKNOWN_WHEEL))?;
+        .map_err(|()| super::ApiError::BadRequest(UNKNOWN_WHEEL))?;
     let etag = entity_tag(&bytes);
     if not_modified(&headers, &etag) {
         return Ok((

@@ -83,6 +83,20 @@ pub(crate) fn schedule(
     (out.departure || out.charge || out.off_peak).then_some(out)
 }
 
+/// Adds the next start of the app's charge schedules (see [`crate::charge_schedule`]) when the
+/// legacy fields do not already say a charge is scheduled.
+pub(crate) fn with_next_start(base: Option<Schedule>, next_start: Option<u16>) -> Option<Schedule> {
+    let Some(minute) = next_start else {
+        return base;
+    };
+    let mut out = base.unwrap_or_default();
+    if !out.charge {
+        out.charge = true;
+        out.charge_minute = Some(minute);
+    }
+    Some(out)
+}
+
 fn clock_minute(minutes: Option<i32>) -> Option<u16> {
     let minutes = minutes?;
     if !(0..=1_440).contains(&minutes) {
@@ -407,6 +421,51 @@ mod tests {
         assert_eq!(
             schedule(Some("StartAt"), Some(1440), None, None, None),
             Some(charge_at(0))
+        );
+    }
+
+    #[test]
+    fn a_start_from_the_app_schedules_fills_the_charge_the_legacy_fields_leave_off() {
+        use super::with_next_start;
+        let charge_at = |minute| Schedule {
+            charge: true,
+            charge_minute: Some(minute),
+            ..Schedule::default()
+        };
+        // Legacy mode Off: nothing from the legacy fields, the app schedule shows.
+        assert_eq!(
+            with_next_start(schedule(Some("Off"), None, None, None, None), Some(120)),
+            Some(charge_at(120))
+        );
+        assert_eq!(with_next_start(None, Some(120)), Some(charge_at(120)));
+        // Legacy StartAt wins: the car says it, the app list is not consulted.
+        assert_eq!(
+            with_next_start(
+                schedule(Some("StartAt"), Some(1320), None, None, None),
+                Some(120)
+            ),
+            Some(charge_at(1320))
+        );
+        // Departure and off-peak stay; the charge is added.
+        assert_eq!(
+            with_next_start(
+                schedule(Some("DepartBy"), None, Some(450), Some(true), Some(360)),
+                Some(120)
+            ),
+            Some(Schedule {
+                departure: true,
+                departure_minute: Some(450),
+                off_peak: true,
+                off_peak_end_minute: Some(360),
+                charge: true,
+                charge_minute: Some(120),
+            })
+        );
+        // No app start: the legacy answer is unchanged.
+        assert_eq!(with_next_start(None, None), None);
+        assert_eq!(
+            with_next_start(schedule(Some("StartAt"), Some(60), None, None, None), None),
+            Some(charge_at(60))
         );
     }
 

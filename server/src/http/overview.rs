@@ -15,6 +15,7 @@ use super::format::{self, Place};
 use super::markup::{CarCard, Status};
 use super::viz::{MiniMap, mini_map_empty_model, mini_map_model};
 use crate::app::AppState;
+use crate::charge_schedule::{ChargeWindow, next_start};
 use crate::geofence::{Fence, haversine_m, matching_geofence};
 use crate::rdp::rdp_limit;
 
@@ -256,6 +257,22 @@ async fn nearby_tracks(app: &AppState, id: i64, lat: f64, lon: f64) -> Vec<Vec<(
         .collect()
 }
 
+/// Next start of the app's charge schedules in the car's clock, for a car waiting on its cable.
+///
+/// The schedules carry no position here (dropped when parsed), so they are trusted only while
+/// the car is plugged.
+fn app_schedule_start(
+    status: Status,
+    windows: &[ChargeWindow],
+    now: DateTime<Utc>,
+    zone: Tz,
+) -> Option<u16> {
+    if status != Status::Plugged {
+        return None;
+    }
+    next_start(windows, now.with_timezone(&zone).naive_local())
+}
+
 pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
     let state = live(app, id).await;
     let status = state.status();
@@ -292,6 +309,11 @@ pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
         .await
         .ok()
         .flatten();
+    let windows = match vin.as_deref() {
+        Some(vin) if status == Status::Plugged => app.inner.archive.charge_windows(vin).await,
+        _ => Vec::new(),
+    };
+    let planned = app_schedule_start(status, &windows, now, format::zone(app, Some(id)).await);
     let data_source = match vin {
         Some(vin) => crate::telemetry_health::data_source(
             app.inner.archive.telemetry.is_some(),
@@ -323,7 +345,7 @@ pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
             .filter(|hours| charging && *hours > 0.0)
             .map(format::hours_to_seconds),
         is_dc: state.is_dc,
-        schedule: state.schedule(),
+        schedule: format::with_next_start(state.schedule(), planned),
         locked: state.locked,
         inside_temp_c: state.inside_temp_c,
         outside_temp_c: state.outside_temp_c,
@@ -813,6 +835,42 @@ mod tests {
     use chrono::{Duration, Utc};
 
     use super::{NEARBY_POSITIONS_SQL, nearby_tracks};
+
+    #[test]
+    fn the_app_schedule_start_is_read_in_the_car_clock_and_only_while_plugged() {
+        use super::{Status, app_schedule_start};
+        use crate::charge_schedule::ChargeWindow;
+        use chrono::TimeZone;
+        let every_day = ChargeWindow::from_schedule(&tesla_fleet_api::ChargeSchedule {
+            days_of_week: Some(127),
+            enabled: true,
+            start_enabled: true,
+            start_time: Some(150),
+            ..tesla_fleet_api::ChargeSchedule::default()
+        })
+        .unwrap();
+        // 22:30 UTC on 9 Dec 2026 is 23:30 in Paris: the next 02:30 start is tomorrow's.
+        let now = Utc.with_ymd_and_hms(2026, 12, 9, 22, 30, 0).unwrap();
+        let paris = chrono_tz::Europe::Paris;
+        let windows = [every_day];
+        assert_eq!(
+            app_schedule_start(Status::Plugged, &windows, now, paris),
+            Some(150)
+        );
+        for status in [
+            Status::Charging,
+            Status::Parked,
+            Status::Asleep,
+            Status::Driving,
+        ] {
+            assert_eq!(
+                app_schedule_start(status, &windows, now, paris),
+                None,
+                "{status:?}"
+            );
+        }
+        assert_eq!(app_schedule_start(Status::Plugged, &[], now, paris), None);
+    }
 
     async fn drive_with_points(
         pool: &sqlx::PgPool,

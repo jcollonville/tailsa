@@ -56,6 +56,8 @@ pub(crate) struct Runtime {
     pub drive_grace: DriveGrace,
     /// Latest temperatures from polls and telemetry, for points that lack them.
     pub recent_temps: crate::temps::RecentTemps,
+    /// Start windows of the app's charge schedules, read from the car. Never stored.
+    pub charge_book: crate::charge_schedule::ChargeBook,
 }
 
 /// Push payload for the read API websocket and the MQTT publisher.
@@ -422,6 +424,7 @@ pub(crate) async fn load_runtime(
         },
         drive_grace: DriveGrace::standard(),
         recent_temps: crate::temps::RecentTemps::default(),
+        charge_book: crate::charge_schedule::ChargeBook::default(),
     })
 }
 

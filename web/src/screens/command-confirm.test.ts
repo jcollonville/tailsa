@@ -37,9 +37,9 @@ afterEach(() => {
 });
 
 describe("critical commands", () => {
-  it("lists unlock, both trunks and both window commands, and nothing else", () => {
-    expect([...CRITICAL_COMMANDS].sort()).toEqual(["actuate_trunk", "close_windows", "open_frunk", "unlock", "vent_windows"]);
-    for (const command of ["lock", "sentry_on", "sentry_off", "climate_on", "set_charge_limit", "honk", "flash_lights", "wake"]) {
+  it("lists unlock, both trunks, both window commands and both sentry commands, and nothing else", () => {
+    expect([...CRITICAL_COMMANDS].sort()).toEqual(["actuate_trunk", "close_windows", "open_frunk", "sentry_off", "sentry_on", "unlock", "vent_windows"]);
+    for (const command of ["lock", "climate_on", "set_charge_limit", "honk", "flash_lights", "wake"]) {
       expect(isCriticalCommand(command as never)).toBe(false);
     }
   });
@@ -137,7 +137,7 @@ describe("controls page confirmation", () => {
     expect(root.activeElement).toBe(button);
   });
 
-  it("keeps one-tap commands unchanged: lock, climate, sentry", async () => {
+  it("keeps one-tap commands unchanged: lock, climate", async () => {
     const sent: string[] = [];
     const { el, root } = await mount("screen-controls", {
       api: fakeApi({
@@ -150,10 +150,8 @@ describe("controls page confirmation", () => {
     await settle(el);
     card(root, "Allumer · Climatisation")?.click();
     await settle(el);
-    card(root, "Activer · Sentinelle")?.click();
-    await settle(el);
     expect(dialog(root)).toBeNull();
-    expect(sent).toEqual(["lock", "climate_on", "sentry_on"]);
+    expect(sent).toEqual(["lock", "climate_on"]);
   });
 });
 
@@ -197,7 +195,7 @@ describe("overview quick buttons confirmation", () => {
     expect(dialog(root)).toBeNull();
   });
 
-  it("sends sentry in one tap, and locks an unlocked car in one tap", async () => {
+  it("locks an unlocked car in one tap, but asks before turning sentry on and sends it only once confirmed", async () => {
     const sent: string[] = [];
     const { el, root } = await mount("screen-overview", {
       api: fakeApi({
@@ -212,7 +210,55 @@ describe("overview quick buttons confirmation", () => {
     await settle(el);
     quick[1]?.click();
     await settle(el);
-    expect(dialog(root)).toBeNull();
+    expect(sent).toEqual(["lock"]);
+    expect(dialog(root)?.open).toBe(true);
+    expect(dialog(root)?.querySelector("h2")?.textContent).toBe("Activer le mode Sentinelle ?");
+    buttons(root).confirm?.click();
+    await settle(el);
     expect(sent).toEqual(["lock", "sentry_on"]);
+  });
+
+  it("asks before turning sentry off from the car card, and sends nothing when cancelled", async () => {
+    const sent: string[] = [];
+    const { el, root } = await mount("screen-overview", {
+      api: fakeApi({
+        summary: (id) => Promise.resolve({ ...summary(id), live: { ...summary(id).live, sentry: true } }),
+        command: (_v, c) => (sent.push(c), Promise.resolve({ woke: false })),
+      }),
+      vehicle: 1,
+    });
+    await settle(el);
+    root.querySelector<HTMLButtonElement>(".quick button.sentry")?.click();
+    await settle(el);
+    expect(sent).toEqual([]);
+    expect(dialog(root)?.querySelector("h2")?.textContent).toBe("Désactiver le mode Sentinelle ?");
+    buttons(root).cancel?.click();
+    await settle(el);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("controls page: sentry is critical too", () => {
+  it("asks before turning sentry on and off, and sends only once confirmed", async () => {
+    for (const [on, title] of [[false, "Activer le mode Sentinelle ?"], [true, "Désactiver le mode Sentinelle ?"]] as const) {
+      const sent: string[] = [];
+      const { el, root } = await mount("screen-controls", {
+        api: fakeApi({
+          controls: () => Promise.resolve({ ...controls, sentry: on }),
+          command: (_v, c) => (sent.push(c), Promise.resolve({ woke: false })),
+        }),
+        vehicle: 1,
+      });
+      const button = card(root, on ? "Désactiver · Sentinelle" : "Activer · Sentinelle");
+      expect(button, "sentry button").toBeDefined();
+      button?.click();
+      await settle(el);
+      expect(sent).toEqual([]);
+      expect(dialog(root)?.querySelector("h2")?.textContent).toBe(title);
+      buttons(root).confirm?.click();
+      await settle(el);
+      expect(sent).toEqual([on ? "sentry_off" : "sentry_on"]);
+      el.remove();
+    }
   });
 });

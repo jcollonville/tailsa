@@ -11,7 +11,7 @@ type MessageKey = keyof Messages;
  * `commandConfirmation`, which reads this list: adding a command here protects every button
  * that sends it.
  */
-export const CRITICAL_COMMANDS = ["unlock", "open_frunk", "actuate_trunk", "vent_windows", "close_windows"] as const satisfies readonly CommandName[];
+export const CRITICAL_COMMANDS = ["unlock", "open_frunk", "actuate_trunk", "vent_windows", "close_windows", "sentry_on", "sentry_off"] as const satisfies readonly CommandName[];
 
 export type CriticalCommand = (typeof CRITICAL_COMMANDS)[number];
 
@@ -26,6 +26,8 @@ const TEXT: Record<CriticalCommand, { title: MessageKey; action: MessageKey }> =
   actuate_trunk: { title: "commandConfirm.actuate_trunk", action: "ctl.trunk.do" },
   vent_windows: { title: "commandConfirm.vent_windows", action: "ctl.windows.doOn" },
   close_windows: { title: "commandConfirm.close_windows", action: "ctl.windows.doOff" },
+  sentry_on: { title: "commandConfirm.sentry_on", action: "ctl.sentry.doOn" },
+  sentry_off: { title: "commandConfirm.sentry_off", action: "ctl.sentry.doOff" },
 };
 
 /**

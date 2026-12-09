@@ -120,6 +120,8 @@ export const en: Messages = {
   "commandConfirm.actuate_trunk": "Open or close the trunk?",
   "commandConfirm.vent_windows": "Vent the windows?",
   "commandConfirm.close_windows": "Close the windows?",
+  "commandConfirm.sentry_on": "Turn on Sentry Mode?",
+  "commandConfirm.sentry_off": "Turn off Sentry Mode?",
   "confirm.password": "Your password",
   "confirm.passwordEmpty": "Enter your password.",
   "battery.label": (pct) => `Battery ${String(pct)}%`,

@@ -127,6 +127,8 @@ export const fr = {
   "commandConfirm.actuate_trunk": "Ouvrir ou fermer le coffre ?",
   "commandConfirm.vent_windows": "Entrouvrir les fenêtres ?",
   "commandConfirm.close_windows": "Fermer les fenêtres ?",
+  "commandConfirm.sentry_on": "Activer le mode Sentinelle ?",
+  "commandConfirm.sentry_off": "Désactiver le mode Sentinelle ?",
   "confirm.password": "Votre mot de passe",
   "confirm.passwordEmpty": "Indiquez votre mot de passe.",
   "battery.label": (pct: number) => `Batterie ${String(pct)} %`,

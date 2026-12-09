@@ -19,6 +19,18 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   outside temperatures and three round buttons (lock, sentry, climate; `aria-pressed`, same
   commands and confirmation as before, read-only with a tooltip without control rights).
 
+### Changed
+- Fleet Telemetry: the fields the screens show live are streamed at short intervals, so the
+  displayed values follow the car within seconds: speed and gear 1 s (speed was 10 s), charge
+  state and charging power 5 s (was 60 s), battery level, range, odometer, charge energy, charge
+  limit and the temperatures 10 s (was 60 to 300 s), control states 1 s (was 5 s). Position stays
+  at 3 s. A field is still sent only when its value changed, so a parked car stays quiet; while
+  driving this is about 6 000 streamed signals an hour (about 2 200 before), roughly 0,04 USD at
+  Tesla's 1 USD per 150 000 signals, inside the monthly 10 USD credit. **The new intervals reach
+  the car only when the telemetry configuration is pushed again** (the Tailsa or console "push
+  telemetry configuration" action after deploying the server): the logger re-sends the config on
+  its own only when a field is missing or the hostname changed.
+
 ### Changed (breaking for existing deployments)
 - The former name `tesla-logger` is gone from the product: the server image is published only as
   `ghcr.io/jcollonville/tailsa-server` (no more `ghcr.io/jcollonville/tesla-logger`), the image

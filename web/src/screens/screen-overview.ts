@@ -22,6 +22,8 @@ import type { Toast } from "../components/toast.js";
 import {
   carModelLabel,
   carName,
+  isPlugged,
+  minuteClock,
   noticeText,
   recentCharge,
   recentDrive,
@@ -149,6 +151,22 @@ export class ScreenOverview extends Screen {
         margin: 0;
         color: var(--ts-muted);
         font-size: var(--ts-text-sm);
+      }
+      .status .status-text {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .status .status-line {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 0 var(--ts-space-2);
+      }
+      /* Planned start of a scheduled charge, small under « Branchée ». */
+      .status .planned {
+        font-size: var(--ts-text-xs);
+        line-height: 1.2;
+        color: var(--ts-muted);
       }
       .status .sig {
         display: inline-grid;
@@ -834,8 +852,13 @@ export class ScreenOverview extends Screen {
               <div class="body">
                 <p class=${`status ${car.status === "parked" ? "online" : car.status}`}>
                   <span class="sig" aria-hidden="true">${icon(STATUS_ICON[car.status])}</span>
-                  <strong>${statusLabel(car.status)}</strong>
-                  <span class="when"><span aria-hidden="true">· </span>${updatedInline(car.updated_at)}</span>
+                  <span class="status-text">
+                    <span class="status-line">
+                      <strong>${statusLabel(car.status)}</strong>
+                      <span class="when"><span aria-hidden="true">· </span>${updatedInline(car.updated_at)}</span>
+                    </span>
+                    ${this.plannedCharge(car)}
+                  </span>
                 </p>
                 <div class="battery">
                   <p class=${soc !== null && soc <= 20 ? "soc low" : "soc"}>
@@ -846,7 +869,7 @@ export class ScreenOverview extends Screen {
                     ? html`<p class="range"><strong>${fmt.distance(car.range_km)}</strong><small>${t("overview.rangeCaption")}</small></p>`
                     : nothing}
                 </div>
-                <ts-battery slim .level=${car.battery_pct ?? null} .limit=${car.limit_pct ?? null} .charging=${car.status === "charging"}></ts-battery>
+                <ts-battery slim .level=${car.battery_pct ?? null} .limit=${isPlugged(car.status) ? (car.limit_pct ?? null) : null} .charging=${car.status === "charging"}></ts-battery>
                 ${this.liveFigures(car)}
                 <div class="foot">
                   ${this.temps(car)}
@@ -1058,6 +1081,13 @@ export class ScreenOverview extends Screen {
       this.sending = "";
     }
     await this.refresh({ quiet: true });
+  }
+
+  /** Planned start of a scheduled charge, small under « Branchée », only while plugged in and waiting. */
+  private plannedCharge(car: Summary) {
+    const minute = car.schedule?.charge === true ? car.schedule.charge_minute : null;
+    if (car.status !== "plugged" || typeof minute !== "number") return nothing;
+    return html`<small class="planned">${t("schedule.plannedAt", minuteClock(minute))}</small>`;
   }
 
   private liveFigures(car: Summary) {

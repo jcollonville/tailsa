@@ -1069,6 +1069,7 @@ export const en: Messages = {
   "setting.ADMIN_SEES_ALL_TRIPS": "Admin sees all drives",
   "schedule.departAt": (time) => `Departure at ${time}`,
   "schedule.chargeAt": (time) => `Charging at ${time}`,
+  "schedule.plannedAt": (time) => `Scheduled at ${time}`,
   "schedule.offPeakUntil": (time) => `Off-peak until ${time}`,
   "live.limitIn": (limit, time) => `${limit} in ${time}`,
   "live.driving": (speed) => `Driving at ${speed}`,

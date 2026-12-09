@@ -1,4 +1,4 @@
-# HTTPS front: Tailsa (static UI) + tesla-logger (REST API and Tesla-facing routes).
+# HTTPS front: tailsa-web (static UI) + tailsa-server (REST API and Tesla-facing routes).
 # Caddy obtains and renews the certificate.
 {$TESLA_DOMAIN} {
 	encode zstd gzip
@@ -8,15 +8,15 @@
 	@csv path_regexp csv ^/v/[0-9]+/(drives|charges)\.csv$
 	@car path_regexp car ^/v/[0-9]+/car\.png$
 	handle @api {
-		reverse_proxy tesla-logger:4000
+		reverse_proxy tailsa-server:4000
 	}
 	handle @csv {
-		reverse_proxy tesla-logger:4000
+		reverse_proxy tailsa-server:4000
 	}
 	handle @car {
-		reverse_proxy tesla-logger:4000
+		reverse_proxy tailsa-server:4000
 	}
 	handle {
-		reverse_proxy tailsa:8080
+		reverse_proxy tailsa-web:8080
 	}
 }

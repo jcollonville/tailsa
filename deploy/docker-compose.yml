@@ -30,15 +30,15 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
-      - tesla-logger
-      - tailsa
+      - tailsa-server
+      - tailsa-web
 
   # Lit UI (web/ in this repository): a standalone static server published as
   # ghcr.io/jcollonville/tailsa-web, deployed on its own and pinned by digest, never built
-  # here. A front release is: change TAILSA_WEB_IMAGE, `docker compose up -d tailsa`;
+  # here. A front release is: change TAILSA_WEB_IMAGE, `docker compose up -d tailsa-web`;
   # rollback is the previous digest. No default: install.sh asks for it like TAILSA_SERVER_VERSION.
-  # It sets the UI's security headers; the logger sends none (see docs/ARCHITECTURE.md).
-  tailsa:
+  # It sets the UI's security headers; the server sends none (see docs/ARCHITECTURE.md).
+  tailsa-web:
     <<: *hardening
     image: ${TAILSA_WEB_IMAGE:?set TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest> in .env (web image workflow summary)}
     user: "10001:10001"
@@ -55,13 +55,10 @@ services:
       retries: 3
       start_period: 5s
 
-  # The Tailsa server. The service keeps its former name `tesla-logger` on purpose: renaming it
-  # would recreate the container and change the DNS name Caddy, the telemetry relay and existing
-  # scripts use. TESLA_LOGGER_VERSION (former name) is still read when TAILSA_SERVER_VERSION is unset.
-  # The image is also published as ghcr.io/jcollonville/tesla-logger during the transition.
-  tesla-logger:
+  # The Tailsa server (REST API, Tesla-facing routes, Fleet Telemetry on 4443).
+  tailsa-server:
     <<: *hardening
-    image: ghcr.io/jcollonville/tailsa-server:${TAILSA_SERVER_VERSION:-${TESLA_LOGGER_VERSION:?set TAILSA_SERVER_VERSION=sha-<full commit sha> (or a digest) in .env}}
+    image: ghcr.io/jcollonville/tailsa-server:${TAILSA_SERVER_VERSION:?set TAILSA_SERVER_VERSION=sha-<full commit sha> (or a digest) in .env}
     read_only: true
     cap_drop: [ALL]
     tmpfs:
@@ -72,6 +69,8 @@ services:
     env_file:
       - .env
     environment:
+      # Database and role keep their original name `tesla_logger` on purpose: an existing install
+      # reuses its database as is (renaming it would need a migration of the cluster).
       DATABASE_URL: postgres://tesla_logger:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/tesla_logger
       TESLA_LISTEN_ADDR: 0.0.0.0:4000
       # Generated on first start inside the data volume when missing.
@@ -105,6 +104,7 @@ services:
       timeout: 5s
       retries: 10
 
+  # Dump files keep the database name (`tesla_logger-*.dump`), so pruning still matches older dumps.
   # Daily pg_dump plus a copy of the encryption key and the virtual-key private key,
   # into ./backups (mode 0700). Keep BACKUP_KEEP_DAYS days. Restore: see README.md.
   backup:
@@ -159,8 +159,11 @@ services:
     ports:
       - "4443:4443"
     # max-children bounds the forks; keep it at or above TELEMETRY_MAX_CONNECTIONS.
-    command: ["TCP-LISTEN:4443,fork,reuseaddr,max-children=128", "TCP:tesla-logger:4443,connect-timeout=10"]
+    command: ["TCP-LISTEN:4443,fork,reuseaddr,max-children=128", "TCP:tailsa-server:4443,connect-timeout=10"]
 
+# Volume keys are unchanged on purpose: Compose names them `<project>_<key>` (project = the
+# install directory, e.g. `tesla-logger_logger-data`), independently of the service names, so an
+# existing install keeps its certificates, data and database. Do not rename these keys.
 volumes:
   caddy-data:
   caddy-config:

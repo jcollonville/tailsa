@@ -538,10 +538,7 @@ mod tests {
             "TESLA_TOKEN_STORE_PATH".to_owned(),
             dir.join("tokens.json").display().to_string(),
         );
-        map.insert(
-            "TESLA_LOGGER_UI_PASSWORD".to_owned(),
-            "ui-secret".to_owned(),
-        );
+        map.insert("TAILSA_ADMIN_PASSWORD".to_owned(), "ui-secret".to_owned());
         map.insert(
             "TESLA_TOKEN_ENCRYPTION_KEY".to_owned(),
             "test-key".to_owned(),

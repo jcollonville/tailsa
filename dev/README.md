@@ -24,8 +24,8 @@ environment.
 | --- | --- | --- |
 | `DB_MODE` | `docker` | `docker` starts a Postgres container; `external` uses `DATABASE_URL` as is |
 | `DB_PORT` | `55432` | Host port of the Postgres container |
-| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `tesla_logger`, `tesla_logger`, `tesla-logger-dev` | Database and role |
-| `DB_IMAGE`, `DB_CONTAINER` | `postgres:17`, `tesla-logger-dev-db` | Container image and name |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `tesla_logger`, `tesla_logger`, `tesla-logger-dev` | Database and role (match the production database name and existing dev data dirs) |
+| `DB_IMAGE`, `DB_CONTAINER` | `postgres:17`, `tailsa-dev-db` | Container image and name |
 | `DATABASE_URL` | built from the above | Connection string given to the server |
 | `STOP_DB_ON_EXIT` | `false` | Stop the container on exit (the data stays in `.dev/pgdata`) |
 | `SERVER_HOST`, `SERVER_PORT` | `127.0.0.1`, `4000` | tailsa-server listen address |
@@ -41,10 +41,10 @@ environment.
 | `TILE_UPSTREAM` | default basemap | `off` disables the map tiles |
 | `TIME_ZONE` | `Europe/Paris` | `TESLA_TIMEZONE` for the server |
 
-The Tesla settings and `TESLA_LOGGER_UI_PASSWORD` are set, so the server starts
+The Tesla settings and `TAILSA_ADMIN_PASSWORD` are set, so the server starts
 without the first-run setup API and never contacts Tesla; the connection page
 shows the steps but cannot sign in. The logger is API-only; Vite serves Tailsa.
-To exercise the install wizard, clear `users`, unset `TESLA_LOGGER_UI_PASSWORD`,
+To exercise the install wizard, clear `users`, unset `TAILSA_ADMIN_PASSWORD`,
 and open the Vite app. Use `localhost` in the browser: the session cookie is
 `Secure`, which browsers accept over plain HTTP only there. Live updates fall
 back to polling behind Vite, which does not proxy WebSockets (`/api`, `/tiles`,

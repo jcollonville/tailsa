@@ -24,6 +24,7 @@ use crate::config::Config;
 use crate::crypto::{self, sha256_hex};
 use crate::error::AppError;
 
+// Name kept on purpose: renaming it would sign every browser out.
 pub(crate) const SESSION_COOKIE: &str = "__Host-tl_session";
 const IDLE: ChronoDuration = ChronoDuration::minutes(30);
 const ABSOLUTE_SECS: i64 = 12 * 60 * 60;
@@ -79,7 +80,7 @@ pub(crate) async fn bootstrap(pool: &PgPool, config: &Config) -> Result<(), AppE
     }
     if config.ui_password.expose_secret().trim().is_empty() {
         return Err(AppError::message(
-            "no account yet: finish the setup wizard or set TESLA_LOGGER_UI_PASSWORD",
+            "no account yet: finish the setup wizard or set TAILSA_ADMIN_PASSWORD",
         ));
     }
     let hash = hash_password(config.ui_password.expose_secret())?;
@@ -397,13 +398,13 @@ pub(crate) async fn password_matches(
     Ok(verify_password(&hash.0, password))
 }
 
-/// `otpauth://` URI for an authenticator app. The issuer is Tesla Logger.
+/// `otpauth://` URI for an authenticator app. The issuer is Tailsa.
 pub(crate) fn otpauth_uri(username: &str, secret: &str) -> String {
     format!(
         "otpauth://totp/{}:{}?secret={secret}&issuer={}&algorithm=SHA1&digits=6&period=30",
-        uri_encode("Tesla Logger"),
+        uri_encode("Tailsa"),
         uri_encode(username),
-        uri_encode("Tesla Logger"),
+        uri_encode("Tailsa"),
     )
 }
 
@@ -1281,6 +1282,14 @@ fn decode_base32(value: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_authenticator_issuer_is_tailsa() {
+        assert_eq!(
+            super::otpauth_uri("ana", "ABC"),
+            "otpauth://totp/Tailsa:ana?secret=ABC&issuer=Tailsa&algorithm=SHA1&digits=6&period=30"
+        );
+    }
+
     use super::{Principal, base32, hotp, origin_allowed, totp_matches};
 
     #[test]

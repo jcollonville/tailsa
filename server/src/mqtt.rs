@@ -93,7 +93,7 @@ async fn session(
     shutdown: &mut watch::Receiver<bool>,
     settings: &mut watch::Receiver<crate::settings::RuntimeSnapshot>,
 ) -> Result<SessionEnd, String> {
-    let mut options = MqttOptions::new("tesla-logger", snap.mqtt_host.as_str(), snap.mqtt_port);
+    let mut options = MqttOptions::new("tailsa-server", snap.mqtt_host.as_str(), snap.mqtt_port);
     options.set_keep_alive(Duration::from_secs(30));
     let boot = runtime.boot();
     if let (Some(username), Some(password)) = (&boot.mqtt_username, &boot.mqtt_password) {
@@ -215,6 +215,8 @@ async fn publish_event(
     }
     let prefix = topic_id(mqtt_prefix);
     let device = device_payload(&vin, event.name.as_deref(), event.model.as_deref());
+    // Discovery ids keep the former name `tesla_logger_…` on purpose: Home Assistant keys its
+    // entities and their history on them, so renaming would recreate every entity.
     for sensor in sensors(&prefix, &vin, &device) {
         publish(
             client,

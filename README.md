@@ -4,7 +4,7 @@ Self-hosted archive of drives, charges and vehicle state for Tesla cars, with it
 
 | Folder | Component | Artifact |
 | --- | --- | --- |
-| `server/` | `tailsa-server`, the server (Rust, Postgres) | image `ghcr.io/jcollonville/tailsa-server` (also `tesla-logger` during the transition) |
+| `server/` | `tailsa-server`, the server (Rust, Postgres) | image `ghcr.io/jcollonville/tailsa-server` |
 | `web/` | `tailsa-web`, the web app (Lit, TypeScript) | image `ghcr.io/jcollonville/tailsa-web` |
 | `app/` | `tailsa-app`, mobile apps (`app/android/`: Trusted Web Activity) | signed APK/AAB |
 | `ha/` | `tailsa-ha`, Home Assistant components | npm tarball (release `ha-v*`) |
@@ -89,7 +89,7 @@ cargo run -p list-vehicles
 
 `source .env` reads the file in the current directory. From the repository root, a file saved at `server/.env` is loaded with `source server/.env`.
 
-`tailsa-server` also reads a dotenv file on its own. The path is `TESLA_LOGGER_ENV_FILE`, or `.env` in the current directory when that variable is unset. A missing file is ignored. The parser:
+`tailsa-server` also reads a dotenv file on its own. The path is `TAILSA_ENV_FILE`, or `.env` in the current directory when that variable is unset. A missing file is ignored. The parser:
 
 * skips blank lines and lines starting with `#`
 * accepts an `export ` prefix
@@ -99,7 +99,7 @@ cargo run -p list-vehicles
 * does not expand `$` or backticks
 * lets a real process environment variable replace the same key from the file
 
-`server/.env.example` is written for Docker Compose: the database host is `postgres`, and the key and token paths are `/keys` and `/data` inside the container. Those values do not work for `cargo run` on the host. Use the local block under [Run tesla-logger](#run-tesla-logger) for a process you start yourself, and keep the example file's container paths when you use Compose.
+`server/.env.example` is written for Docker Compose: the database host is `postgres`, and the key and token paths are `/keys` and `/data` inside the container. Those values do not work for `cargo run` on the host. Use the local block under [Run tailsa-server](#run-tailsa-server) for a process you start yourself, and keep the example file's container paths when you use Compose.
 
 ### Tesla application
 
@@ -248,7 +248,7 @@ Settings (environment, or the setup wizard):
 | `TESLA_FLEET_AUDIENCE` | Fleet API base URL. One of `https://fleet-api.prd.na.vn.cloud.tesla.com`, `https://fleet-api.prd.eu.vn.cloud.tesla.com`, `https://fleet-api.prd.cn.vn.cloud.tesla.cn`. A trailing slash is accepted. This chooses the region |
 | `TESLA_DOMAIN` | Bare hostname used in the Fleet redirect. No scheme, path, or spaces. `https://<TESLA_DOMAIN>/auth/callback` must be registered on the application |
 | `DATABASE_URL` | Postgres URL the process can open |
-| `TESLA_LOGGER_UI_PASSWORD` | Optional. Password of the first `admin` account when the setup wizard did not create one (it must be changed at first sign-in). This is not the Tesla account password |
+| `TAILSA_ADMIN_PASSWORD` | Optional. Password of the first `admin` account when the setup wizard did not create one (it must be changed at first sign-in). This is not the Tesla account password |
 
 Optional:
 
@@ -260,7 +260,7 @@ Optional:
 | `TESLA_LISTEN_ADDR` | `0.0.0.0:4000` | HTTP listen socket |
 | `TESLA_TOKEN_ENCRYPTION_KEY` | generated | Encrypts Fleet tokens and authenticator secrets with AES-256-GCM. 64 hex characters are the raw key; any other value is derived with Argon2id. When unset, the logger reads `secret.key` next to `TESLA_TOKEN_STORE_PATH`, or creates it (mode `0600`) on first start. Back that file up with the database: without it the stored tokens cannot be read. Tokens stored in plaintext by older builds are encrypted at their next refresh |
 | `TRUSTED_PROXIES` | `loopback,private` | Peers whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed: comma-separated IP addresses, CIDR blocks, `loopback`, `private` (RFC 1918, CGNAT, IPv6 ULA and link-local) or `none`. From any other peer these headers are ignored, so login throttling and the audit log use the real client address |
-| `TESLA_LOGGER_ENV_FILE` | `.env` | Dotenv path. Relative to the current directory |
+| `TAILSA_ENV_FILE` | `.env` | Dotenv path. Relative to the current directory |
 | `POLL_DRIVE_FALLBACK_SECS` | `120` | `vehicle_data` interval while driving without fresh Fleet Telemetry. 60–3600. The old 15 second drive cadence is not used |
 | `POLL_CHARGE_SECS` | `900` | Poll interval while charging, and only in polling mode. 60–86400. Telemetry mode does not poll `vehicle_data` on this interval |
 | `POLL_PARKED_SECS` | `1800` | Kept for compatibility. Parked `vehicle_data` is not scheduled from this value |
@@ -279,7 +279,7 @@ Optional:
 | `DRIVE_PARK_GRACE_SECS` | `300` | Close a drive after this long at exact 0 km/h when the gear is unknown. 15–900. A known `D`/`R`/`N` stop does not use this timer |
 | `DRIVE_P_CONFIRM_SECS` | `60` | Close a drive after shift `P` with speed at or below 1 km/h, or unknown, held this long. 15–300. `end_at` is the `P` transition, or the first exact 0 km/h sample within 2 minutes before it. `D`/`R` before the timer ends keeps the drive. `D`/`R` within 2 minutes at the same place (under 50 m) reopens it |
 | `DRIVE_STOP_IN_GEAR_SECS` | `1800` | Close a drive that stays at 0 km/h in `D`, `R`, or `N` this long. 300–7200. Going offline or asleep still uses `DRIVE_END_GRACE_SECS` |
-| `NOTIFY_URL` | unset | Push notifications. An [ntfy](https://ntfy.sh) topic URL (`https://ntfy.sh/<topic>` or your own server), or any URL that accepts a JSON `POST` with `NOTIFY_TARGET=webhook`. Unset disables notifications. Test with `tesla-logger notify-test` |
+| `NOTIFY_URL` | unset | Push notifications. An [ntfy](https://ntfy.sh) topic URL (`https://ntfy.sh/<topic>` or your own server), or any URL that accepts a JSON `POST` with `NOTIFY_TARGET=webhook`. Unset disables notifications. Test with `tailsa-server notify-test` |
 | `NOTIFY_TARGET` | `ntfy` | `ntfy` (title, tags and priority headers, text body) or `webhook` (JSON `{event, vehicle_id, vehicle, title, message, at}`) |
 | `NOTIFY_TOKEN` | unset | Sent as `Authorization: Bearer …` (ntfy access token, webhook secret) |
 | `NOTIFY_EVENTS` | all | Comma-separated: `charge_complete`, `charge_interrupted` (stopped more than 1 % below the limit), `low_battery`, `software_update`, `left_unlocked`. Each is sent at most once per 10 minutes per car |
@@ -296,7 +296,7 @@ Optional:
 | `MQTT_PORT` | `1883` | Broker port |
 | `MQTT_USERNAME` | unset | Sent only when `MQTT_PASSWORD` is set too |
 | `MQTT_PASSWORD` | unset | Sent only when `MQTT_USERNAME` is set too |
-| `MQTT_TOPIC_PREFIX` | `tesla_logger` | Topic prefix |
+| `MQTT_TOPIC_PREFIX` | `tesla_logger` | Topic prefix (former product name, kept: Home Assistant subscribes to it) |
 | `TELEMETRY_ENABLED` | `false` | Mutual-TLS Fleet Telemetry receiver inside the logger. With the certificate and key set, this becomes the data source and polling stops except for the stale fallback |
 | `TELEMETRY_BIND` | `0.0.0.0:4443` | Telemetry listen socket |
 | `TELEMETRY_HOSTNAME` | `TESLA_DOMAIN` | Hostname the car dials. No scheme and no port |
@@ -320,14 +320,14 @@ Booleans and integers that are unset use the defaults. An empty value in the dot
 
 #### Private key
 
-Generate a key with the example above (`TESLA_KEY_FILE=server/private-key.pem`), or let the logger generate it at `TESLA_PRIVATE_KEY_PATH` on first start. On startup it reads the PEM and serves the public key at `/.well-known/appspecific/com.tesla.3p.public-key.pem` with no authentication. Register the domain with `tesla-logger register-partner` or the button on the connection page. That calls `POST /api/1/partner_accounts` with a partner token. The public key must already be reachable on `https://<TESLA_DOMAIN>` at that path. Pair each car at `https://tesla.com/_ak/<TESLA_DOMAIN>`.
+Generate a key with the example above (`TESLA_KEY_FILE=server/private-key.pem`), or let the logger generate it at `TESLA_PRIVATE_KEY_PATH` on first start. On startup it reads the PEM and serves the public key at `/.well-known/appspecific/com.tesla.3p.public-key.pem` with no authentication. Register the domain with `tailsa-server register-partner` or the button on the connection page. That calls `POST /api/1/partner_accounts` with a partner token. The public key must already be reachable on `https://<TESLA_DOMAIN>` at that path. Pair each car at `https://tesla.com/_ak/<TESLA_DOMAIN>`.
 
 #### Postgres for `cargo run`
 
 Compose does not publish Postgres to the host. For a process on the host, start a database yourself. This matches the Compose image, user, and database name:
 
 ```bash
-docker run -d --name tesla-logger-postgres \
+docker run -d --name tailsa-postgres \
   -e POSTGRES_USER=tesla_logger \
   -e POSTGRES_PASSWORD=change-me \
   -e POSTGRES_DB=tesla_logger \
@@ -350,7 +350,7 @@ TESLA_PUBLIC_BASE_URL=http://127.0.0.1:4000
 DATABASE_URL=postgres://tesla_logger:change-me@127.0.0.1:5432/tesla_logger
 TESLA_PRIVATE_KEY_PATH=server/private-key.pem
 TESLA_TOKEN_STORE_PATH=server/tokens.json
-TESLA_LOGGER_UI_PASSWORD='choose-a-password'
+TAILSA_ADMIN_PASSWORD='choose-a-password'
 TESLA_LISTEN_ADDR=127.0.0.1:4000
 NOMINATIM_ENABLED=true
 MQTT_ENABLED=false
@@ -362,7 +362,7 @@ TELEMETRY_ENABLED=false
 Migrations are compiled into the binary (`server/migrations/`) and run when the server starts, before it accepts connections. `import-teslamate` migrates the destination database as well.
 
 ```bash
-TESLA_LOGGER_ENV_FILE=server/.env cargo run -p tailsa-server
+TAILSA_ENV_FILE=server/.env cargo run -p tailsa-server
 ```
 
 That is the `serve` command. `cargo run -p tailsa-server -- serve` is the same. The process logs `fleet data source` with `data_source=polling` or `data_source=telemetry`, and the socket address. Stop it with Ctrl-C.
@@ -379,7 +379,7 @@ A missing required variable exits with `error: missing environment variable <NAM
 
 #### Fleet login
 
-1. Open `http://127.0.0.1:4000/` and sign in with `TESLA_LOGGER_UI_PASSWORD`.
+1. Open `http://127.0.0.1:4000/` and sign in with `TAILSA_ADMIN_PASSWORD`.
 2. Choose **Connect Tesla**. The browser goes to Tesla and, after approval, to `https://<TESLA_DOMAIN>/auth/callback`.
 3. That request has to hit this process, and the browser still has to be signed in to the logger. The pending login is kept in memory. Restarting the process drops it.
 
@@ -401,7 +401,7 @@ From the repository root, with `server/.env` filled in from `server/.env.example
 docker compose -f server/docker-compose.yml up -d --build
 ```
 
-Compose reads `server/.env` (the `env_file` path is relative to the compose file). For the `tesla-logger` service (the Tailsa server; the service keeps its former name) it overrides:
+Compose reads `server/.env` (the `env_file` path is relative to the compose file). For the `tailsa-server` service it overrides:
 
 | Variable | Value inside the container |
 | --- | --- |
@@ -514,7 +514,7 @@ curl -fsS http://127.0.0.1:4000/.well-known/appspecific/com.tesla.3p.public-key.
 
 UI:
 
-1. Open `http://127.0.0.1:4000/`. The heading is **Sign in** (the document title is `Tesla Logger`). The password is `TESLA_LOGGER_UI_PASSWORD`.
+1. Open `http://127.0.0.1:4000/`. The heading is **Sign in** (the document title is `Tailsa`). The password is `TAILSA_ADMIN_PASSWORD`.
 2. After login the dashboard lists vehicles once Fleet polling has stored some. **Tesla connected** means a Fleet token file is present.
 3. Open `http://127.0.0.1:4000/logs` in a private window, or after signing out. You are sent back to `/`, which is the sign-in page. After signing in, `/logs` shows the in-memory lines.
 

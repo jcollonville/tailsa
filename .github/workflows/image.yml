@@ -4,12 +4,8 @@ name: image
 # SBOM and provenance attestations and a keyless cosign signature. Version tags
 # (v1.2.3) also publish a GitHub release with the deploy files attached.
 #
-# Published as ghcr.io/jcollonville/tailsa-server and, during the transition, under the former
-# name ghcr.io/jcollonville/tesla-logger (same index digest, same tags, both signed), so a host
-# still pinned to the former name keeps getting updates. Drop LEGACY_IMAGE once no host uses it.
-#
 # On main, only commits that touch the server publish it (paths below): a web/ change
-# publishes tailsa-web (web-image.yml) and no logger image, so `sha-<sha>` exists only
+# publishes tailsa-web (web-image.yml) and no server image, so `sha-<sha>` exists only
 # for those commits. Path filters do not apply to tags: a v* tag always publishes.
 
 on:
@@ -32,7 +28,6 @@ permissions:
 env:
   REGISTRY: ghcr.io
   IMAGE: ghcr.io/jcollonville/tailsa-server
-  LEGACY_IMAGE: ghcr.io/jcollonville/tesla-logger
 
 jobs:
   build:
@@ -69,7 +64,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            TESLA_LOGGER_REVISION=${{ github.sha }}
+            TAILSA_REVISION=${{ github.sha }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           provenance: mode=max
           sbom: true
@@ -109,9 +104,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
-          images: |
-            ${{ env.IMAGE }}
-            ${{ env.LEGACY_IMAGE }}
+          images: ${{ env.IMAGE }}
           tags: |
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=raw,value=main,enable={{is_default_branch}}
@@ -130,12 +123,11 @@ jobs:
           tag="$(jq -r '.tags[0]' <<< "$DOCKER_METADATA_OUTPUT_JSON")"
           echo "digest=$(docker buildx imagetools inspect "$tag" --format '{{json .Manifest}}' | jq -r .digest)" >> "$GITHUB_OUTPUT"
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
-      - name: sign (both names)
+      - name: sign
         env:
           DIGEST: ${{ steps.digest.outputs.digest }}
         run: |
           cosign sign --yes "${IMAGE}@${DIGEST}"
-          cosign sign --yes "${LEGACY_IMAGE}@${DIGEST}"
       - name: digest to deploy
         env:
           DIGEST: ${{ steps.digest.outputs.digest }}
@@ -144,7 +136,7 @@ jobs:
           {
             echo "### tailsa-server"
             echo ""
-            echo "\`${IMAGE}@${DIGEST}\` (also \`${LEGACY_IMAGE}@${DIGEST}\`)"
+            echo "\`${IMAGE}@${DIGEST}\`"
             echo ""
             echo "Deploy: \`TAILSA_SERVER_VERSION=sha-${REVISION}\` in .env (or the digest)."
           } >> "$GITHUB_STEP_SUMMARY"

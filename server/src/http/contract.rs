@@ -31,8 +31,8 @@ pub(crate) const API_VERSION: u32 = 2;
 /// `info.version` in `openapi.json`, which Tailsa compares with the one it was built for.
 pub(crate) const API_MINOR: u32 = 1;
 
-/// Git revision baked in at build time (`TESLA_LOGGER_REVISION`), `unknown` otherwise.
-pub(crate) const SERVER_REVISION: &str = match option_env!("TESLA_LOGGER_REVISION") {
+/// Git revision baked in at build time (`TAILSA_REVISION`), `unknown` otherwise.
+pub(crate) const SERVER_REVISION: &str = match option_env!("TAILSA_REVISION") {
     Some(revision) => revision,
     None => "unknown",
 };

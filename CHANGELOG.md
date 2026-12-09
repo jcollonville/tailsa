@@ -5,6 +5,28 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### Changed (breaking for existing deployments)
+- The former name `tesla-logger` is gone from the product: the server image is published only as
+  `ghcr.io/jcollonville/tailsa-server` (no more `ghcr.io/jcollonville/tesla-logger`), the image
+  has no `tesla-logger` link (binary `tailsa-server` only), and its user is `tailsa` (uid 10001
+  unchanged, file ownership unaffected).
+- Compose services renamed: `tesla-logger` → `tailsa-server`, `tailsa` → `tailsa-web`
+  (`deploy/` and `server/`). Update `docker-compose.yml` and `Caddyfile` together, then
+  `docker compose up -d --remove-orphans`. Volume keys are unchanged, so volume names
+  (`<project>_logger-data`, `<project>_postgres`, `<project>_caddy-*`) and data are kept.
+- `.env` keys renamed, no fallback: `TESLA_LOGGER_VERSION` → `TAILSA_SERVER_VERSION`,
+  `TESLA_LOGGER_UI_PASSWORD` → `TAILSA_ADMIN_PASSWORD`, `TESLA_LOGGER_ENV_FILE` →
+  `TAILSA_ENV_FILE`. The server logs a WARN when a former key is still set. Build arg
+  `TESLA_LOGGER_REVISION` → `TAILSA_REVISION`; `install.sh` no longer reads `TESLA_LOGGER_RAW`,
+  `TESLA_LOGGER_DIR`.
+- MQTT client id `tailsa-server` (was `tesla-logger`); authenticator issuer `Tailsa` for new TOTP
+  enrolments (existing authenticator entries keep working). Dev database container `tailsa-dev-db`
+  (remove the old `tesla-logger-dev-db` once; its data lives in the dev data dir).
+- Kept on purpose (persistent state or external registrations): Postgres database and role
+  `tesla_logger` and dump names `tesla_logger-*.dump`, cookie `__Host-tl_session`, MQTT prefix
+  `tesla_logger` and Home Assistant discovery ids `tesla_logger_<vin>_…`, token encryption salt,
+  OAuth paths, `TESLA_*` settings, `tl-*` elements, the `jcollonville/ha-tesla-logger` repository.
+
 ### Changed
 - The project is named **Tailsa**; the repository becomes `jcollonville/tailsa` (formerly
   `tesla-rs`, GitHub redirects). Layout: `server/` (crate and binary `tailsa-server`), `web/`

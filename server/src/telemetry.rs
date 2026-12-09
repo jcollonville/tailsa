@@ -914,7 +914,7 @@ mod tests {
             ("DATABASE_URL", "postgres://localhost/tesla"),
             ("TESLA_PRIVATE_KEY_PATH", "/keys/key.pem"),
             ("TESLA_TOKEN_STORE_PATH", "/data/tokens.json"),
-            ("TESLA_LOGGER_UI_PASSWORD", "password-value"),
+            ("TAILSA_ADMIN_PASSWORD", "password-value"),
             ("TELEMETRY_HANDSHAKE_TIMEOUT_SECS", "7"),
             ("TELEMETRY_IDLE_TIMEOUT_SECS", "90"),
             ("TELEMETRY_MAX_CONNECTIONS", "12"),

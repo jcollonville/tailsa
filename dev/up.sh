@@ -19,8 +19,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # DATABASE_URL as given (a Postgres you already run).
 DB_MODE="${DB_MODE:-docker}"
 DB_IMAGE="${DB_IMAGE:-postgres:17}"
-DB_CONTAINER="${DB_CONTAINER:-tesla-logger-dev-db}"
+DB_CONTAINER="${DB_CONTAINER:-tailsa-dev-db}"
 DB_PORT="${DB_PORT:-55432}"
+# Name, role and password match the production schema and existing dev data dirs (set at initdb).
 DB_NAME="${DB_NAME:-tesla_logger}"
 DB_USER="${DB_USER:-tesla_logger}"
 DB_PASSWORD="${DB_PASSWORD:-tesla-logger-dev}"
@@ -151,7 +152,7 @@ else
 fi
 
 export DATABASE_URL RUST_LOG CAR_RENDERS_ENABLED NOMINATIM_ENABLED
-export TESLA_LOGGER_ENV_FILE="${DATA_DIR}/no-such.env"   # ignore any .env in the tree
+export TAILSA_ENV_FILE="${DATA_DIR}/no-such.env"   # ignore any .env in the tree
 export TESLA_DOMAIN="localhost"
 export TESLA_FLEET_AUDIENCE="https://fleet-api.prd.eu.vn.cloud.tesla.com"
 export TESLA_CLIENT_ID="dev-client-id"
@@ -160,7 +161,7 @@ export TESLA_PUBLIC_BASE_URL="$PUBLIC_URL"
 export TESLA_LISTEN_ADDR="${SERVER_HOST}:${SERVER_PORT}"
 export TESLA_PRIVATE_KEY_PATH="${DATA_DIR}/data/private-key.pem"
 export TESLA_TOKEN_STORE_PATH="${DATA_DIR}/data/tokens.json"
-export TESLA_LOGGER_UI_PASSWORD="$ADMIN_PASSWORD"
+export TAILSA_ADMIN_PASSWORD="$ADMIN_PASSWORD"
 export TESLA_TIMEZONE="$TIME_ZONE"
 export MQTT_ENABLED=false TELEMETRY_ENABLED=false
 export TOTP_REQUIRED="${TOTP_REQUIRED:-false}"

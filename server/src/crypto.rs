@@ -337,6 +337,7 @@ fn sha256_key(material: &[u8]) -> [u8; 32] {
 fn argon2id_key(material: &[u8]) -> Result<[u8; 32], AppError> {
     use argon2::{Algorithm, Argon2, Params, Version};
     // Fixed public salt: this is a KDF for a configured secret, not a password store.
+    // Keeps the former product name on purpose: changing it would make stored tokens unreadable.
     const SALT: &[u8] = b"tesla-logger-tok1";
     let params = Params::new(19 * 1024, 2, 1, Some(32))
         .map_err(|_| AppError::message("token encryption key derivation failed"))?;
@@ -390,7 +391,7 @@ pub(crate) fn open_payload_with(
         return Err(last_err.to_owned());
     }
     if key.is_some() && !bytes.starts_with(b"{") {
-        return Err("token file is not a tesla-logger token store".to_owned());
+        return Err("token file is not a Tailsa token store".to_owned());
     }
     Ok(bytes.to_vec())
 }
@@ -587,7 +588,7 @@ mod tests {
     #[test]
     fn a_missing_private_key_is_generated_and_an_existing_one_is_kept() {
         let dir = std::env::temp_dir().join(format!(
-            "tesla-logger-pk-{}-{}",
+            "tailsa-pk-{}-{}",
             std::process::id(),
             super::random_token().unwrap()
         ));

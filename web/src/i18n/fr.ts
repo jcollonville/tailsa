@@ -650,7 +650,7 @@ export const fr = {
   "install.title": "Installation de Tailsa",
   "install.intro": "Ce serveur n'est pas encore configuré. Le code d'installation est dans les journaux du serveur, sur la ligne « setup required ».",
   "install.codeLegend": "Code d'installation",
-  "install.codeHint": "Pour prouver que ce serveur est le vôtre. Dans Docker : docker compose logs tesla-logger.",
+  "install.codeHint": "Pour prouver que ce serveur est le vôtre. Dans Docker : docker compose logs tailsa-server.",
   "install.code": "Code",
   "install.codeMissing": "Indiquez le code d'installation.",
   "install.teslaLegend": "Application Tesla",

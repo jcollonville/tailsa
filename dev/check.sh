@@ -106,10 +106,10 @@ if [ "$SKIP_DOCKER" -eq 0 ]; then
   revision="$(git rev-parse HEAD)"
   if docker buildx version >/dev/null 2>&1; then
     docker buildx build --load -t tailsa-server:ci -f server/Dockerfile \
-      --build-arg "TESLA_LOGGER_REVISION=${revision}" .
+      --build-arg "TAILSA_REVISION=${revision}" .
   else
     docker build -t tailsa-server:ci -f server/Dockerfile \
-      --build-arg "TESLA_LOGGER_REVISION=${revision}" .
+      --build-arg "TAILSA_REVISION=${revision}" .
   fi
   docker run --rm --entrypoint /bin/sh tailsa-server:ci -c '! test -e /usr/share/tailsa/web'
   pin="ghcr.io/jcollonville/tailsa-web@sha256:$(printf '0%.0s' $(seq 64))"

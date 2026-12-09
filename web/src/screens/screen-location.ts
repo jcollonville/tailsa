@@ -4,6 +4,7 @@ import "../components/ts-route-map.js";
 import { icon } from "../components/icons.js";
 import { updatedText } from "../lib/describe.js";
 import { number } from "../lib/format.js";
+import { patchLocation, type Pushed } from "../lib/live-patch.js";
 import { t } from "../i18n/i18n.js";
 import { Screen, type Load, type RefreshOptions } from "./common.js";
 
@@ -61,12 +62,20 @@ export class ScreenLocation extends Screen {
     if (changed.has("vehicle") || changed.has("api")) void this.refresh();
   }
 
+  protected override showPushed(pushed: Pushed): void {
+    if (this.load.state !== "ready") return;
+    const data = patchLocation(this.load.data, pushed);
+    if (data !== this.load.data) this.load = { state: "ready", data };
+  }
+
   async refresh(options: RefreshOptions = {}) {
     const quiet = options.quiet === true;
     const vehicle = this.vehicle;
     if (!quiet) this.load = { state: "loading" };
-    const load = await this.fetch((api) => api.location(vehicle));
+    this.beginRead();
+    const read = await this.fetch((api) => api.location(vehicle));
     if (vehicle !== this.vehicle) return;
+    const load = read.state === "ready" ? { ...read, data: patchLocation(read.data, this.pushedDuringRead) } : read;
     this.load = this.settle(this.load, load, quiet);
     if (!quiet) this.announceTitle(t("location.title"));
   }

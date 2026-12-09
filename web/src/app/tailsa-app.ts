@@ -73,6 +73,10 @@ interface Refreshable extends HTMLElement {
   refresh(options?: RefreshOptions): Promise<void>;
 }
 
+interface Pushable extends HTMLElement {
+  applyLive(fields: Record<string, unknown>): void;
+}
+
 /** First letter of the user name, for the account avatar. */
 function initial(name: string): string {
   return Array.from(name.trim())[0] ?? "?";
@@ -484,7 +488,11 @@ export class TailsaApp extends LitElement {
   declare flash: string;
   /** Live updates (WebSocket, polling fallback). Tests replace it. */
   declare liveFeed:
-    | ((onChange: (vehicle: number | null) => void, onStatus?: (status: ConnectionStatus) => void) => Feed)
+    | ((
+        onChange: (vehicle: number | null) => void,
+        onStatus?: (status: ConnectionStatus) => void,
+        onMessage?: (vehicle: number, fields: Record<string, unknown>) => void,
+      ) => Feed)
     | null;
 
   /** Connection banner: ok (hidden), down (retrying), restored (brief). */
@@ -516,8 +524,12 @@ export class TailsaApp extends LitElement {
     this.route = parseRoute(location.pathname, location.search);
     this.announce = "";
     this.flash = "";
-    this.liveFeed = (onChange, onStatus) =>
-      new LiveFeed(onStatus !== undefined ? { onChange, onStatus } : { onChange });
+    this.liveFeed = (onChange, onStatus, onMessage) =>
+      new LiveFeed({
+        onChange,
+        ...(onStatus !== undefined ? { onStatus } : {}),
+        ...(onMessage !== undefined ? { onMessage } : {}),
+      });
     this.link = "ok";
     this.typing = false;
     this.scrolled = false;
@@ -593,6 +605,9 @@ export class TailsaApp extends LitElement {
       (status) => {
         this.onLiveStatus(status);
       },
+      (vehicle, fields) => {
+        this.liveMessage(vehicle, fields);
+      },
     );
     this.feed.start();
     document.addEventListener("visibilitychange", this.onVisible);
@@ -648,6 +663,15 @@ export class TailsaApp extends LitElement {
   private readonly onVisible = () => {
     if (!document.hidden) void this.liveRefresh(null);
   };
+
+  /** A pushed message for the car on screen is shown at once; the re-read follows, throttled. */
+  private liveMessage(vehicle: number, fields: Record<string, unknown>): void {
+    if (this.state.kind !== "ready" || this.vehicleOf(this.route) !== vehicle) return;
+    const screen = this.shadowRoot?.querySelector("main > :not(.flash):not(.back)");
+    if (screen && "applyLive" in screen && typeof screen.applyLive === "function") {
+      (screen as Pushable).applyLive(fields);
+    }
+  }
 
   /** Ask the current screen to update in place (no loading state, focus and scroll kept). */
   async liveRefresh(vehicle: number | null): Promise<void> {

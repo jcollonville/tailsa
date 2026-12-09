@@ -20,9 +20,13 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   commands and confirmation as before, read-only with a tooltip without control rights).
 
 ### Fixed
-- Web: the cabin and outside temperatures now refresh live. The live feed's change signature
-  ignored them, so on a parked car (activity, battery and odometer unchanged) a pushed temperature
-  waited for the 45 s re-read. A change at the displayed 0.1 °C now triggers a quiet refresh.
+- Web: live readings refresh in real time. The live feed's change signature ignored most pushed
+  fields (temperatures, speed, charge power, range, position, tyre pressures, firmware, schedule...),
+  so on a parked or driving car they waited for the 45 s re-read. They are now compared at the
+  precision the screens print, a message is shown at once on the overview and the location
+  (`lib/live-patch.ts`) and an activity or control change re-reads within 1 s. Findings per page:
+  `docs/live-refresh-audit.md`. Faster streaming of the speed and other fields needs the server
+  change in #141 and a telemetry config push.
 
 ### Changed (breaking for existing deployments)
 - The former name `tesla-logger` is gone from the product: the server image is published only as

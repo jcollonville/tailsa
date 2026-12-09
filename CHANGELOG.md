@@ -6,6 +6,13 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 ## Unreleased
 
 ### Added
+- Fleet Telemetry: `GpsHeading` (degrees, 0 = north, clockwise) is now subscribed, every 2 s at
+  most and only when it changed by 5°. It was parsed but never requested, so the heading arrow of
+  the overview kept the heading of the last `vehicle_data` poll. **The car gets the new field only
+  when the telemetry configuration is pushed again** (the logger re-sends it when an installed
+  config lacks a subscribed field).
+
+### Added
 - `latest` tag on both images (`ghcr.io/jcollonville/tailsa-server`, `ghcr.io/jcollonville/tailsa-web`)
   for pushes to `main`, next to `main` and the commit tag.
 - `TAILSA_SERVER_VERSION` and `TAILSA_WEB_IMAGE` accept a tag (`latest`, `main`, `sha-<sha>`) or a

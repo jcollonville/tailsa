@@ -51,10 +51,10 @@ describe("overview mini-map container", () => {
 });
 
 describe("overview: car over the basemap", () => {
-  it("draws the car at 62% of the width, on the right and at the bottom, above the map", async () => {
+  it("draws the car at 74% of the width, on the right and at the bottom, above the map", async () => {
     const css = await cssOf("screen-overview");
     const side = ruleBody(css, ".side");
-    expect(side).toMatch(/width:\s*62%/);
+    expect(side).toMatch(/width:\s*74%/);
     expect(side).toMatch(/justify-self:\s*end/);
     expect(side).toMatch(/align-content:\s*end/);
     expect(side).toMatch(/z-index:\s*1/);

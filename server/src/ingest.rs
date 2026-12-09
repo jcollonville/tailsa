@@ -288,6 +288,33 @@ pub(crate) fn schedule_read_due(
         && book.due(now)
 }
 
+/// Look again soon at a car whose cable state is not known yet.
+pub(crate) const CABLE_UNKNOWN_RECHECK: Duration = Duration::from_secs(120);
+/// No wake-up sooner than this, so an overdue read is never a busy loop.
+pub(crate) const MIN_RECHECK: Duration = Duration::from_secs(60);
+
+/// When to run the next cycle for a car that is not read now, so that its charge schedules are
+/// read on time and not only at the next idle backoff (30 min by default under telemetry).
+///
+/// - plugged in and awake: when the schedules fall due;
+/// - cable state unknown (right after a restart, before the first telemetry frame) and schedules
+///   never read or due: soon, the first cycle having found nothing to decide on.
+pub(crate) fn schedule_recheck(
+    presence: Presence,
+    cable: Option<crate::state::CableStatus>,
+    book: &crate::charge_schedule::ChargeBook,
+    now: Instant,
+) -> Option<Duration> {
+    if presence != Presence::Online {
+        return None;
+    }
+    match cable {
+        Some(crate::state::CableStatus::Plugged) => Some(book.until_due(now).max(MIN_RECHECK)),
+        None if book.due(now) => Some(CABLE_UNKNOWN_RECHECK),
+        _ => None,
+    }
+}
+
 fn budget_query(policy: &PollPolicy, now: DateTime<Utc>) -> crate::budget::BudgetQuery {
     crate::budget::BudgetQuery {
         daily_cap: policy.daily_cap,
@@ -2057,8 +2084,13 @@ async fn poll_vehicle(
         open_drive_id,
         unconfirmed,
         schedule_due,
+        recheck,
     ) = {
         let runtime = slot.lock().await;
+        let at = Instant::now();
+        let cable = runtime.published.as_ref().and_then(|obs| {
+            crate::state::cable_status(obs.charging_state.as_deref(), obs.plugged_in)
+        });
         let telemetry_fresh = runtime
             .last_telemetry
             .is_some_and(|at| at.elapsed() <= archive.telemetry_fresh_for);
@@ -2073,14 +2105,8 @@ async fn poll_vehicle(
             ),
             runtime.open_drive_id,
             control_unconfirmed(runtime.published.as_ref(), now_utc, telemetry_fresh),
-            schedule_read_due(
-                summary.presence,
-                runtime.published.as_ref().and_then(|obs| {
-                    crate::state::cable_status(obs.charging_state.as_deref(), obs.plugged_in)
-                }),
-                &runtime.charge_book,
-                Instant::now(),
-            ),
+            schedule_read_due(summary.presence, cable, &runtime.charge_book, at),
+            schedule_recheck(summary.presence, cable, &runtime.charge_book, at),
         )
     };
     let facts = PollFacts {
@@ -2125,6 +2151,10 @@ async fn poll_vehicle(
     let blocked = gate.cap_reached() || (gate.block.is_some() && !probe);
     if blocked {
         plan.observe = false;
+    } else if !plan.observe
+        && let Some(wait) = recheck
+    {
+        plan.wait = plan.wait.min(wait);
     }
     if summary.presence != Presence::Online || !plan.observe {
         return skip_live(archive, &slot, summary, vehicle_id, plan).await;
@@ -2133,7 +2163,15 @@ async fn poll_vehicle(
         // Marked before the call: a failing read is not retried before the next period.
         slot.lock().await.charge_book.checked(Instant::now());
     }
-    match source.observe(&summary.vin).await? {
+    let observed = source.observe(&summary.vin).await;
+    if schedule_due && !matches!(observed, Ok(ObserveResult::Live(_))) {
+        // The cause, if any, is logged or recorded by the arm below; no VIN here.
+        tracing::warn!(
+            vehicle_id,
+            "charge schedules not read: the live read did not return data"
+        );
+    }
+    match observed? {
         ObserveResult::RateLimited(retry_after) => {
             note_vehicle_data(archive, 429).await;
             let wait = note_fleet_limit(archive, Some(retry_after)).await;
@@ -2195,6 +2233,14 @@ async fn poll_vehicle(
         ObserveResult::Live(obs) => {
             note_vehicle_data(archive, 200).await;
             archive.fleet_strikes.lock().await.on_success();
+            if schedule_due && let Some(windows) = &obs.charge_windows {
+                // Counts only: neither a position nor a VIN.
+                tracing::info!(
+                    vehicle_id,
+                    start_windows = windows.len(),
+                    "charge schedules read"
+                );
+            }
             let driving = crate::drive_gps::sample_is_driving(
                 activity,
                 obs.shift_state.as_deref(),
@@ -2869,6 +2915,107 @@ mod tests {
         ] {
             assert!(!due(&book, Presence::Online, cable, later), "{cable:?}");
         }
+    }
+
+    #[test]
+    fn a_plugged_in_car_is_looked_at_again_when_its_schedules_fall_due_not_a_backoff_later() {
+        use crate::charge_schedule::{ChargeBook, REFRESH};
+        use crate::state::CableStatus;
+        let now = tokio::time::Instant::now();
+        let mut book = ChargeBook::default();
+        book.checked(now);
+        let recheck = |book: &ChargeBook, presence, cable| {
+            super::schedule_recheck(presence, cable, book, now + Duration::from_secs(60))
+        };
+        let plugged = Some(CableStatus::Plugged);
+        // Due in a while: wake at that time, not at the (30 min) idle backoff.
+        assert_eq!(
+            recheck(&book, Presence::Online, plugged),
+            Some(REFRESH.saturating_sub(Duration::from_secs(60)))
+        );
+        // Not plugged in, or not awake: nothing to hurry for.
+        for cable in [Some(CableStatus::Charging), Some(CableStatus::Unplugged)] {
+            assert_eq!(recheck(&book, Presence::Online, cable), None, "{cable:?}");
+        }
+        assert_eq!(recheck(&book, Presence::Asleep, plugged), None);
+        // Cable state not known yet (just after a restart) and never read: look again soon.
+        let fresh = ChargeBook::default();
+        assert_eq!(
+            super::schedule_recheck(Presence::Online, None, &fresh, now),
+            Some(super::CABLE_UNKNOWN_RECHECK)
+        );
+        // ... but not once the schedules were read recently.
+        assert_eq!(recheck(&book, Presence::Online, None), None);
+        // An overdue read is never a busy loop.
+        assert_eq!(
+            super::schedule_recheck(Presence::Online, plugged, &book, now + REFRESH * 2),
+            Some(super::MIN_RECHECK)
+        );
+    }
+
+    /// Restart in production, telemetry already flowing but the cable state not reported yet
+    /// (`DetailedChargeState` is sent on change, then every 15 min at most): the first cycle has
+    /// nothing to decide on and must not leave the schedule read a whole idle backoff away.
+    #[tokio::test]
+    async fn after_a_restart_the_schedules_are_read_soon_not_a_backoff_later() {
+        use crate::ingest::apply_telemetry_for_vin;
+        use crate::persist::VehicleIdentity;
+        let Some(db) = crate::test_util::TestDb::migrated("schedrestart").await else {
+            return;
+        };
+        let vin = "TEST00000000VIN01";
+        let identity = || VehicleIdentity {
+            vin,
+            tesla_id: Some(1),
+            legacy_vehicle_id: None,
+            name: Some(vin),
+        };
+        let archive = super::Archive::new(
+            db.pool.clone(),
+            crate::geocode::Geocoder::disabled(),
+            tokio::sync::broadcast::channel(8).0,
+            crate::drive_gps::GpsBoard::default(),
+        );
+        let mut policy = policy();
+        policy.telemetry_mode = true;
+        policy.backoff = Duration::from_secs(1_800);
+        let source = ListOnly {
+            vin,
+            observed: std::sync::atomic::AtomicUsize::new(0),
+        };
+        // 1. Telemetry is fresh (battery level), the cable state is not known yet.
+        let mut obs = crate::state::Observation::at(chrono::Utc::now(), Presence::Online);
+        obs.battery_level = Some(60.0);
+        apply_telemetry_for_vin(&archive, vin, identity(), obs, false)
+            .await
+            .unwrap();
+        super::run_cycle(&source, &archive, &policy, None)
+            .await
+            .unwrap();
+        let slot = archive.runtimes.lock().await.get(vin).cloned().unwrap();
+        let due_in = slot
+            .lock()
+            .await
+            .next_due
+            .saturating_duration_since(tokio::time::Instant::now());
+        assert!(
+            due_in <= super::CABLE_UNKNOWN_RECHECK,
+            "next look in {due_in:?}: the schedules would wait a whole backoff"
+        );
+        // 2. The car reports "plugged, Stopped"; the next look reads the schedules, once.
+        let mut obs = crate::state::Observation::at(chrono::Utc::now(), Presence::Online);
+        obs.charging_state = Some("Stopped".to_owned());
+        apply_telemetry_for_vin(&archive, vin, identity(), obs, false)
+            .await
+            .unwrap();
+        slot.lock().await.next_due = tokio::time::Instant::now();
+        super::run_cycle(&source, &archive, &policy, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            source.observed.load(std::sync::atomic::Ordering::Relaxed),
+            1
+        );
     }
 
     struct SplitSource {

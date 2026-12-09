@@ -109,8 +109,14 @@ impl ChargeBook {
     }
 
     pub(crate) fn due(&self, now: Instant) -> bool {
-        self.checked
-            .is_none_or(|at| now.saturating_duration_since(at) >= REFRESH)
+        self.until_due(now).is_zero()
+    }
+
+    /// Time left before the next read is due; zero when it never ran.
+    pub(crate) fn until_due(&self, now: Instant) -> Duration {
+        self.checked.map_or(Duration::ZERO, |at| {
+            REFRESH.saturating_sub(now.saturating_duration_since(at))
+        })
     }
 }
 

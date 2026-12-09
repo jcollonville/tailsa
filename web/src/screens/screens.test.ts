@@ -687,13 +687,18 @@ describe("top card, as the mockup", () => {
     expect(a11yProblems(root)).toEqual([]);
   });
 
-  it("sends sentry and climate in one tap, through the existing commands", async () => {
+  it("asks before sentry, and sends climate in one tap, through the existing commands", async () => {
     const sent: string[] = [];
     const { el, root } = await mount("screen-overview", {
       api: fakeApi({ command: (_v, command) => (sent.push(command), Promise.resolve({ woke: false })) }),
       vehicle: 1,
     });
     root.querySelector<HTMLButtonElement>(".quick button.sentry")?.click();
+    await settle(el);
+    expect(sent).toEqual([]);
+    [...(root.querySelector<HTMLDialogElement>("dialog#confirm")?.querySelectorAll<HTMLButtonElement>(".actions button") ?? [])]
+      .find((b) => b.textContent.trim() !== "Annuler")
+      ?.click();
     await settle(el);
     expect(sent).toEqual(["sentry_on"]);
   });

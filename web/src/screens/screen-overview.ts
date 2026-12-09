@@ -139,22 +139,6 @@ export class ScreenOverview extends Screen {
       a.where:focus-visible {
         outline-offset: -3px;
       }
-      .caption {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: var(--ts-space-3);
-        padding: 0 var(--ts-pad);
-      }
-      .caption .label {
-        min-width: 0;
-        font-size: var(--ts-text-base);
-        font-weight: 700;
-        line-height: 1.3;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
       /* Just under the car, right-aligned with it; a chip of the card's colour keeps it readable
          over the basemap in both themes. */
       .odo {
@@ -337,6 +321,17 @@ export class ScreenOverview extends Screen {
         margin: 0;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
+      }
+      /* Address under the speed, smaller, one line, cut with an ellipsis; the line is reserved. */
+      .live dd.addr {
+        min-height: 1.35em;
+        font-size: var(--ts-text-xs);
+        font-weight: 400;
+        line-height: 1.35;
+        color: var(--ts-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       p.vin {
         margin: var(--ts-space-2) 0 0;
@@ -837,11 +832,9 @@ export class ScreenOverview extends Screen {
           <div class="stack">
             <section class="card car" aria-label=${carName(car)}>
               <a class="where" href=${href({ name: "location", vehicle: v })}
-                aria-label=${[
-                  t("overview.location"),
-                  car.status === "driving" ? (car.place?.short ?? t("overview.unknownPosition")) : "",
-                  typeof live.odometer_km === "number" ? fmt.distance(live.odometer_km) : "",
-                ].filter((part) => part !== "").join(" · ")}>
+                aria-label=${[t("overview.location"), typeof live.odometer_km === "number" ? fmt.distance(live.odometer_km) : ""]
+                  .filter((part) => part !== "")
+                  .join(" · ")}>
                 <span class="scene" aria-hidden="true">
                   <span class="map-layer">${this.basemap(car)}</span>
                   <span class="side">
@@ -849,11 +842,6 @@ export class ScreenOverview extends Screen {
                     ${typeof live.odometer_km === "number" ? html`<span class="odo">${fmt.distance(live.odometer_km)}</span>` : nothing}
                   </span>
                 </span>
-                ${car.status === "driving"
-                  ? html`<span class="caption" aria-hidden="true">
-                      <span class="label">${car.place?.short ?? t("overview.unknownPosition")}</span>
-                    </span>`
-                  : nothing}
               </a>
               <div class="body">
                 <p class=${`status ${car.status === "parked" ? "online" : car.status}`}>
@@ -1096,8 +1084,21 @@ export class ScreenOverview extends Screen {
     } else if (car.status === "driving" && typeof live.speed_kmh === "number") {
       items.push([t("overview.speed"), fmt.speed(live.speed_kmh)]);
     }
+    // Driving: the address goes in the speed frame, in smaller text; its line is always there
+    // (empty when unknown) so the card does not jump when the address arrives or changes.
+    const driving = car.status === "driving";
+    const address = driving ? (car.place?.short ?? "") : "";
+    if (driving && items.length === 0 && address !== "") items.push([t("overview.speed"), "—"]);
     if (items.length === 0) return nothing;
-    return html`<dl class="live">${items.map(([label, value]) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`)}</dl>`;
+    return html`<dl class="live">
+      ${items.map(
+        ([label, value]) => html`<div role=${driving && address !== "" ? "group" : nothing} aria-label=${driving && address !== "" ? `${label} : ${value} · ${address}` : nothing}>
+          <dt aria-hidden=${driving && address !== "" ? "true" : nothing}>${label}</dt>
+          <dd aria-hidden=${driving && address !== "" ? "true" : nothing}>${value}</dd>
+          ${driving ? html`<dd class="addr" aria-hidden="true">${address}</dd>` : nothing}
+        </div>`,
+      )}
+    </dl>`;
   }
 
   private telemetryNotice(notice: NonNullable<Summary["telemetry_notice"]>) {

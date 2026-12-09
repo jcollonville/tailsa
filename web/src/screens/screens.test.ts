@@ -754,22 +754,40 @@ describe("climate switch on the car card", () => {
   });
 });
 
-describe("overview top card: odometer under the car, address only while driving", () => {
-  const summaryWith = (status: string) => (id: number) =>
-    Promise.resolve({ ...summary(id), status, live: { ...summary(id).live, odometer_km: 59405 } }) as Promise<ReturnType<typeof summary>>;
+describe("overview top card: odometer under the car, address in the speed frame while driving", () => {
+  const summaryWith = (status: string, speed?: number) => (id: number) =>
+    Promise.resolve({
+      ...summary(id),
+      status,
+      live: { ...summary(id).live, odometer_km: 59405, ...(speed === undefined ? {} : { speed_kmh: speed }) },
+    }) as Promise<ReturnType<typeof summary>>;
 
-  it("shows the address line under the mini-map while driving", async () => {
-    const { root } = await mount("screen-overview", { api: fakeApi({ summary: summaryWith("driving") }), vehicle: 1 });
+  it("shows the address inside the speed frame while driving, and no separate line under the mini-map", async () => {
+    const { root } = await mount("screen-overview", { api: fakeApi({ summary: summaryWith("driving", 72) }), vehicle: 1 });
     const card = root.querySelector("section.car");
-    expect(card?.querySelector(".caption .label")?.textContent.trim()).toBe("Maison");
-    expect(card?.querySelector("a.where")?.getAttribute("aria-label")).toContain("Maison");
+    const frame = card?.querySelector("dl.live div");
+    expect(frame?.querySelector("dd:not(.addr)")?.textContent).toMatch(/72\skm\/h/);
+    expect(frame?.querySelector("dd.addr")?.textContent.trim()).toBe("Maison");
+    expect(frame?.getAttribute("aria-label")).toMatch(/^Vitesse : 72\skm\/h · Maison$/);
+    expect(frame?.getAttribute("role")).toBe("group");
+    expect(card?.querySelector(".caption")).toBeNull();
+    expect(card?.querySelector("a.where .label")).toBeNull();
   });
 
-  it.each(["parked", "charging", "asleep"])("has no address line (nor empty row) when %s", async (status) => {
+  it("keeps the address line reserved in the speed frame while the address is unknown", async () => {
+    const noPlace = (id: number) => summaryWith("driving", 72)(id).then((car) => ({ ...car, place: null }));
+    const { root } = await mount("screen-overview", { api: fakeApi({ summary: noPlace }), vehicle: 1 });
+    const addr = root.querySelector("dl.live dd.addr");
+    expect(addr).not.toBeNull();
+    expect(addr?.textContent.trim()).toBe("");
+  });
+
+  it.each(["parked", "charging", "asleep"])("shows the address nowhere when %s", async (status) => {
     const { root } = await mount("screen-overview", { api: fakeApi({ summary: summaryWith(status) }), vehicle: 1 });
     const card = root.querySelector("section.car");
     expect(card?.querySelector(".caption")).toBeNull();
-    expect(card?.querySelector("a.where")?.getAttribute("aria-label")).not.toContain("Maison");
+    expect(card?.querySelector("dd.addr")).toBeNull();
+    expect(card?.textContent).not.toContain("Maison");
   });
 
   it("puts the odometer in the header, right under the car image, not in the address row", async () => {

@@ -133,7 +133,7 @@ L'intégration Home Assistant (HACS) reste dans `jcollonville/ha-tesla-logger` :
 
 Tailsa vit dans `web/` (importé de `jcollonville/tailsa-app` avec son historique, `git subtree`) : SPA Lit + TypeScript, `web/Dockerfile`, `web/docker/` (Caddyfile, entrypoint, `check-sidecar.sh`), application Android TWA dans `app/android/`. `ui/` reste le paquet npm des composants Home Assistant.
 
-Le serveur ne sert pas l'UI. Le front de production est l'image `ghcr.io/jcollonville/tailsa-web` (serveur statique autonome et durci, publiée par [`.github/workflows/web-image.yml`](.github/workflows/web-image.yml)), déployée telle quelle par le service Compose `tailsa-web`, **épinglée par digest** dans `TAILSA_WEB_IMAGE` (`.env` de l'hôte, sans valeur par défaut). Une release front = changer ce digest et `docker compose up -d tailsa-web` ; retour arrière = le digest précédent. En local, `dev/up.sh` (mode `vite`) sert `web/`.
+Le serveur ne sert pas l'UI. Le front de production est l'image `ghcr.io/jcollonville/tailsa-web` (serveur statique autonome et durci, publiée par [`.github/workflows/web-image.yml`](.github/workflows/web-image.yml)), déployée telle quelle par le service Compose `tailsa-web`, choisie par `TAILSA_WEB_IMAGE` (`.env` de l'hôte, tag ou digest, sans valeur par défaut). Une release front = changer ce digest et `docker compose up -d tailsa-web` ; retour arrière = le digest précédent. En local, `dev/up.sh` (mode `vite`) sert `web/`.
 
 Contrat : `web/` n'a pas de copie de l'OpenAPI. `npm run api:check` régénère `web/src/api/schema.d.ts` depuis `server/openapi.json` **du même commit** (aucune différence admise) et vérifie majeur et mineur contre `web/src/api/version.ts`. Un changement d'API côté serveur doit donc régénérer `schema.d.ts` dans la même PR (`cd web && npm run api:generate`), et la CI web tourne dès que `server/openapi.json` change.
 
@@ -160,7 +160,7 @@ Les autres jobs sont sautés. Le job **`ci-ok`** tourne toujours : rouge si un j
 Un push de branche ou une PR ne publie rien. Sur `main`, chaque image n'est publiée que par les commits qui la touchent (filtres `paths` du workflow ; les tags `v*` publient toujours les deux) :
 
 - [`image.yml`](.github/workflows/image.yml) → `ghcr.io/jcollonville/tailsa-server` (`server/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `.dockerignore`) ;
-- [`web-image.yml`](.github/workflows/web-image.yml) → `ghcr.io/jcollonville/tailsa-web` (`web/**` sauf `web/e2e/**`, `web/docs/**`, `*.md`) ; tags `main`, `<sha complet>` sans préfixe, `X.Y.Z` sur `v*` ; digest d'index dans le résumé du run.
+- [`web-image.yml`](.github/workflows/web-image.yml) → `ghcr.io/jcollonville/tailsa-web` (`web/**` sauf `web/e2e/**`, `web/docs/**`, `*.md`) ; tags `latest`, `main`, `<sha complet>` sans préfixe, `X.Y.Z` sur `v*` ; digest d'index dans le résumé du run.
 
 Conséquence : `tailsa-server:sha-<sha>` n'existe que pour un commit qui change le serveur, `tailsa-web:<sha>` que pour un commit qui change le front.
 
@@ -172,10 +172,11 @@ Build natif `linux/amd64` et `linux/arm64`, manifest multi-arch, attestations SB
 | --- | --- |
 | `main` | push sur `main` qui touche le serveur |
 | `sha-<sha complet>` | chaque publication |
-| `latest`, semver (`1.2.3`, `1.2`, `1`) | uniquement les tags `v*` |
+| `latest` | push sur `main` qui touche le serveur, et tags `v*` |
+| semver (`1.2.3`, `1.2`, `1`) | uniquement les tags `v*` |
 | Release GitHub (fichiers `deploy/`) | tags `v*` |
 
-`latest` ne bouge pas à chaque merge sur `main`. Pour un déploiement courant : `:main`, `:sha-<sha>`, ou le digest d'index du manifest.
+`latest` et `main` suivent le dernier build publié depuis `main`. `.env` : `TAILSA_SERVER_VERSION` et `TAILSA_WEB_IMAGE` acceptent un tag (`latest`) ou un digest (`sha-<sha>@sha256:<digest>` pour le serveur ; un digest seul n'est pas un tag valide).
 
 ```bash
 gh run list -R jcollonville/tailsa --workflow=image --branch=main --limit 5

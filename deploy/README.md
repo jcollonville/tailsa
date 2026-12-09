@@ -26,15 +26,18 @@ sh install.sh
 ```
 
 The script asks for the domain and time zone and generates the other secrets in `.env`
-(mode 0600). It then stops until you fill in the two image pins, which have no default:
+(mode 0600). It then stops until you choose the two image versions, which have no default.
+A tag or a digest, as you prefer:
 
 ```sh
-# server: a published commit of main (or a digest)
-TAILSA_SERVER_VERSION=sha-<full commit sha>
-# UI: an index digest, from the "web image" workflow run summary, or
-#   docker buildx imagetools inspect ghcr.io/jcollonville/tailsa-web:main   (Digest line)
-TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest>
+# server: latest (follows main), sha-<full commit sha>, or pinned: sha-<sha>@sha256:<digest>
+TAILSA_SERVER_VERSION=latest
+# UI: latest (follows main), :<full commit sha>, or pinned by digest (workflow run summary)
+TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web:latest
 ```
+
+`check-env.sh` (called by `install.sh`) checks the format of both values, refuses the former
+`TESLA_LOGGER_VERSION`, and prints a note when a moving tag (`latest`, `main`) is used.
 
 Run `sh install.sh` again: it starts the stack and prints a **setup code**. Open `https://<domain>`,
 enter the code, then the Tesla application's client ID and secret, and choose your
@@ -52,20 +55,41 @@ The Tesla private key (`private-key.pem`) and the encryption key for stored toke
 docker compose pull && docker compose up -d
 ```
 
-The Tailsa UI (`web/` in this repository) is a separate image, pinned by digest in `.env`
-(`TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest>`). Both images are published
+The Tailsa UI (`web/` in this repository) is a separate image, chosen in `.env` with
+`TAILSA_WEB_IMAGE` (a tag such as `ghcr.io/jcollonville/tailsa-web:latest`, or a digest). Both images are published
 from this repository, each only by the commits that change it. A front-only release never touches the server:
 
 ```sh
-# set the new digest in .env, then
+# pinned: set the new digest in .env, then
 docker compose pull tailsa-web && docker compose up -d tailsa-web
-# rollback: put the previous digest back and run the same two commands
+# moving tag (latest): nothing to change in .env
+docker compose pull tailsa-web && docker compose up -d tailsa-web
+# rollback: put the previous digest (or sha tag) back and run the same two commands
 ```
 
 When a change touches both, update `TAILSA_SERVER_VERSION` first (backward compatible API), then the UI.
 `GET /api/v1/info` reports `api_version` and `api_minor`; Tailsa warns when the server is older than it expects.
 
-`TAILSA_SERVER_VERSION` is required (no default): set it to `sha-<full commit sha>` or to a digest, e.g. `TAILSA_SERVER_VERSION=sha-0123…`. The former name `TESLA_LOGGER_VERSION` is no longer read: rename it in an existing `.env`.
+### Tag or digest
+
+`TAILSA_SERVER_VERSION` and `TAILSA_WEB_IMAGE` are required (no default) and each accepts a tag or
+a digest:
+
+| Choice | `TAILSA_SERVER_VERSION` | `TAILSA_WEB_IMAGE` | Update |
+| --- | --- | --- | --- |
+| Follow `main` | `latest` (or `main`) | `ghcr.io/jcollonville/tailsa-web:latest` | `docker compose pull && docker compose up -d` |
+| One commit | `sha-<full commit sha>` | `ghcr.io/jcollonville/tailsa-web:<full commit sha>` | change the value, then pull and up |
+| Pinned by digest | `sha-<sha>@sha256:<digest>` | `ghcr.io/jcollonville/tailsa-web@sha256:<digest>` | change the digest, then pull and up |
+
+- `latest` is published on every push to `main` that publishes the image, next to `main` and the
+  commit tag. Each image (`image`, `web image`) is published only by the commits that change it,
+  so its `latest` is the newest build of that image.
+- With `latest`, any `docker compose pull` moves you to the newest build, and a rollback needs the
+  previous digest or `sha-` tag. A digest pins exactly one build.
+- A bare digest is not valid for the server: `tailsa-server:${TAILSA_SERVER_VERSION}` would become
+  `tailsa-server:sha256:…`. Write the tag and the digest: `sha-<sha>@sha256:<digest>`.
+- The former name `TESLA_LOGGER_VERSION` is not read: rename it in an existing `.env`
+  (`sh check-env.sh .env` reports it).
 
 The server image is `ghcr.io/jcollonville/tailsa-server` (service `tailsa-server`); the UI image is `ghcr.io/jcollonville/tailsa-web` (service `tailsa-web`). Upgrading an install that still has the services `tesla-logger` and `tailsa`: download the new `docker-compose.yml` **and** `Caddyfile` together, rename `TESLA_LOGGER_VERSION` to `TAILSA_SERVER_VERSION` in `.env`, then `docker compose up -d --remove-orphans` from the same directory (the project name, hence the volume names, does not change; the old containers are removed). The `caddy`, `postgres` and `alpine/socat` images are pinned by digest in `docker-compose.yml` (the tag they came from is in the comment above each line); update a pin deliberately, in a PR. To verify an image:
 

@@ -33,7 +33,7 @@ docker compose version >/dev/null 2>&1 || die "the Docker Compose plugin is miss
 mkdir -p "$DIR"
 cd "$DIR"
 
-for f in docker-compose.yml Caddyfile; do
+for f in docker-compose.yml Caddyfile check-env.sh; do
     if [ ! -f "$f" ]; then
         say "downloading $f"
         curl -fsSL "$REPO_RAW/$f" -o "$f" || die "could not download $f"
@@ -56,11 +56,12 @@ TESLA_DOMAIN=$domain
 TESLA_PUBLIC_BASE_URL=https://$domain
 TESLA_TIMEZONE=$timezone
 POSTGRES_PASSWORD=$(random_hex 24)
-# Required: the server image ghcr.io/jcollonville/tailsa-server, e.g. sha-<full commit sha>
-# (see the image workflow) or sha256:<digest>. No default: an unpinned `latest` is never chosen for you.
+# Required, no default: the server image ghcr.io/jcollonville/tailsa-server. A tag that follows
+# main (latest, main), a fixed commit (sha-<full commit sha>), or a commit pinned by digest
+# (sha-<sha>@sha256:<digest>).
 TAILSA_SERVER_VERSION=
-# Required: the Tailsa UI image pinned by digest, ghcr.io/jcollonville/tailsa-web@sha256:<64 hex>
-# (the "web image" workflow writes it in its run summary). A front release changes only this line.
+# Required, no default: the Tailsa UI image, ghcr.io/jcollonville/tailsa-web:latest (follows main),
+# :<full commit sha>, or @sha256:<digest> (digest in the "web image" workflow run summary).
 TAILSA_WEB_IMAGE=
 BACKUP_KEEP_DAYS=14
 ENV
@@ -69,10 +70,7 @@ fi
 mkdir -p backups
 chmod 700 backups
 
-grep -Eq '^TAILSA_SERVER_VERSION=.+' .env \
-    || die "set TAILSA_SERVER_VERSION in .env (e.g. sha-<full commit sha>); there is no default"
-grep -Eq '^TAILSA_WEB_IMAGE=ghcr\.io/jcollonville/tailsa-web@sha256:[0-9a-f]{64}$' .env \
-    || die "set TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web@sha256:<digest> in .env (digest from the web image workflow summary, or: docker buildx imagetools inspect ghcr.io/jcollonville/tailsa-web:main); there is no default"
+sh ./check-env.sh .env || exit 1
 
 say "starting Tailsa…"
 docker compose pull

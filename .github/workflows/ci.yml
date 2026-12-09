@@ -184,17 +184,22 @@ jobs:
           docker run --rm tailsa-server:ci --version
           ! docker run --rm --entrypoint /bin/sh tailsa-server:ci -c 'command -v tesla-logger'
       # The UI is its own image (web/, job web-image); the deploy pins it in .env.
-      - name: compose refuses an unpinned UI image and builds nothing
+      # The UI image is ${TAILSA_WEB_IMAGE}: a tag (`latest`) or a digest; both are the operator's choice.
+      - name: compose requires the image variables and builds nothing
         env:
           TESLA_DOMAIN: tesla.example.com
           POSTGRES_PASSWORD: ci
         run: |
-          pin="ghcr.io/jcollonville/tailsa-web@sha256:$(printf '0%.0s' $(seq 64))"
+          pin="ghcr.io/jcollonville/tailsa-web:latest"
+          digest_pin="ghcr.io/jcollonville/tailsa-web@sha256:$(printf '0%.0s' $(seq 64))"
           dir="$(mktemp -d)"; cp deploy/docker-compose.yml "$dir"; : > "$dir/.env"
           ! docker compose -f "$dir/docker-compose.yml" config -q 2>/dev/null
           ! TAILSA_WEB_IMAGE="$pin" docker compose -f "$dir/docker-compose.yml" config -q 2>/dev/null
           TAILSA_WEB_IMAGE="$pin" TAILSA_SERVER_VERSION=sha-ci docker compose -f "$dir/docker-compose.yml" config --format json \
-            | jq -e --arg pin "$pin" '[.services[] | select(has("build"))] == [] and .services["tailsa-web"].image == $pin and .services["tailsa-web"].user == "10001:10001" and .services["tailsa-web"].read_only == true and ([.services[].image | select(test("@sha256:") | not)] | map(select(startswith("ghcr.io/jcollonville/tailsa-server:") | not)) == [])'
+            | jq -e --arg pin "$pin" '[.services[] | select(has("build"))] == [] and .services["tailsa-web"].image == $pin and .services["tailsa-web"].user == "10001:10001" and .services["tailsa-web"].read_only == true and ([.services[].image | select(test("@sha256:") | not)] | map(select(startswith("ghcr.io/jcollonville/tailsa-server:") or startswith("ghcr.io/jcollonville/tailsa-web:") | not)) == [])'
+          # A digest-pinned UI image is accepted too.
+          test "$(TAILSA_WEB_IMAGE="$digest_pin" TAILSA_SERVER_VERSION=latest docker compose -f "$dir/docker-compose.yml" config --format json | jq -r '.services["tailsa-web"].image')" = "$digest_pin"
+          test "$(TAILSA_WEB_IMAGE="$pin" TAILSA_SERVER_VERSION=latest docker compose -f "$dir/docker-compose.yml" config --format json | jq -r '.services["tailsa-server"].image')" = ghcr.io/jcollonville/tailsa-server:latest
           # Only TAILSA_SERVER_VERSION selects the server image; the former name is not read.
           image() { docker compose -f "$dir/docker-compose.yml" config --format json | jq -r '.services["tailsa-server"].image'; }
           test "$(TAILSA_WEB_IMAGE="$pin" TAILSA_SERVER_VERSION=sha-new image)" = ghcr.io/jcollonville/tailsa-server:sha-new
@@ -202,8 +207,11 @@ jobs:
           # Volume names do not depend on service names: existing installs keep their data.
           TAILSA_WEB_IMAGE="$pin" TAILSA_SERVER_VERSION=sha-ci docker compose -p tesla-logger -f "$dir/docker-compose.yml" config --format json \
             | jq -e '[.volumes[].name] | sort == ["tesla-logger_caddy-config","tesla-logger_caddy-data","tesla-logger_logger-data","tesla-logger_postgres"]'
-      - name: install.sh is valid shell
-        run: sh -n deploy/install.sh
+      - name: install.sh and check-env.sh are valid shell
+        run: |
+          sh -n deploy/install.sh
+          sh -n deploy/check-env.sh
+          sh deploy/check-env.test.sh
 
   web:
     name: web lint, typecheck, test, build, contract

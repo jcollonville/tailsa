@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 ## Unreleased
 
 ### Changed
+- Web: while driving, the live driving info is bold (font-weight 700). Overview: the speed and the
+  place/road on the small line under « En route » (same size, text colour instead of muted), and the
+  road chip on the overview map marker. Location page: a new « Vitesse » row while driving, and the
+  place, the address and the position in bold. Fleet card: « Roule à … km/h » in bold. The location
+  page reads the car status from the summary (one extra read) and follows the pushed `activity`.
 - Server: Fleet Telemetry `VehicleSpeed` is sent when it changed by 0.1 mph (was 1 mph), so a stop
   in D reaches 0 instead of keeping the last small sample. **The car gets it only when the
   telemetry configuration is pushed again.**

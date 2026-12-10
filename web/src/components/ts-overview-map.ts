@@ -110,7 +110,7 @@ export class TsOverviewMap extends LitElement {
         box-shadow: var(--ts-shadow-1);
         color: var(--ts-text);
         font-size: var(--ts-text-xs);
-        font-weight: 650;
+        font-weight: 700;
         line-height: 1.35;
         white-space: nowrap;
       }

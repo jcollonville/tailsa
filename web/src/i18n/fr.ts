@@ -253,6 +253,7 @@ export const fr = {
   "overview.lastTrip": (what: string) => `Dernier : ${what}`,
   "location.title": "Position",
   "location.address": "Adresse",
+  "location.speed": "Vitesse",
   "location.coordinates": "Coordonnées",
   "location.heading": "Cap",
   "location.openMap": "Ouvrir dans OpenStreetMap",

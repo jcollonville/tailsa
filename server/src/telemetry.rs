@@ -40,6 +40,8 @@ use crate::units::{miles_to_km, speed_to_kmh};
 /// the speed and the gear, three for the position, five to ten for the charge and the
 /// readings (the car also batches what it sends in 500 ms buckets). `DetailedChargeState` and the charge-schedule fields from the
 /// plugged-in status are included. `ChargeState` stays for older firmware.
+/// `Soc` is sent as soon as it moved by a tenth of a point (the screens show whole percents, and
+/// a point is minutes of an AC charge), at most every ten seconds.
 /// `Odometer`, `Soc`, `RatedRange` and `IdealBatteryRange` are re-sent every five minutes: the car only
 /// publishes a change, so a reconnect or a logger restart would otherwise leave
 /// them empty. `RatedRange` gives the drive energy (range used × efficiency);
@@ -121,7 +123,7 @@ pub(crate) fn subscription(
         // marker. Only sent when it changed by 5°, so a straight road or a parked car is quiet.
         .field_with("GpsHeading", pace(2, Some(5.0), None))
         .field_with("Odometer", pace(10, Some(0.1), Some(300)))
-        .field_with("Soc", pace(10, Some(1.0), Some(300)))
+        .field_with("Soc", pace(10, Some(0.1), Some(300)))
         .field_with("RatedRange", pace(10, Some(0.5), Some(300)))
         .field_with("IdealBatteryRange", pace(10, Some(0.5), Some(300)))
         .field_with("VehicleSpeed", pace(1, Some(1.0), None))
@@ -513,6 +515,7 @@ fn apply_field(obs: &mut Observation, field: FieldKey, value: &DatumValue, metri
         Field::Soc | Field::BatteryLevel => {
             if let Some(level) = number(value) {
                 obs.battery_level = Some(level);
+                obs.battery_at = Some(obs.at);
             }
         }
         Field::RatedRange => obs.rated_range_km = number(value).and_then(miles_to_km),
@@ -954,7 +957,7 @@ mod tests {
         // About one fix every 3 s while driving; nothing from a parked car.
         assert_eq!(fields["Location"].interval_seconds, 3);
         assert_eq!(fields["Location"].minimum_delta, Some(5.0));
-        assert_eq!(fields["Soc"].minimum_delta, Some(1.0));
+        assert_eq!(fields["Soc"].minimum_delta, Some(0.1));
         // Re-sent so a reconnect or a logger restart gets them back without a change.
         assert_eq!(fields["Odometer"].resend_interval_seconds, Some(300));
         assert_eq!(fields["Soc"].resend_interval_seconds, Some(300));
@@ -1274,6 +1277,35 @@ mod tests {
         assert_eq!(obs.inside_temp_c, None);
         assert_eq!(obs.outside_temp_c, None);
         assert_eq!(obs.battery_level, Some(60.0));
+    }
+
+    #[test]
+    fn a_battery_reading_keeps_the_time_the_car_measured_it() {
+        use super::{DecodedDatum, fold_datums};
+        use tesla_fleet_telemetry::proto::vehicle_data::Field;
+        use tesla_fleet_telemetry::{DatumValue, FieldKey};
+
+        let soc = |level: f64| {
+            vec![DecodedDatum {
+                field: FieldKey::Known(Field::Soc),
+                value: DatumValue::Double(level),
+            }]
+        };
+        let sparse = vec![DecodedDatum {
+            field: FieldKey::Known(Field::VehicleSpeed),
+            value: DatumValue::Double(0.0),
+        }];
+        let first = Utc::now();
+        let mut obs = Observation::at(first, Presence::Online);
+        fold_datums(&mut obs, &soc(60.0), true);
+        assert_eq!(obs.battery_at, Some(first));
+        // A later payload that carries no level is not a later reading of the level.
+        obs.at = first + chrono::Duration::seconds(30);
+        fold_datums(&mut obs, &sparse, true);
+        assert_eq!(obs.battery_level, Some(60.0));
+        assert_eq!(obs.battery_at, Some(first));
+        fold_datums(&mut obs, &soc(59.0), true);
+        assert_eq!(obs.battery_at, Some(first + chrono::Duration::seconds(30)));
     }
 
     #[test]
@@ -1713,6 +1745,44 @@ mod replay_tests {
                 .unwrap();
         }
 
+        /// A `vehicle_data` poll that read the battery at `measured`.
+        async fn poll_level(&self, at: DateTime<Utc>, level: f64, measured: DateTime<Utc>) {
+            let mut obs = crate::state::Observation::at(at, crate::state::Presence::Online);
+            obs.shift_state = Some("P".to_owned());
+            obs.battery_level = Some(level);
+            obs.battery_at = Some(measured);
+            crate::ingest::apply_for_vin(&self.archive, VIN, identity(), obs, true, false)
+                .await
+                .unwrap();
+        }
+
+        /// The level in `vehicle_state` (what the REST summary reads) and in the pushed frame.
+        async fn levels(&self, pool: &sqlx::PgPool) -> (Option<f64>, Option<f64>) {
+            let stored = sqlx::query_scalar(
+                "SELECT s.battery_level FROM vehicle_state s
+                 JOIN vehicles v ON v.id = s.vehicle_id WHERE v.vin = $1",
+            )
+            .bind(VIN)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            let slot = self
+                .archive
+                .runtimes
+                .lock()
+                .await
+                .get(VIN)
+                .cloned()
+                .unwrap();
+            let pushed = slot
+                .lock()
+                .await
+                .published
+                .as_ref()
+                .and_then(|frame| frame.battery_level);
+            (stored, pushed)
+        }
+
         /// Telemetry-only drive: D, ten minutes at about 40 km/h, 0 km/h, then P.
         /// Returns the instant of the P message.
         async fn telemetry_drive(&mut self, start: DateTime<Utc>, odometer: bool) -> DateTime<Utc> {
@@ -1971,6 +2041,57 @@ mod replay_tests {
         .unwrap()
     }
 
+    /// The folded telemetry observation holds the last level the car sent and carries it on every
+    /// later payload. A poll that read a newer level must not be undone by the next gear or speed
+    /// message, in the pushed frame or in the stored state.
+    #[tokio::test]
+    async fn a_telemetry_payload_without_the_level_does_not_undo_a_fresher_poll() {
+        let Some(db) = TestDb::migrated("tbatpoll").await else {
+            return;
+        };
+        let mut replay = Replay::new(db.pool.clone());
+        let start = Utc::now();
+        let at = |secs: i64| start + Duration::seconds(secs);
+        replay.send(connected(at(0))).await;
+        replay
+            .send(vehicle_data(
+                at(0),
+                &[Signal::Gear(ShiftState::P), Signal::Soc(70.0)],
+            ))
+            .await;
+        replay.poll_level(at(30), 74.0, at(29)).await;
+        assert_eq!(replay.levels(&db.pool).await, (Some(74.0), Some(74.0)));
+        replay
+            .send(vehicle_data(at(40), &[Signal::Gear(ShiftState::P)]))
+            .await;
+        assert_eq!(replay.levels(&db.pool).await, (Some(74.0), Some(74.0)));
+        replay
+            .send(vehicle_data(at(50), &[Signal::Soc(73.0)]))
+            .await;
+        assert_eq!(replay.levels(&db.pool).await, (Some(73.0), Some(73.0)));
+    }
+
+    /// The other way round: a poll whose reading is older than the level telemetry already
+    /// delivered does not move the level back.
+    #[tokio::test]
+    async fn a_poll_that_read_the_level_before_telemetry_did_not_replace_it() {
+        let Some(db) = TestDb::migrated("tbatold").await else {
+            return;
+        };
+        let mut replay = Replay::new(db.pool.clone());
+        let start = Utc::now();
+        let at = |secs: i64| start + Duration::seconds(secs);
+        replay.send(connected(at(0))).await;
+        replay
+            .send(vehicle_data(
+                at(60),
+                &[Signal::Gear(ShiftState::P), Signal::Soc(70.0)],
+            ))
+            .await;
+        replay.poll_level(at(65), 74.0, at(30)).await;
+        assert_eq!(replay.levels(&db.pool).await, (Some(70.0), Some(70.0)));
+    }
+
     /// After sleep the car resends SoC, odometer and gear, but not Location
     /// (5 m deadband, no resend). Those values belong in `vehicle_state`.
     #[tokio::test]
@@ -2160,6 +2281,29 @@ mod control_state_tests {
                 "{name} is sent at most every {seconds} s, expected {longest} s or less"
             );
         }
+    }
+
+    /// The car sends a field only once it moved by `minimum_delta` since the last one sent (or
+    /// after the resend), so the deadband is the lag of the level on screen: one point is minutes
+    /// of an AC charge. A tenth of a point keeps the displayed whole percent within one interval
+    /// of the car, for a few hundred more signals an hour while driving.
+    #[test]
+    fn the_battery_level_is_streamed_with_a_fine_deadband() {
+        let request = subscription(
+            "logger.example",
+            4443,
+            "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n",
+            &["TEST00000000VIN01".to_owned()],
+        )
+        .unwrap();
+        let soc = &request.config.fields["Soc"];
+        assert_eq!(soc.interval_seconds, 10);
+        assert!(
+            soc.minimum_delta.is_some_and(|delta| delta <= 0.1),
+            "Soc deadband is {:?} points",
+            soc.minimum_delta
+        );
+        assert_eq!(soc.resend_interval_seconds, Some(300));
     }
 
     #[test]

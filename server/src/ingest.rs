@@ -1470,6 +1470,8 @@ pub(crate) fn observation_from_vehicle_data(data: VehicleData) -> Observation {
         let read_at = block_time(charge.timestamp, obs.at);
         obs.battery_level = charge.battery_level;
         obs.usable_battery_level = charge.usable_battery_level;
+        obs.battery_at = (charge.battery_level.is_some() || charge.usable_battery_level.is_some())
+            .then_some(read_at);
         obs.rated_range_km = charge.battery_range.and_then(miles_to_km);
         obs.ideal_range_km = charge.ideal_battery_range.and_then(miles_to_km);
         obs.est_range_km = charge.est_battery_range.and_then(miles_to_km);
@@ -4632,6 +4634,26 @@ mod control_state_tests {
         assert_eq!(obs.seen.sentry_mode, ts(1_700_000_003_000));
         assert_eq!(obs.seen.rp_window, ts(1_700_000_003_000));
         assert_eq!(obs.seen.rt, ts(1_700_000_003_000));
+    }
+
+    #[test]
+    fn a_polled_battery_level_is_stamped_with_the_charge_block_time() {
+        let decoded =
+            |json: &str| super::observation_from_vehicle_data(serde_json::from_str(json).unwrap());
+        let with = decoded(
+            r#"{"id": 1, "vin": "TEST00000000VIN01",
+                "charge_state": {"timestamp": 1700000001000, "battery_level": 74}}"#,
+        );
+        assert_eq!(with.battery_level, Some(74.0));
+        assert_eq!(
+            with.battery_at,
+            DateTime::<Utc>::from_timestamp_millis(1_700_000_001_000)
+        );
+        let without = decoded(
+            r#"{"id": 1, "vin": "TEST00000000VIN01",
+                "charge_state": {"timestamp": 1700000001000}}"#,
+        );
+        assert_eq!(without.battery_at, None, "no level, nothing to date");
     }
 
     #[test]

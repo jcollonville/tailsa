@@ -167,6 +167,11 @@ pub(crate) struct Observation {
     pub odometer_km: Option<f64>,
     pub battery_level: Option<f64>,
     pub usable_battery_level: Option<f64>,
+    /// When the car measured `battery_level` and `usable_battery_level` (the telemetry payload
+    /// time, or the `charge_state` block time of a poll). Held with the values through a fold, so
+    /// a source that only repeats an old reading can be told from one that read it later. Memory
+    /// only, never stored.
+    pub battery_at: Option<DateTime<Utc>>,
     pub rated_range_km: Option<f64>,
     pub ideal_range_km: Option<f64>,
     pub est_range_km: Option<f64>,
@@ -264,6 +269,7 @@ impl Observation {
             odometer_km: None,
             battery_level: None,
             usable_battery_level: None,
+            battery_at: None,
             rated_range_km: None,
             ideal_range_km: None,
             est_range_km: None,

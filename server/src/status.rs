@@ -6,6 +6,8 @@
 //! Polls and telemetry fold onto the last published frame: a newer reading
 //! overrides the fields it carries, and a null never clears a known value.
 
+use chrono::{DateTime, Utc};
+
 use crate::state::Observation;
 
 macro_rules! copy_some {
@@ -46,7 +48,47 @@ pub(crate) fn merge_poll(current: Option<&Observation>, incoming: &Observation) 
         fill_gaps(&mut out, incoming);
     }
     crate::state::Seen::keep_newest(&mut out, current, incoming);
+    keep_freshest_battery(&mut out, current, incoming);
     out
+}
+
+/// When the car measured the level of `obs`: its own stamp, else the time of the frame.
+fn battery_time(obs: &Observation) -> Option<DateTime<Utc>> {
+    (obs.battery_level.is_some() || obs.usable_battery_level.is_some())
+        .then(|| obs.battery_at.unwrap_or(obs.at))
+}
+
+/// The level measured last wins, whichever frame carries it. A telemetry frame holds the last
+/// level the car sent and repeats it on every payload; its frame time says nothing about the level.
+fn keep_freshest_battery(out: &mut Observation, current: &Observation, incoming: &Observation) {
+    let winner = match (battery_time(current), battery_time(incoming)) {
+        (_, None) => return,
+        (Some(kept), Some(new)) if new < kept => current,
+        _ => incoming,
+    };
+    if winner.battery_level.is_some() {
+        out.battery_level = winner.battery_level;
+    }
+    if winner.usable_battery_level.is_some() {
+        out.usable_battery_level = winner.usable_battery_level;
+    }
+    out.battery_at = battery_time(winner);
+}
+
+/// `obs` with the level the frame already published when that one was measured later, `None`
+/// when `obs` is already the freshest. Applied before the state is stored, so the row and the
+/// pushed frame agree.
+pub(crate) fn with_freshest_battery(
+    published: Option<&Observation>,
+    obs: &Observation,
+) -> Option<Observation> {
+    let (published, kept, new) = (published?, battery_time(published?)?, battery_time(obs)?);
+    if new >= kept {
+        return None;
+    }
+    let mut out = obs.clone();
+    keep_freshest_battery(&mut out, obs, published);
+    Some(out)
 }
 
 fn copy_present(dest: &mut Observation, src: &Observation) {
@@ -281,6 +323,48 @@ mod tests {
         assert_eq!(merged.tpms_soft_warning_fl, Some(false));
         assert_eq!(merged.tpms_last_seen_fl, Some(at_secs(15)));
         assert_eq!(merged.tpms_rcp_front_bar, Some(2.9));
+    }
+
+    #[test]
+    fn a_newer_frame_repeating_an_older_level_does_not_replace_a_fresher_one() {
+        let mut fresh = Observation::at(at_secs(30), Presence::Online);
+        fresh.battery_level = Some(74.0);
+        fresh.usable_battery_level = Some(73.0);
+        fresh.battery_at = Some(at_secs(29));
+        // The folded telemetry frame is newer, but its level is the one it measured at 0 s.
+        let mut folded = Observation::at(at_secs(40), Presence::Online);
+        folded.battery_level = Some(70.0);
+        folded.battery_at = Some(at_secs(0));
+        folded.speed_kmh = Some(0.0);
+        let merged = merge_poll(Some(&fresh), &folded);
+        assert_eq!(merged.battery_level, Some(74.0));
+        assert_eq!(merged.usable_battery_level, Some(73.0));
+        assert_eq!(merged.battery_at, Some(at_secs(29)));
+        assert_eq!(merged.speed_kmh, Some(0.0));
+        assert_eq!(merged.at, at_secs(40));
+    }
+
+    #[test]
+    fn a_level_measured_later_replaces_the_published_one_even_from_an_older_frame() {
+        let mut current = Observation::at(at_secs(40), Presence::Online);
+        current.battery_level = Some(70.0);
+        current.battery_at = Some(at_secs(0));
+        let mut read = Observation::at(at_secs(30), Presence::Online);
+        read.battery_level = Some(74.0);
+        read.battery_at = Some(at_secs(29));
+        let merged = merge_poll(Some(&current), &read);
+        assert_eq!(merged.battery_level, Some(74.0));
+        assert_eq!(merged.battery_at, Some(at_secs(29)));
+    }
+
+    #[test]
+    fn a_level_without_a_time_counts_as_measured_at_the_frame_time() {
+        let mut current = Observation::at(at_secs(10), Presence::Online);
+        current.battery_level = Some(70.0);
+        let mut next = Observation::at(at_secs(20), Presence::Online);
+        next.battery_level = Some(69.0);
+        let merged = merge_poll(Some(&current), &next);
+        assert_eq!(merged.battery_level, Some(69.0));
     }
 
     #[test]

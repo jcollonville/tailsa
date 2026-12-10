@@ -15,17 +15,27 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   a white ring and, drawn on top of the dot and the halo, a white navigation arrow (Google Maps
   style) turned to the heading. The small chevron that peeked out above the dot is gone. The same
   puck is used on the location page (large map) and on the drawn fallback mini-map.
+- Web: while driving, the speed and the place are shown on one small line under « En route », in
+  the same style as « Prévue à HH:MM » under « Branchée ». The speed frame under the battery bar
+  is removed.
+- Server: in telemetry mode, a charge whose stream is silent (no record for `TELEMETRY_FRESH_SECS`) is read back with `vehicle_data` every `POLL_CHARGE_SECS` (default 15 min) instead of every `POLL_TELEMETRY_FALLBACK_SECS` (default 1 h), never more rarely than before. Up to 3 more billable `vehicle_data` calls per hour, only during a charge without telemetry. Parked and driving are unchanged; an asleep car is not read (no wake). The budget caps still apply.
 
 ### Fixed
 - Server: a car in Park no longer shows a leftover speed (1 km/h) while the overview still says
   « En route »: the displayed speed (summary, location, live websocket) is 0 when the gear is P.
   The telemetry subscription asks for `VehicleSpeed` only when it changed by 1 mph, so the drop
   to 0 can be skipped by the car and the last small sample stayed.
-
-### Changed
-- Web: while driving, the speed and the place are shown on one small line under « En route », in
-  the same style as « Prévue à HH:MM » under « Branchée ». The speed frame under the battery bar
-  is removed.
+- Server: the battery level follows the car more closely. Telemetry `Soc` is now sent after a
+  change of 0.1 point (was 1.0), at most every 10 s, so the whole percent on screen is at most one
+  interval behind the car instead of up to a full point (minutes during an AC charge). About
+  200 more streamed signals an hour while driving, 100 while charging (1 USD per 150 000); no
+  extra `vehicle_data` call. **The new deadband reaches the car only when the telemetry
+  configuration is pushed again** (the logger does not re-send it by itself: no field is added).
+- Server: a `vehicle_data` read of the battery was undone by the next telemetry message. The
+  folded telemetry frame keeps the last level the car sent and carries it on every payload (gear,
+  speed...), with a newer frame time, so it replaced the fresher level of the poll in the row and in
+  the pushed frame until the next `Soc` message. Each level now carries the time the car measured it
+  (telemetry payload time, `charge_state.timestamp` for a poll); the level measured last wins.
 - Server: every read of the charge schedules is now logged the same way, whichever poll brought it
   (`INFO charge schedules read`: `total`, `enabled`, `start_windows`; counts only), and a
   `vehicle_data` answer **without** the `charge_schedule_data` block is a `WARN` and no longer

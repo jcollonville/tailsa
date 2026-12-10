@@ -540,6 +540,8 @@ pub(crate) async fn apply_observation(
         source: record_source,
         fresh_location,
     } = options;
+    let freshest = crate::status::with_freshest_battery(runtime.published.as_ref(), obs);
+    let obs = freshest.as_ref().unwrap_or(obs);
     let grace = runtime.drive_grace;
     let previous = runtime.tracker.clone();
     let (mut next, transitions) = crate::state::reduce(&previous, obs);

@@ -41,6 +41,10 @@ export class ScreenLocation extends Screen {
       .driving-value {
         font-weight: 700;
       }
+      /* Speed 20 % larger while driving. */
+      .speed-item .driving-value {
+        font-size: 1.2em;
+      }
       @media (min-width: 900px) {
         .layout {
           display: grid;

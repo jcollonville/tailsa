@@ -665,14 +665,14 @@ describe("top card, as the mockup", () => {
       vehicle: 1,
     });
     const lines = [...root.querySelectorAll(".temps .line")];
-    expect(lines.map((line) => text(line))).toEqual(["14,8 °C intérieur", "11,5 °C extérieur"]);
+    expect(lines.map((line) => text(line))).toEqual(["14,8 °C Int. intérieur", "11,5 °C Ext. extérieur"]);
     expect(lines.map((line) => text(line.querySelector("strong")))).toEqual(["14,8 °C", "11,5 °C"]);
     expect(root.querySelector(".temps svg")).not.toBeNull();
   });
 
   it("leaves out the outside line when the car did not report it", async () => {
     const { root } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
-    expect([...root.querySelectorAll(".temps .line")].map((line) => text(line))).toEqual(["19,5 °C intérieur"]);
+    expect([...root.querySelectorAll(".temps .line")].map((line) => text(line))).toEqual(["19,5 °C Int. intérieur"]);
   });
 
   it("offers lock, sentry and climate as pressed-state buttons, sentry in orange when on", async () => {

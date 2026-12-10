@@ -173,6 +173,10 @@ export class ScreenOverview extends Screen {
         font-weight: 700;
         color: var(--ts-text);
       }
+      /* Speed 20 % larger than the place on the same line. */
+      .status .driving-line .speed-value {
+        font-size: calc(var(--ts-text-xs) * 1.2);
+      }
       .status .sig {
         display: inline-grid;
       }
@@ -221,13 +225,14 @@ export class ScreenOverview extends Screen {
         line-height: 1;
         font-variant-numeric: tabular-nums;
       }
+      /* 20 % smaller than clamp(2.75rem, 2.2rem + 3vw, 3.5rem). */
       .soc .num {
-        font-size: clamp(2.75rem, 2.2rem + 3vw, 3.5rem);
+        font-size: clamp(2.2rem, 1.76rem + 2.4vw, 2.8rem);
         font-weight: 750;
         letter-spacing: -0.04em;
       }
       .soc .pct {
-        font-size: var(--ts-text-lg);
+        font-size: calc(var(--ts-text-lg) * 0.8);
         font-weight: 650;
         color: var(--ts-muted);
       }
@@ -301,14 +306,24 @@ export class ScreenOverview extends Screen {
         width: 20px;
         height: 20px;
       }
-      .quick button.alert {
+      /* Lock: red when locked, green when unlocked. */
+      .quick button.locked {
         background: color-mix(in srgb, var(--ts-danger) 16%, var(--ts-surface));
         color: var(--ts-danger);
+      }
+      .quick button.unlocked {
+        background: color-mix(in srgb, var(--ts-success) 16%, var(--ts-surface));
+        color: var(--ts-success);
       }
       /* Active (sentry on, climate running): peach tile, orange icon. */
       .quick button.on {
         background: var(--ts-dc-soft);
         color: var(--ts-dc);
+      }
+      /* Climate running: blue (sentry on keeps the orange « on » style). */
+      .quick button.climate.on {
+        background: color-mix(in srgb, var(--ts-climate) 16%, var(--ts-surface));
+        color: var(--ts-climate);
       }
       .quick button[aria-busy="true"] {
         opacity: 0.6;
@@ -980,13 +995,25 @@ export class ScreenOverview extends Screen {
   /** Cabin and outside temperatures, on two lines: the value in bold, what it is muted. */
   private temps(car: Summary) {
     const live = car.live;
-    const lines: [string, string][] = [];
-    if (typeof live.inside_temp_c === "number") lines.push([fmt.temperature(live.inside_temp_c), t("overview.inside")]);
-    if (typeof live.outside_temp_c === "number") lines.push([fmt.temperature(live.outside_temp_c), t("overview.outside")]);
+    const lines: [string, string, string][] = [];
+    if (typeof live.inside_temp_c === "number") {
+      lines.push([fmt.temperature(live.inside_temp_c), t("overview.insideShort"), t("overview.inside")]);
+    }
+    if (typeof live.outside_temp_c === "number") {
+      lines.push([fmt.temperature(live.outside_temp_c), t("overview.outsideShort"), t("overview.outside")]);
+    }
     if (lines.length === 0) return html`<span></span>`;
     return html`<div class="temps">
       ${icon("thermometer")}
-      <span>${lines.map(([value, label]) => html`<span class="line"><strong>${value}</strong> ${label}</span>`)}</span>
+      <span
+        >${lines.map(
+          ([value, short, full]) =>
+            html`<span class="line" title=${full}
+              ><strong>${value}</strong> <span class="temp-label" aria-hidden="true">${short}</span
+              > <span class="visually-hidden">${full}</span></span
+            >`,
+        )}</span
+      >
     </div>`;
   }
 
@@ -997,7 +1024,7 @@ export class ScreenOverview extends Screen {
    */
   private quick(car: Summary) {
     const live = car.live;
-    const items: { id: string; cls: string; on: boolean; icon: IconName; name: string; state: string; action: CommandName; alert: boolean }[] = [];
+    const items: { id: string; cls: string; on: boolean; icon: IconName; name: string; state: string; action: CommandName; lockState?: "locked" | "unlocked" }[] = [];
     if (typeof live.locked === "boolean") {
       items.push({
         id: "lock",
@@ -1007,7 +1034,7 @@ export class ScreenOverview extends Screen {
         name: t("overview.lockToggle"),
         state: live.locked ? t("ctl.lock.on") : t("ctl.lock.off"),
         action: live.locked ? "unlock" : "lock",
-        alert: !live.locked,
+        lockState: live.locked ? "locked" : "unlocked",
       });
     }
     if (typeof live.sentry === "boolean") {
@@ -1019,7 +1046,6 @@ export class ScreenOverview extends Screen {
         name: t("ctl.sentry"),
         state: live.sentry ? t("ctl.sentry.on") : t("ctl.sentry.off"),
         action: live.sentry ? "sentry_off" : "sentry_on",
-        alert: false,
       });
     }
     if (typeof live.climate_on === "boolean") {
@@ -1031,14 +1057,13 @@ export class ScreenOverview extends Screen {
         name: t("ctl.climate"),
         state: live.climate_on ? t("ctl.climate.on") : t("ctl.climate.off"),
         action: live.climate_on ? "climate_off" : "climate_on",
-        alert: false,
       });
     }
     if (items.length === 0) return nothing;
     return html`<div class="quick">
       ${items.map((item) => {
-        // The lock is pressed when locked, but it only turns red when it is not (never when on).
-        const cls = `${item.cls}${item.on && item.id !== "lock" ? " on" : ""}${item.alert ? " alert" : ""}`;
+        // The lock is red when locked and green when unlocked; the other buttons are « on » when active.
+        const cls = `${item.cls}${item.on && item.id !== "lock" ? " on" : ""}${item.lockState !== undefined ? ` ${item.lockState}` : ""}`;
         const tip = `${item.name} · ${item.state}`;
         return this.canControl
           ? html`<button type="button" class=${cls} aria-pressed=${item.on ? "true" : "false"} aria-label=${item.name}
@@ -1134,10 +1159,15 @@ export class ScreenOverview extends Screen {
     const speed = typeof car.live.speed_kmh === "number" ? fmt.speed(car.live.speed_kmh) : null;
     const known = car.place?.short.trim() ?? "";
     const place = known !== "" ? known : (this.roadName ?? "");
-    const parts = [speed, place !== "" ? place : null].filter((part): part is string => part !== null);
+    const parts = [
+      speed !== null ? { text: speed, cls: "driving-value speed-value" } : null,
+      place !== "" ? { text: place, cls: "driving-value" } : null,
+    ].filter((part): part is { text: string; cls: string } => part !== null);
     if (parts.length === 0) return nothing;
     return html`<small class="planned driving-line"
-      >${parts.map((part, i) => html`${i > 0 ? " · " : nothing}<strong class="driving-value">${part}</strong>`)}</small
+      >${parts.map(
+        (part, i) => html`${i > 0 ? " · " : nothing}<strong class=${part.cls}>${part.text}</strong>`,
+      )}</small
     >`;
   }
 

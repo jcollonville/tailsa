@@ -6,6 +6,14 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 ## Unreleased
 
 ### Changed
+- Web, overview quick buttons: the lock is green (`--ts-success`) when the car is unlocked and red
+  (`--ts-danger`) when it is locked (it was red only when unlocked, neutral when locked). The
+  climate button is blue when the climate is running (new token `--ts-climate`, `#0b5cad` light,
+  `#6cb6ff` dark); sentry on keeps its orange. The battery percentage is 20 % smaller
+  (`clamp(2.2rem, 1.76rem + 2.4vw, 2.8rem)`, `%` sign × 0.8). The temperature labels read « Int. »
+  and « Ext. » (full word kept for screen readers and as tooltip). The realtime speed is 20 % larger
+  under « En route » (the place keeps its size), in the location page speed row and in « Roule à … »
+  on the vehicle card.
 - Web: while driving, the live driving info is bold (font-weight 700). Overview: the speed and the
   place/road on the small line under « En route » (same size, text colour instead of muted), and the
   road chip on the overview map marker. Location page: a new « Vitesse » row while driving, and the

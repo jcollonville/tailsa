@@ -132,6 +132,8 @@ export class TsOverviewMap extends LitElement {
   declare failed: boolean;
   /** Road label read from the tiles under the position, or null. */
   declare road: string | null;
+  /** Last label reported to the screen, so an unchanged road is not announced again. */
+  private reportedRoad: string | null | undefined = undefined;
 
   /** Builds the map; replaced in tests. */
   createMap: (container: HTMLElement, options: MapOptions) => Promise<MapLibreMap> = maplibreMap;
@@ -253,6 +255,11 @@ export class TsOverviewMap extends LitElement {
       [at.x + reach, at.y + reach],
     ]);
     this.road = roadLabel(features.map((feature) => ({ sourceLayer: feature.sourceLayer, properties: feature.properties })));
+    if (this.road !== this.reportedRoad) {
+      this.reportedRoad = this.road;
+      // Read from the tiles already loaded for the map: nothing is sent anywhere.
+      this.dispatchEvent(new CustomEvent<string | null>("ts-road", { detail: this.road, bubbles: true, composed: true }));
+    }
   }
 
   private placeMarker() {

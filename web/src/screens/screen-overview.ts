@@ -540,6 +540,7 @@ export class ScreenOverview extends Screen {
     toast: { state: true },
     where: { state: true },
     mapFailed: { state: true },
+    roadName: { state: true },
     carBox: { state: true },
     sceneSize: { state: true },
   };
@@ -562,6 +563,8 @@ export class ScreenOverview extends Screen {
   declare where: Location | null;
   /** The basemap could not load (tiles off or unreachable): the drawn mini-map is shown instead. */
   declare mapFailed: boolean;
+  /** Road under the car, read by the overview map from its tiles; shown when no place is known. */
+  declare roadName: string | null;
   /** Top-left corner of the car image inside the map area, measured after layout. */
   declare carBox: CarBox | null;
   /** Size of the map area, measured after layout. */
@@ -588,6 +591,11 @@ export class ScreenOverview extends Screen {
     this.toast = null;
     this.where = null;
     this.mapFailed = false;
+    this.roadName = null;
+    this.addEventListener("ts-road", (event) => {
+      const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+      this.roadName = typeof detail === "string" && detail !== "" ? detail : null;
+    });
     this.carBox = null;
     this.sceneSize = null;
   }
@@ -1119,7 +1127,8 @@ export class ScreenOverview extends Screen {
   private drivingLine(car: Summary) {
     if (car.status !== "driving") return nothing;
     const speed = typeof car.live.speed_kmh === "number" ? fmt.speed(car.live.speed_kmh) : null;
-    const place = car.place?.short.trim() ?? "";
+    const known = car.place?.short.trim() ?? "";
+    const place = known !== "" ? known : (this.roadName ?? "");
     const parts = [speed, place !== "" ? place : null].filter((part): part is string => part !== null);
     if (parts.length === 0) return nothing;
     return html`<small class="planned driving-line">${parts.join(" · ")}</small>`;

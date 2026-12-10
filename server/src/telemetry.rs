@@ -124,7 +124,7 @@ pub(crate) fn subscription(
         .field_with("Soc", pace(10, Some(1.0), Some(300)))
         .field_with("RatedRange", pace(10, Some(0.5), Some(300)))
         .field_with("IdealBatteryRange", pace(10, Some(0.5), Some(300)))
-        .field_with("VehicleSpeed", pace(1, Some(1.0), None))
+        .field_with("VehicleSpeed", pace(1, Some(0.1), None))
         .field_with("ChargeLimitSoc", pace(10, Some(1.0), None))
         .field_with("ScheduledChargingStartTime", pace(300, None, Some(3600)))
         .field_with("ScheduledChargingMode", pace(300, None, Some(3600)))
@@ -1464,6 +1464,22 @@ mod tests {
             true,
         );
         assert_eq!(obs.charge_energy_added_kwh, Some(0.4));
+    }
+
+    #[test]
+    fn the_speed_is_streamed_down_to_a_tenth_of_a_mile_per_hour() {
+        // With a 1 mph deadband the drop to 0 at a stop could be skipped and the last small
+        // sample stayed on screen (1 km/h). 0.1 mph is about 0.16 km/h, which prints as 0.
+        let request = subscription(
+            "logger.example",
+            4443,
+            "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n",
+            &["TEST00000000VIN01".to_owned()],
+        )
+        .unwrap();
+        let fields = &request.config.fields;
+        assert_eq!(fields["VehicleSpeed"].minimum_delta, Some(0.1));
+        assert_eq!(fields["VehicleSpeed"].interval_seconds, 1);
     }
 
     #[test]

@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 ## Unreleased
 
 ### Changed
+- Server: Fleet Telemetry `VehicleSpeed` is sent when it changed by 0.1 mph (was 1 mph), so a stop
+  in D reaches 0 instead of keeping the last small sample. **The car gets it only when the
+  telemetry configuration is pushed again.**
+- Web: under « En route », when no geofence or cached address is known, the place is the road name
+  read by the overview map from the tiles it already loaded (nothing is sent anywhere).
 - Web: the position marker of the overview is now a shared puck (`ts-heading-puck`): a blue dot with
   a white ring and, drawn on top of the dot and the halo, a white navigation arrow (Google Maps
   style) turned to the heading. The small chevron that peeked out above the dot is gone. The same

@@ -228,7 +228,7 @@ impl LiveEvent {
             battery_level: obs.battery_level,
             rated_range_km: obs.rated_range_km,
             odometer_km: obs.odometer_km,
-            speed_kmh: obs.speed_kmh,
+            speed_kmh: crate::units::speed_shown_kmh(obs.speed_kmh, obs.shift_state.as_deref()),
             power_kw: obs.power_kw,
             charger_power_kw: obs.charger_power_kw,
             inside_temp_c: obs.inside_temp_c,

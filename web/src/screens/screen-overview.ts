@@ -540,6 +540,7 @@ export class ScreenOverview extends Screen {
     toast: { state: true },
     where: { state: true },
     mapFailed: { state: true },
+    roadName: { state: true },
     carBox: { state: true },
     sceneSize: { state: true },
   };
@@ -562,6 +563,8 @@ export class ScreenOverview extends Screen {
   declare where: Location | null;
   /** The basemap could not load (tiles off or unreachable): the drawn mini-map is shown instead. */
   declare mapFailed: boolean;
+  /** Road under the car, read by the overview map from its tiles; shown when no place is known. */
+  declare roadName: string | null;
   /** Top-left corner of the car image inside the map area, measured after layout. */
   declare carBox: CarBox | null;
   /** Size of the map area, measured after layout. */
@@ -588,6 +591,11 @@ export class ScreenOverview extends Screen {
     this.toast = null;
     this.where = null;
     this.mapFailed = false;
+    this.roadName = null;
+    this.addEventListener("ts-road", (event) => {
+      const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+      this.roadName = typeof detail === "string" && detail !== "" ? detail : null;
+    });
     this.carBox = null;
     this.sceneSize = null;
   }
@@ -858,6 +866,7 @@ export class ScreenOverview extends Screen {
                       <span class="when"><span aria-hidden="true">· </span>${updatedInline(car.updated_at)}</span>
                     </span>
                     ${this.plannedCharge(car)}
+                    ${this.drivingLine(car)}
                   </span>
                 </p>
                 <div class="battery">
@@ -1099,24 +1108,30 @@ export class ScreenOverview extends Screen {
       if (typeof live.time_to_full_s === "number" && typeof car.limit_pct === "number") {
         items.push([t("overview.toLimit", fmt.percent(car.limit_pct)), duration(live.time_to_full_s)]);
       }
-    } else if (car.status === "driving" && typeof live.speed_kmh === "number") {
-      items.push([t("overview.speed"), fmt.speed(live.speed_kmh)]);
     }
-    // Driving: the address goes in the speed frame, in smaller text; its line is always there
-    // (empty when unknown) so the card does not jump when the address arrives or changes.
-    const driving = car.status === "driving";
-    const address = driving ? (car.place?.short ?? "") : "";
-    if (driving && items.length === 0 && address !== "") items.push([t("overview.speed"), "—"]);
     if (items.length === 0) return nothing;
     return html`<dl class="live">
       ${items.map(
-        ([label, value]) => html`<div role=${driving && address !== "" ? "group" : nothing} aria-label=${driving && address !== "" ? `${label} : ${value} · ${address}` : nothing}>
-          <dt aria-hidden=${driving && address !== "" ? "true" : nothing}>${label}</dt>
-          <dd aria-hidden=${driving && address !== "" ? "true" : nothing}>${value}</dd>
-          ${driving ? html`<dd class="addr" aria-hidden="true">${address}</dd>` : nothing}
+        ([label, value]) => html`<div>
+          <dt>${label}</dt>
+          <dd>${value}</dd>
         </div>`,
       )}
     </dl>`;
+  }
+
+  /**
+   * Speed and place, small under « En route », in the same style as « Prévue à HH:MM » under
+   * « Branchée ». The server sends 0 km/h once the car is in Park.
+   */
+  private drivingLine(car: Summary) {
+    if (car.status !== "driving") return nothing;
+    const speed = typeof car.live.speed_kmh === "number" ? fmt.speed(car.live.speed_kmh) : null;
+    const known = car.place?.short.trim() ?? "";
+    const place = known !== "" ? known : (this.roadName ?? "");
+    const parts = [speed, place !== "" ? place : null].filter((part): part is string => part !== null);
+    if (parts.length === 0) return nothing;
+    return html`<small class="planned driving-line">${parts.join(" · ")}</small>`;
   }
 
   private telemetryNotice(notice: NonNullable<Summary["telemetry_notice"]>) {

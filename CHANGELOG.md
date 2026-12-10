@@ -6,15 +6,25 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 ## Unreleased
 
 ### Changed
+- Server: Fleet Telemetry `VehicleSpeed` is sent when it changed by 0.1 mph (was 1 mph), so a stop
+  in D reaches 0 instead of keeping the last small sample. **The car gets it only when the
+  telemetry configuration is pushed again.**
+- Web: under « En route », when no geofence or cached address is known, the place is the road name
+  read by the overview map from the tiles it already loaded (nothing is sent anywhere).
 - Web: the position marker of the overview is now a shared puck (`ts-heading-puck`): a blue dot with
   a white ring and, drawn on top of the dot and the halo, a white navigation arrow (Google Maps
   style) turned to the heading. The small chevron that peeked out above the dot is gone. The same
   puck is used on the location page (large map) and on the drawn fallback mini-map.
-
-### Changed
+- Web: while driving, the speed and the place are shown on one small line under « En route », in
+  the same style as « Prévue à HH:MM » under « Branchée ». The speed frame under the battery bar
+  is removed.
 - Server: in telemetry mode, a charge whose stream is silent (no record for `TELEMETRY_FRESH_SECS`) is read back with `vehicle_data` every `POLL_CHARGE_SECS` (default 15 min) instead of every `POLL_TELEMETRY_FALLBACK_SECS` (default 1 h), never more rarely than before. Up to 3 more billable `vehicle_data` calls per hour, only during a charge without telemetry. Parked and driving are unchanged; an asleep car is not read (no wake). The budget caps still apply.
 
 ### Fixed
+- Server: a car in Park no longer shows a leftover speed (1 km/h) while the overview still says
+  « En route »: the displayed speed (summary, location, live websocket) is 0 when the gear is P.
+  The telemetry subscription asks for `VehicleSpeed` only when it changed by 1 mph, so the drop
+  to 0 can be skipped by the car and the last small sample stayed.
 - Server: the battery level follows the car more closely. Telemetry `Soc` is now sent after a
   change of 0.1 point (was 1.0), at most every 10 s, so the whole percent on screen is at most one
   interval behind the car instead of up to a full point (minutes during an AC charge). About

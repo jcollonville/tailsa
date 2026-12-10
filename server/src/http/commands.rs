@@ -19,6 +19,7 @@ use tesla_fleet_api::FleetClient;
 use tesla_vehicle_command::{CommandError, FleetTransport, PrivateKey, Vehicle};
 use utoipa::ToSchema;
 
+use super::wake::WakeStatus;
 use super::{ApiError, api_session, vehicle_visible};
 use crate::app::AppState;
 use crate::ingest::RefreshingToken;
@@ -27,6 +28,7 @@ use crate::persist::Assumed;
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/vehicles/{id}/commands", post(send_command))
+        .route("/api/v1/vehicles/{id}/wake", post(wake_vehicle))
         .route("/api/v1/vehicles/{id}/controls", get(controls))
 }
 
@@ -71,6 +73,12 @@ pub(crate) struct CommandJson {
 pub(crate) struct CommandResultJson {
     /// The car was asleep and had to be woken first.
     pub woke: bool,
+}
+
+/// What a pull-to-refresh learned about the car.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct WakeJson {
+    pub status: WakeStatus,
 }
 
 /// Whether this user can send commands to the car, and why not.
@@ -409,7 +417,7 @@ fn unavailable(err: &CommandError) -> bool {
     matches!(err, CommandError::Fleet(fleet) if fleet.is_device_unavailable())
 }
 
-/// Wakes the car and waits up to about 40 s for it to come online.
+/// Wakes the car and waits up to about 35 s for it to come online (8 tries, 5 s apart).
 async fn wake<T>(car: &Vehicle<T>) -> Result<(), CommandError>
 where
     T: tesla_vehicle_command::CommandTransport,
@@ -423,6 +431,112 @@ where
         }
     }
     Err(CommandError::Busy)
+}
+
+/// The states in which the car is awake without being asked: no `wake_up` is spent on it.
+fn awake_without_asking(activity: Option<&str>) -> bool {
+    matches!(activity, Some("driving" | "charging" | "updating"))
+}
+
+/// Maps the bounded wake onto what the app shows.
+async fn wake_status<T>(car: &Vehicle<T>) -> WakeStatus
+where
+    T: tesla_vehicle_command::CommandTransport,
+{
+    match wake(car).await {
+        Ok(()) => WakeStatus::Online,
+        Err(CommandError::Busy) => WakeStatus::AsleepTimeout,
+        Err(err) => {
+            tracing::warn!(error = %err, "pull-to-refresh wake failed");
+            WakeStatus::Error
+        }
+    }
+}
+
+/// The wake behind one pull-to-refresh: skipped for a car known to be awake, otherwise Fleet
+/// API `wake_up` through the same client and token handling as the commands.
+async fn wake_task(app: AppState, id: i64, vin: String) -> WakeStatus {
+    let activity: Option<String> =
+        sqlx::query_scalar("SELECT activity FROM vehicle_state WHERE vehicle_id = $1")
+            .bind(id)
+            .fetch_optional(&app.inner.db)
+            .await
+            .ok()
+            .flatten();
+    if awake_without_asking(activity.as_deref()) {
+        return WakeStatus::Online;
+    }
+    let Ok(key) = PrivateKey::read_file(&app.inner.config.private_key_path) else {
+        return WakeStatus::Error;
+    };
+    let token = RefreshingToken::new(Arc::clone(&app.inner.session), app.inner.debug.clone());
+    let Ok(client) = FleetClient::for_region(app.inner.config.region, token) else {
+        return WakeStatus::Error;
+    };
+    let Ok(transport) = FleetTransport::new(client, vin) else {
+        return WakeStatus::Error;
+    };
+    match Vehicle::new(transport, key) {
+        Ok(car) => wake_status(&car).await,
+        Err(_) => WakeStatus::Error,
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/vehicles/{id}/wake", tag = "write",
+    params(("id" = i64, Path, description = "Vehicle id")),
+    responses(
+        (status = 200, body = WakeJson,
+            description = "`online`, `asleep_timeout` (still not answering after about 35 s) or `error`. \
+                At most one `wake_up` per car every 30 s: pulls at the same time share one, and a pull \
+                within 30 s of the last gets its answer. An `online` answer also asks for a fresh \
+                `vehicle_data` read."),
+        (status = 403, body = super::ErrorBody, description = "Viewer access or API token"),
+        (status = 404, body = super::ErrorBody),
+        (status = 422, body = super::ErrorBody, description = "`no_key` or `not_connected`")
+    ))]
+pub(crate) async fn wake_vehicle(
+    State(app): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<WakeJson>, ApiError> {
+    let session = api_session().ok_or(ApiError::Forbidden)?;
+    if id <= 0 || !vehicle_visible(id) {
+        return Err(ApiError::NotFound);
+    }
+    let vin: Option<String> = sqlx::query_scalar("SELECT vin FROM vehicles WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&app.inner.db)
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    let Some(vin) = vin else {
+        return Err(ApiError::NotFound);
+    };
+    if !can_control(&app, session.user_id, session.admin, id).await? {
+        return Err(ApiError::Forbidden);
+    }
+    if let Some(code) = availability(&app, id).await {
+        return Err(refuse(code));
+    }
+    let status = app
+        .inner
+        .wakes
+        .run(id, wake_task(app.clone(), id, vin.clone()))
+        .await;
+    if status == WakeStatus::Online {
+        app.inner
+            .archive
+            .rereads
+            .schedule_after_wake(&vin, tokio::time::Instant::now());
+        nudge_poller(&app, &vin).await;
+    }
+    crate::identity::audit(
+        &app.inner.db,
+        Some(session.user_id),
+        "vehicle.wake",
+        status.code(),
+        &serde_json::json!({ "vehicle_id": id }).to_string(),
+    )
+    .await;
+    Ok(Json(WakeJson { status }))
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -564,8 +678,14 @@ async fn remember(app: &AppState, id: i64, vin: &str, command: CommandName, valu
     {
         tracing::warn!(vehicle = id, error = %err, "could not store the command's effect");
     }
-    let now = tokio::time::Instant::now();
-    archive.rereads.schedule(vin, now);
+    archive.rereads.schedule(vin, tokio::time::Instant::now());
+    nudge_poller(app, vin).await;
+}
+
+/// Pulls the poller's next cycle for this car forward to its earliest planned re-read.
+async fn nudge_poller(app: &AppState, vin: &str) {
+    let archive = &app.inner.archive;
+    let slot = archive.runtimes.lock().await.get(vin).cloned();
     if let (Some(slot), Some(next)) = (slot, archive.rereads.next(vin)) {
         let mut runtime = slot.lock().await;
         runtime.next_due = runtime.next_due.min(next);
@@ -762,5 +882,87 @@ mod control_state_tests {
         );
         remember(&state, car, VIN, CommandName::ChargeStop, None).await;
         assert!(state.inner.archive.rereads.next(VIN).is_some());
+    }
+}
+
+/// The pull-to-refresh wake, over a scripted car.
+#[cfg(test)]
+mod wake_tests {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use tesla_vehicle_command::{
+        CommandError, CommandTransport, PrivateKey, Vehicle, WakeStatus as CarWake,
+    };
+
+    use super::{WakeStatus, awake_without_asking, wake_status};
+
+    /// Answers each wake with the next scripted result, and counts them.
+    struct Script {
+        answers: Mutex<Vec<Result<bool, CommandError>>>,
+        calls: AtomicUsize,
+    }
+
+    impl CommandTransport for Script {
+        fn vin(&self) -> &'static str {
+            "TESTVIN0000000001"
+        }
+
+        fn exchange(
+            &self,
+            _message: &[u8],
+        ) -> impl Future<Output = Result<Vec<u8>, CommandError>> + Send {
+            std::future::ready(Err(CommandError::Busy))
+        }
+
+        fn wake(&self) -> impl Future<Output = Result<CarWake, CommandError>> + Send {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let answer = self.answers.lock().unwrap().remove(0);
+            std::future::ready(answer.map(|online| CarWake {
+                state: Some(if online { "online" } else { "asleep" }.to_owned()),
+                online,
+            }))
+        }
+    }
+
+    fn car(answers: Vec<Result<bool, CommandError>>) -> Vehicle<Script> {
+        let script = Script {
+            answers: Mutex::new(answers),
+            calls: AtomicUsize::new(0),
+        };
+        Vehicle::new(script, PrivateKey::generate().unwrap()).unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_car_that_comes_online_is_reported_online_without_more_wakes() {
+        let car = car(vec![Ok(false), Ok(false), Ok(true)]);
+        let started = tokio::time::Instant::now();
+        assert_eq!(wake_status(&car).await, WakeStatus::Online);
+        assert_eq!(started.elapsed().as_secs(), 10, "two waits of 5 s");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_car_that_stays_asleep_times_out_inside_45_seconds() {
+        let car = car((0..8).map(|_| Ok(false)).collect());
+        let started = tokio::time::Instant::now();
+        assert_eq!(wake_status(&car).await, WakeStatus::AsleepTimeout);
+        let waited = started.elapsed().as_secs();
+        assert!((30..=45).contains(&waited), "{waited} s");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_wake_is_an_error() {
+        let car = car(vec![Err(CommandError::KeyNotPaired)]);
+        assert_eq!(wake_status(&car).await, WakeStatus::Error);
+    }
+
+    #[test]
+    fn only_a_car_known_to_be_awake_skips_the_wake_up() {
+        for awake in ["driving", "charging", "updating"] {
+            assert!(awake_without_asking(Some(awake)), "{awake}");
+        }
+        for ask in [Some("asleep"), Some("offline"), Some("online"), None] {
+            assert!(!awake_without_asking(ask), "{ask:?}");
+        }
     }
 }

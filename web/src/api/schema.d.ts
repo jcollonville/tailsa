@@ -1060,6 +1060,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/{id}/wake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["wake_vehicle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/{id}/wheels": {
         parameters: {
             query?: never;
@@ -2790,6 +2806,15 @@ export interface components {
             speed_kmh?: number | null;
             vin: string;
         };
+        /** @description What a pull-to-refresh learned about the car. */
+        WakeJson: {
+            status: components["schemas"]["WakeStatus"];
+        };
+        /**
+         * @description How a wake ended.
+         * @enum {string}
+         */
+        WakeStatus: "online" | "asleep_timeout" | "error";
         /** @description `wheel` is required: a code to pick it, `null` for Automatic. */
         WheelChoiceJson: {
             wheel?: string | null;
@@ -5211,6 +5236,55 @@ export interface operations {
             };
             /** @description Unknown or inaccessible vehicle */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    wake_vehicle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Vehicle id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `online`, `asleep_timeout` (still not answering after about 35 s) or `error`. At most one `wake_up` per car every 30 s: pulls at the same time share one, and a pull within 30 s of the last gets its answer. An `online` answer also asks for a fresh `vehicle_data` read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WakeJson"];
+                };
+            };
+            /** @description Viewer access or API token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `no_key` or `not_connected` */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -52,6 +52,7 @@ export type AccessChange = Schemas["AccessChangeJson"];
 export type Location = Schemas["LocationJson"];
 export type Controls = Schemas["ControlsJson"];
 export type CommandName = Schemas["CommandName"];
+export type WakeStatus = Schemas["WakeStatus"];
 export type UserChange = Schemas["UserChangeJson"];
 export type User = Schemas["UserJson"];
 export type Needs = Schemas["Needs"];
@@ -399,6 +400,8 @@ export function createApi(options: ApiOptions = {}) {
     state: (vehicle: number) => unwrap(client.GET("/api/v1/vehicles/{id}/state", id(vehicle))),
     location: (vehicle: number) => unwrap(client.GET("/api/v1/vehicles/{id}/location", id(vehicle))),
     controls: (vehicle: number) => unwrap(client.GET("/api/v1/vehicles/{id}/controls", id(vehicle))),
+    /** Pull-to-refresh: wakes the car and waits for it (up to about 35 s), then asks for a fresh read. */
+    wake: (vehicle: number) => unwrap(client.POST("/api/v1/vehicles/{id}/wake", id(vehicle))),
     command: (vehicle: number, command: CommandName, value?: number) =>
       unwrap(client.POST("/api/v1/vehicles/{id}/commands", { ...id(vehicle), body: { command, value: value ?? null } })),
     drives: (query: ListQuery) => unwrap(client.GET("/api/v1/drives", { params: { query } })),

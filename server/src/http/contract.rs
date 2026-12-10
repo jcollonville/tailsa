@@ -472,6 +472,7 @@ pub(crate) mod doc {
             super::super::trips::api_split_candidates,
             super::super::writes::edit_drive,
             super::super::commands::send_command,
+            super::super::commands::wake_vehicle,
             super::location,
             super::super::commands::controls,
             super::super::writes::recompute_drive,

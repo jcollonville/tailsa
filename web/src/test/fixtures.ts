@@ -406,6 +406,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
         updated_at: new Date().toISOString(),
       }),
     controls: () => Promise.resolve(controls),
+    wake: () => Promise.resolve({ status: "online" as const }),
     command: () => Promise.resolve({ woke: false }),
     state: (id: number) => Promise.resolve({ activity: "parked", vehicle_id: id }),
     drives: () => Promise.resolve(page([drive])),

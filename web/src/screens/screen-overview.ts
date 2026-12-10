@@ -1,5 +1,5 @@
 import { css, html, nothing, type PropertyValues } from "lit";
-import { ApiError, type CommandName, type Location, type Summary } from "../api/client.js";
+import { ApiError, type CommandName, type Location, type Summary, type WakeStatus } from "../api/client.js";
 import { href, listRoute } from "../app/routes.js";
 import "../components/ts-battery.js";
 import "../components/ts-car-image.js";
@@ -34,6 +34,16 @@ import {
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
 
 /** What each state shows in the car card's status line. */
+/** How long the answer of a pull-to-refresh stays under the pull. */
+const PTR_RESULT_MS = 3_000;
+
+/** What the status region says once the wake is over. */
+const WAKE_TEXT: Record<WakeStatus, () => string> = {
+  online: () => t("overview.wakeOnline"),
+  asleep_timeout: () => t("overview.wakeTimeout"),
+  error: () => t("overview.wakeError"),
+};
+
 const STATUS_ICON: Record<Summary["status"], IconName> = {
   driving: "route",
   charging: "zap",
@@ -594,6 +604,8 @@ export class ScreenOverview extends Screen {
   private ptrStartY: number | null = null;
   private ptrDelta = 0;
   private ptrBusy = false;
+  /** Clears the result of the last pull after a few seconds. */
+  private ptrClear: ReturnType<typeof setTimeout> | null = null;
 
   /** Quiet re-reads after a quick command, in ms. */
   followUpMs: readonly number[] = [2_000, 12_000];
@@ -703,29 +715,54 @@ export class ScreenOverview extends Screen {
     }
   }
 
-  /** Pull-to-refresh: ask for live state, then reload the summary. */
+  /**
+   * Pull-to-refresh: re-open the live connection, wake the car (the server waits for it and asks
+   * for a fresh read), then reload the summary, again after the same short delays as a command.
+   * A user who may not wake the car (viewer, no key) just gets the reload.
+   */
   private async pullRefresh() {
     if (this.ptrBusy) return;
     this.ptrBusy = true;
     this.pulling = true;
-    const asleep = this.load.state === "ready" && this.load.data.status === "asleep";
-    this.ptrLabel = asleep ? t("overview.askingVehicle") : t("overview.refreshing");
+    if (this.ptrClear !== null) clearTimeout(this.ptrClear);
+    this.ptrClear = null;
+    this.ptrLabel = t("overview.waking");
+    this.dispatchEvent(new CustomEvent("ts-reconnect", { bubbles: true, composed: true }));
     const vehicle = this.vehicle;
-    try {
-      await this.api?.state(vehicle);
-    } catch {
-      // State may wake/poll the car; summary still runs either way.
-    }
+    const status: WakeStatus | null = await this.api?.wake(vehicle).then(
+      (answer) => answer.status,
+      () => null,
+    ) ?? null;
+    this.ptrBusy = false;
+    this.ptrDelta = 0;
     if (vehicle !== this.vehicle) {
-      this.ptrBusy = false;
       this.pulling = false;
+      this.ptrLabel = "";
       return;
     }
-    await this.refresh();
-    this.ptrBusy = false;
-    this.pulling = false;
-    this.ptrLabel = "";
-    this.ptrDelta = 0;
+    this.ptrLabel = status === null ? t("overview.refreshing") : WAKE_TEXT[status]();
+    if (status === "online") this.readAgainSoon();
+    await this.refresh({ quiet: true });
+    if (status === null) {
+      this.pulling = false;
+      this.ptrLabel = "";
+      return;
+    }
+    this.ptrClear = setTimeout(() => {
+      this.ptrClear = null;
+      this.pulling = false;
+      this.ptrLabel = "";
+    }, PTR_RESULT_MS);
+  }
+
+  /** The car is read again quietly a little later, as after a command. */
+  private readAgainSoon() {
+    for (const timer of this.followUps) clearTimeout(timer);
+    this.followUps = this.followUpMs.map((ms) =>
+      setTimeout(() => {
+        void this.refresh({ quiet: true });
+      }, ms),
+    );
   }
 
   private readonly onTouchStart = (event: TouchEvent) => {
@@ -752,7 +789,7 @@ export class ScreenOverview extends Screen {
     if (delta > 12) event.preventDefault();
     this.ptrDelta = Math.min(delta, 120);
     this.pulling = this.ptrDelta > 40;
-    this.ptrLabel = this.pulling ? t("overview.refreshing") : "";
+    this.ptrLabel = this.ptrDelta > 56 ? t("overview.releaseToWake") : "";
   };
 
   private readonly onTouchEnd = () => {
@@ -1108,11 +1145,7 @@ export class ScreenOverview extends Screen {
       const result = await api.command(this.vehicle, command);
       // The car applies it in a few seconds: read the state again quietly, twice.
       for (const timer of this.followUps) clearTimeout(timer);
-      this.followUps = this.followUpMs.map((ms) =>
-        setTimeout(() => {
-          void this.refresh({ quiet: true });
-        }, ms),
-      );
+      this.readAgainSoon();
       this.toast = { tone: "success", text: result.woke ? `${t("controls.sent", commandVerb(command))} ${t("controls.woke")}` : t("controls.sent", commandVerb(command)) };
     } catch (error) {
       this.toast = { tone: "error", text: error instanceof ApiError && error.status === 422 ? commandErrorText(error.message) : t("controls.error.failed") };

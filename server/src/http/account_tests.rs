@@ -1032,6 +1032,64 @@ async fn remote_controls_need_an_owner_session_a_key_and_a_tesla_sign_in() {
 }
 
 #[tokio::test]
+async fn the_pull_to_refresh_wake_follows_the_rules_of_the_commands() {
+    let Some(db) = TestDb::migrated("account_wake").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let car = super::contract_tests::vehicle(&db, "5YJ3E1EA0SF000003", "Faucon").await;
+    let owner = super::contract_tests::user(&db, "wowner", "user", true).await;
+    let viewer = super::contract_tests::user(&db, "wviewer", "user", true).await;
+    for (user, role) in [(owner, "owner"), (viewer, "viewer")] {
+        sqlx::query("INSERT INTO vehicle_access (user_id, vehicle_id, role) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
+            .bind(user)
+            .bind(car)
+            .bind(role)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+    }
+    let cookie = |user| {
+        let db = &db;
+        async move {
+            format!(
+                "{}; tl_csrf={CSRF}",
+                super::contract_tests::session(db, user).await
+            )
+        }
+    };
+    let owner_cookie = cookie(owner).await;
+    let viewer_cookie = cookie(viewer).await;
+    let uri = format!("/api/v1/vehicles/{car}/wake");
+
+    // A viewer may not wake the car.
+    let (status, _, _) = send(&state, "POST", &uri, &viewer_cookie, Some(CSRF), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // A write needs the CSRF header like every other one.
+    let (status, _, _) = send(&state, "POST", &uri, &owner_cookie, None, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // An unknown car.
+    let (status, _, _) = send(
+        &state,
+        "POST",
+        &format!("/api/v1/vehicles/{}/wake", car + 1000),
+        &owner_cookie,
+        Some(CSRF),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // The owner, with no key or no Tesla sign-in on this test server: the reason, no wake.
+    let (status, body, _) = send(&state, "POST", &uri, &owner_cookie, Some(CSRF), None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let code = body["error"].as_str().unwrap();
+    assert!(code == "not_connected" || code == "no_key", "{code}");
+    // No session: nothing.
+    let (status, _, _) = send(&state, "POST", &uri, "", Some(CSRF), None).await;
+    assert!(status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn the_summary_carries_totals_the_last_30_days_and_a_short_place() {
     let Some(db) = TestDb::migrated("account_summary_extras").await else {
         return;

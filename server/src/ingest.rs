@@ -160,6 +160,10 @@ pub(crate) struct Rereads {
 /// (climate, windows) take longer to settle.
 const REREAD_AFTER: [Duration; 2] = [Duration::from_secs(10), Duration::from_secs(30)];
 
+/// After a pull-to-refresh wake the car is read at once, then again to catch a first read that
+/// came back before the car was ready.
+const REREAD_AFTER_WAKE: [Duration; 2] = [Duration::ZERO, Duration::from_secs(10)];
+
 impl Rereads {
     fn book(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<Instant>>> {
         self.due
@@ -168,7 +172,16 @@ impl Rereads {
     }
 
     pub(crate) fn schedule(&self, vin: &str, now: Instant) {
-        let plan = REREAD_AFTER.iter().map(|after| now + *after).collect();
+        self.plan(vin, now, &REREAD_AFTER);
+    }
+
+    /// Reads a car that was just woken: now, and once more shortly after.
+    pub(crate) fn schedule_after_wake(&self, vin: &str, now: Instant) {
+        self.plan(vin, now, &REREAD_AFTER_WAKE);
+    }
+
+    fn plan(&self, vin: &str, now: Instant, after: &[Duration]) {
+        let plan = after.iter().map(|after| now + *after).collect();
         self.book().insert(vin.to_owned(), plan);
     }
 
@@ -4641,6 +4654,18 @@ mod control_state_tests {
         assert!(!rereads.take_due("VIN", t0 + Duration::from_secs(400)));
         assert_eq!(rereads.next("VIN"), None);
         assert!(!rereads.take_due("OTHER", t0 + Duration::from_secs(40)));
+    }
+
+    #[test]
+    fn a_wake_asks_for_a_read_now_and_one_more_shortly_after() {
+        let rereads = Rereads::default();
+        let t0 = Instant::now();
+        rereads.schedule_after_wake("VIN", t0);
+        assert_eq!(rereads.next("VIN"), Some(t0));
+        assert!(rereads.take_due("VIN", t0));
+        assert!(!rereads.take_due("VIN", t0 + Duration::from_secs(9)));
+        assert!(rereads.take_due("VIN", t0 + Duration::from_secs(10)));
+        assert_eq!(rereads.next("VIN"), None);
     }
 
     #[test]

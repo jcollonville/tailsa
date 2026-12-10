@@ -146,6 +146,9 @@ export class TsVehicleCard extends LitElement {
         margin: 0;
         font-size: var(--ts-text-sm);
       }
+      .note .driving-value {
+        font-weight: 700;
+      }
       dl {
         display: flex;
         flex-wrap: wrap;
@@ -195,7 +198,11 @@ export class TsVehicleCard extends LitElement {
     if (car === null) return nothing;
     const charging = car.status === "charging";
     const name = carName(car);
-    const note = liveNote(car) ?? scheduleText(car.schedule);
+    const drivingSpeed =
+      car.status === "driving" && typeof car.live.speed_kmh === "number"
+        ? html`<strong class="driving-value">${liveNote(car)}</strong>`
+        : null;
+    const note = drivingSpeed ?? liveNote(car) ?? scheduleText(car.schedule);
     const facts: Fact[] = [];
     if (typeof car.live.locked === "boolean") {
       facts.push({ label: t("live.doors"), value: car.live.locked ? t("live.locked") : t("live.unlocked") });

@@ -168,6 +168,10 @@ export class ScreenOverview extends Screen {
         line-height: 1.2;
         color: var(--ts-muted);
       }
+      .driving-line .driving-value {
+        font-weight: 700;
+        color: var(--ts-text);
+      }
       .status .sig {
         display: inline-grid;
       }
@@ -1131,7 +1135,9 @@ export class ScreenOverview extends Screen {
     const place = known !== "" ? known : (this.roadName ?? "");
     const parts = [speed, place !== "" ? place : null].filter((part): part is string => part !== null);
     if (parts.length === 0) return nothing;
-    return html`<small class="planned driving-line">${parts.join(" · ")}</small>`;
+    return html`<small class="planned driving-line"
+      >${parts.map((part, i) => html`${i > 0 ? " · " : nothing}<strong class="driving-value">${part}</strong>`)}</small
+    >`;
   }
 
   private telemetryNotice(notice: NonNullable<Summary["telemetry_notice"]>) {

@@ -246,6 +246,7 @@ export const en: Messages = {
   "overview.lastTrip": (what) => `Last: ${what}`,
   "location.title": "Location",
   "location.address": "Address",
+  "location.speed": "Speed",
   "location.coordinates": "Coordinates",
   "location.heading": "Heading",
   "location.openMap": "Open in OpenStreetMap",

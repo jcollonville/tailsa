@@ -758,7 +758,7 @@ describe("climate switch on the car card", () => {
   });
 });
 
-describe("overview top card: address in the speed frame while driving", () => {
+describe("overview top card: speed and place under « En route »", () => {
   const summaryWith = (status: string, speed?: number) => (id: number) =>
     Promise.resolve({
       ...summary(id),
@@ -766,31 +766,33 @@ describe("overview top card: address in the speed frame while driving", () => {
       live: { ...summary(id).live, odometer_km: 59405, ...(speed === undefined ? {} : { speed_kmh: speed }) },
     }) as Promise<ReturnType<typeof summary>>;
 
-  it("shows the address inside the speed frame while driving, and no separate line under the mini-map", async () => {
+  it("shows the speed and the place on one small line under the status label, not in a frame under the battery", async () => {
     const { root } = await mount("screen-overview", { api: fakeApi({ summary: summaryWith("driving", 72) }), vehicle: 1 });
     const card = root.querySelector("section.car");
-    const frame = card?.querySelector("dl.live div");
-    expect(frame?.querySelector("dd:not(.addr)")?.textContent).toMatch(/72\skm\/h/);
-    expect(frame?.querySelector("dd.addr")?.textContent.trim()).toBe("Maison");
-    expect(frame?.getAttribute("aria-label")).toMatch(/^Vitesse : 72\skm\/h · Maison$/);
-    expect(frame?.getAttribute("role")).toBe("group");
-    expect(card?.querySelector(".caption")).toBeNull();
-    expect(card?.querySelector("a.where .label")).toBeNull();
+    const line = card?.querySelector(".status .status-text .driving-line");
+    expect(line?.textContent.replace(/\s+/g, " ").trim()).toMatch(/^72\skm\/h · Maison$/);
+    // Same style as « Prévue à HH:MM » under « Branchée ».
+    expect(line?.classList.contains("planned")).toBe(true);
+    expect(card?.querySelector("dl.live")).toBeNull();
   });
 
-  it("keeps the address line reserved in the speed frame while the address is unknown", async () => {
+  it("shows 0 km/h under « En route » when the car is stopped", async () => {
+    const { root } = await mount("screen-overview", { api: fakeApi({ summary: summaryWith("driving", 0) }), vehicle: 1 });
+    const line = root.querySelector(".status .driving-line");
+    expect(line?.textContent.replace(/\s+/g, " ").trim()).toMatch(/^0\skm\/h · Maison$/);
+  });
+
+  it("shows the speed alone when the place is unknown", async () => {
     const noPlace = (id: number) => summaryWith("driving", 72)(id).then((car) => ({ ...car, place: null }));
     const { root } = await mount("screen-overview", { api: fakeApi({ summary: noPlace }), vehicle: 1 });
-    const addr = root.querySelector("dl.live dd.addr");
-    expect(addr).not.toBeNull();
-    expect(addr?.textContent.trim()).toBe("");
+    const line = root.querySelector(".status .driving-line");
+    expect(line?.textContent.replace(/\s+/g, " ").trim()).toMatch(/^72\skm\/h$/);
   });
 
-  it.each(["parked", "charging", "asleep"])("shows the address nowhere when %s", async (status) => {
+  it.each(["parked", "charging", "asleep"])("shows no driving line when %s", async (status) => {
     const { root } = await mount("screen-overview", { api: fakeApi({ summary: summaryWith(status) }), vehicle: 1 });
     const card = root.querySelector("section.car");
-    expect(card?.querySelector(".caption")).toBeNull();
-    expect(card?.querySelector("dd.addr")).toBeNull();
+    expect(card?.querySelector(".driving-line")).toBeNull();
     expect(card?.textContent).not.toContain("Maison");
   });
 

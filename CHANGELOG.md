@@ -12,6 +12,15 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   puck is used on the location page (large map) and on the drawn fallback mini-map.
 
 ### Fixed
+- Server: a car in Park no longer shows a leftover speed (1 km/h) while the overview still says
+  « En route »: the displayed speed (summary, location, live websocket) is 0 when the gear is P.
+  The telemetry subscription asks for `VehicleSpeed` only when it changed by 1 mph, so the drop
+  to 0 can be skipped by the car and the last small sample stayed.
+
+### Changed
+- Web: while driving, the speed and the place are shown on one small line under « En route », in
+  the same style as « Prévue à HH:MM » under « Branchée ». The speed frame under the battery bar
+  is removed.
 - Server: every read of the charge schedules is now logged the same way, whichever poll brought it
   (`INFO charge schedules read`: `total`, `enabled`, `start_windows`; counts only), and a
   `vehicle_data` answer **without** the `charge_schedule_data` block is a `WARN` and no longer

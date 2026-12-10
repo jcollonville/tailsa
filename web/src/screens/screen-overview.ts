@@ -858,6 +858,7 @@ export class ScreenOverview extends Screen {
                       <span class="when"><span aria-hidden="true">· </span>${updatedInline(car.updated_at)}</span>
                     </span>
                     ${this.plannedCharge(car)}
+                    ${this.drivingLine(car)}
                   </span>
                 </p>
                 <div class="battery">
@@ -1099,24 +1100,29 @@ export class ScreenOverview extends Screen {
       if (typeof live.time_to_full_s === "number" && typeof car.limit_pct === "number") {
         items.push([t("overview.toLimit", fmt.percent(car.limit_pct)), duration(live.time_to_full_s)]);
       }
-    } else if (car.status === "driving" && typeof live.speed_kmh === "number") {
-      items.push([t("overview.speed"), fmt.speed(live.speed_kmh)]);
     }
-    // Driving: the address goes in the speed frame, in smaller text; its line is always there
-    // (empty when unknown) so the card does not jump when the address arrives or changes.
-    const driving = car.status === "driving";
-    const address = driving ? (car.place?.short ?? "") : "";
-    if (driving && items.length === 0 && address !== "") items.push([t("overview.speed"), "—"]);
     if (items.length === 0) return nothing;
     return html`<dl class="live">
       ${items.map(
-        ([label, value]) => html`<div role=${driving && address !== "" ? "group" : nothing} aria-label=${driving && address !== "" ? `${label} : ${value} · ${address}` : nothing}>
-          <dt aria-hidden=${driving && address !== "" ? "true" : nothing}>${label}</dt>
-          <dd aria-hidden=${driving && address !== "" ? "true" : nothing}>${value}</dd>
-          ${driving ? html`<dd class="addr" aria-hidden="true">${address}</dd>` : nothing}
+        ([label, value]) => html`<div>
+          <dt>${label}</dt>
+          <dd>${value}</dd>
         </div>`,
       )}
     </dl>`;
+  }
+
+  /**
+   * Speed and place, small under « En route », in the same style as « Prévue à HH:MM » under
+   * « Branchée ». The server sends 0 km/h once the car is in Park.
+   */
+  private drivingLine(car: Summary) {
+    if (car.status !== "driving") return nothing;
+    const speed = typeof car.live.speed_kmh === "number" ? fmt.speed(car.live.speed_kmh) : null;
+    const place = car.place?.short.trim() ?? "";
+    const parts = [speed, place !== "" ? place : null].filter((part): part is string => part !== null);
+    if (parts.length === 0) return nothing;
+    return html`<small class="planned driving-line">${parts.join(" · ")}</small>`;
   }
 
   private telemetryNotice(notice: NonNullable<Summary["telemetry_notice"]>) {

@@ -66,3 +66,32 @@ mod tests {
         assert!(near(speed_to_kmh(10.0, None).unwrap(), 10.0 * MILES_TO_KM));
     }
 }
+
+/// A speed the screens can trust. A car in Park does not move, so a leftover speed from the last
+/// telemetry sample (the car only streams `VehicleSpeed` when it changed by the configured
+/// minimum delta) reads 0. Outside Park the reading is kept as is.
+pub(crate) fn speed_shown_kmh(speed_kmh: Option<f64>, shift_state: Option<&str>) -> Option<f64> {
+    if shift_state.is_some_and(|shift| shift.trim().eq_ignore_ascii_case("P")) {
+        return Some(0.0);
+    }
+    speed_kmh
+}
+
+#[cfg(test)]
+mod speed_tests {
+    use super::speed_shown_kmh;
+
+    #[test]
+    fn a_car_in_park_shows_no_speed_even_if_the_last_sample_was_not_zero() {
+        assert_eq!(speed_shown_kmh(Some(1.2), Some("P")), Some(0.0));
+        assert_eq!(speed_shown_kmh(None, Some("p")), Some(0.0));
+    }
+
+    #[test]
+    fn outside_park_the_reading_is_kept() {
+        assert_eq!(speed_shown_kmh(Some(48.0), Some("D")), Some(48.0));
+        assert_eq!(speed_shown_kmh(Some(3.0), Some("R")), Some(3.0));
+        assert_eq!(speed_shown_kmh(Some(1.2), None), Some(1.2));
+        assert_eq!(speed_shown_kmh(None, None), None);
+    }
+}

@@ -36,6 +36,7 @@ struct Live {
     longitude: Option<f64>,
     heading_deg: Option<f64>,
     speed_kmh: Option<f64>,
+    shift_state: Option<String>,
     inside_temp_c: Option<f64>,
     outside_temp_c: Option<f64>,
     locked: Option<bool>,
@@ -61,7 +62,7 @@ async fn live(app: &AppState, id: i64) -> Live {
     sqlx::query_as::<_, Live>(
         "SELECT v.model, v.exterior_color, v.wheel_type, v.wheel_render, v.marketing_name, v.trim_badging,
                 s.activity, s.battery_level, s.rated_range_km, s.est_range_km, s.odometer_km,
-                s.latitude, s.longitude, s.heading_deg, s.speed_kmh,
+                s.latitude, s.longitude, s.heading_deg, s.speed_kmh, s.shift_state,
                 s.inside_temp_c, s.outside_temp_c, s.locked, s.sentry_mode,
                 s.charging_state, s.charger_power_kw, s.charge_energy_added_kwh,
                 s.charge_limit_soc, s.time_to_full_charge_h, s.plugged_in, s.is_dc,
@@ -335,7 +336,8 @@ pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
         battery_pct: state.battery_level,
         limit_pct: state.charge_limit_soc,
         range_km: state.rated_range_km.or(state.est_range_km),
-        speed_kmh: state.speed_kmh.filter(|_| status == Status::Driving),
+        speed_kmh: crate::units::speed_shown_kmh(state.speed_kmh, state.shift_state.as_deref())
+            .filter(|_| status == Status::Driving),
         charger_power_kw: state.charger_power_kw.filter(|kw| charging && *kw > 0.0),
         charge_energy_added_kwh: state
             .charge_energy_added_kwh
@@ -575,7 +577,7 @@ pub(super) async fn location(app: &AppState, id: i64) -> Option<LocationJson> {
         latitude: lat,
         longitude: lon,
         heading_deg: state.heading_deg,
-        speed_kmh: state.speed_kmh,
+        speed_kmh: crate::units::speed_shown_kmh(state.speed_kmh, state.shift_state.as_deref()),
         place: place.map(PlaceJson::from),
         address,
         updated_at: state

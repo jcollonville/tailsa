@@ -233,9 +233,16 @@ fn base_plan(facts: &PollFacts, policy: &PollPolicy) -> PollPlan {
                 wait: policy.backoff,
             };
         }
+        // A charge the stream no longer covers is read back at the charge cadence (15 min),
+        // never more rarely than the fallback.
+        let wait = if facts.activity == Activity::Charging {
+            policy.charge.min(policy.telemetry_fallback)
+        } else {
+            policy.telemetry_fallback
+        };
         return PollPlan {
             observe: true,
-            wait: policy.telemetry_fallback,
+            wait,
         };
     }
     if facts.telemetry_fresh {
@@ -1470,6 +1477,8 @@ pub(crate) fn observation_from_vehicle_data(data: VehicleData) -> Observation {
         let read_at = block_time(charge.timestamp, obs.at);
         obs.battery_level = charge.battery_level;
         obs.usable_battery_level = charge.usable_battery_level;
+        obs.battery_at = (charge.battery_level.is_some() || charge.usable_battery_level.is_some())
+            .then_some(read_at);
         obs.rated_range_km = charge.battery_range.and_then(miles_to_km);
         obs.ideal_range_km = charge.ideal_battery_range.and_then(miles_to_km);
         obs.est_range_km = charge.est_battery_range.and_then(miles_to_km);
@@ -2476,7 +2485,7 @@ mod tests {
             &policy,
         );
         assert!(stale.observe);
-        assert_eq!(stale.wait, Duration::from_secs(3_600));
+        assert_eq!(stale.wait, Duration::from_secs(900));
         let mut driving = facts(Presence::Online, Activity::Driving, 0, false, true);
         driving.telemetry_drive_silent = true;
         let fallback = poll_plan(&driving, &policy);
@@ -2487,6 +2496,47 @@ mod tests {
             &policy,
         );
         assert!(!asleep.observe);
+    }
+
+    /// A charge whose telemetry is silent (missing for `TELEMETRY_FRESH_SECS`) is read back
+    /// every `POLL_CHARGE_SECS` (15 min) instead of every hour, as Jean asked on 10 Dec 2026.
+    /// Only while charging: parked and driving keep the rare fallback.
+    #[test]
+    fn a_charge_without_telemetry_is_read_back_every_charge_interval() {
+        let mut policy = policy();
+        policy.telemetry_mode = true;
+        policy.charge = Duration::from_secs(900);
+        policy.telemetry_fallback = Duration::from_secs(3_600);
+        let charging = poll_plan(
+            &facts(Presence::Online, Activity::Charging, 0, false, false),
+            &policy,
+        );
+        assert!(charging.observe);
+        assert_eq!(charging.wait, Duration::from_secs(900));
+        // Fresh telemetry still replaces polling.
+        let fresh = poll_plan(
+            &facts(Presence::Online, Activity::Charging, 0, true, false),
+            &policy,
+        );
+        assert!(!fresh.observe);
+        // Parked and asleep are unchanged.
+        let parked = poll_plan(
+            &facts(Presence::Online, Activity::Online, 9, false, false),
+            &policy,
+        );
+        assert_eq!(parked.wait, Duration::from_secs(3_600));
+        let asleep = poll_plan(
+            &facts(Presence::Asleep, Activity::Charging, 0, false, false),
+            &policy,
+        );
+        assert!(!asleep.observe);
+        // A longer charge interval never makes the fallback rarer than it was.
+        policy.charge = Duration::from_secs(7_200);
+        let slow = poll_plan(
+            &facts(Presence::Online, Activity::Charging, 0, false, false),
+            &policy,
+        );
+        assert_eq!(slow.wait, Duration::from_secs(3_600));
     }
 
     #[test]
@@ -4632,6 +4682,26 @@ mod control_state_tests {
         assert_eq!(obs.seen.sentry_mode, ts(1_700_000_003_000));
         assert_eq!(obs.seen.rp_window, ts(1_700_000_003_000));
         assert_eq!(obs.seen.rt, ts(1_700_000_003_000));
+    }
+
+    #[test]
+    fn a_polled_battery_level_is_stamped_with_the_charge_block_time() {
+        let decoded =
+            |json: &str| super::observation_from_vehicle_data(serde_json::from_str(json).unwrap());
+        let with = decoded(
+            r#"{"id": 1, "vin": "TEST00000000VIN01",
+                "charge_state": {"timestamp": 1700000001000, "battery_level": 74}}"#,
+        );
+        assert_eq!(with.battery_level, Some(74.0));
+        assert_eq!(
+            with.battery_at,
+            DateTime::<Utc>::from_timestamp_millis(1_700_000_001_000)
+        );
+        let without = decoded(
+            r#"{"id": 1, "vin": "TEST00000000VIN01",
+                "charge_state": {"timestamp": 1700000001000}}"#,
+        );
+        assert_eq!(without.battery_at, None, "no level, nothing to date");
     }
 
     #[test]

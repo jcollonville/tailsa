@@ -37,7 +37,7 @@ Status before / after for "a push refreshes the screen".
 | Field | Shown on | Before | After |
 |---|---|---|---|
 | `activity` | overview, fleet, lists | in key | in key, urgent (1 s) |
-| `battery_level` | overview, fleet | floor in key, display rounds: stale up to 0.5 % | rounded, patched |
+| `battery_level` | overview, fleet | floor in key, display rounds: stale up to 0.5 % | rounded, patched; telemetry `Soc` deadband 0.1 point (was 1.0), a poll no longer undone by a frame repeating an older level |
 | `odometer_km` | overview | floor, up to 1 km late | rounded, patched |
 | `inside_temp_c`, `outside_temp_c` | overview | **missing** (reported bug) | 0.1 °C, patched |
 | `speed_kmh` | overview (driving), location | **missing** | whole km/h, patched |

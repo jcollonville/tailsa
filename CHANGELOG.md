@@ -11,6 +11,9 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   style) turned to the heading. The small chevron that peeked out above the dot is gone. The same
   puck is used on the location page (large map) and on the drawn fallback mini-map.
 
+### Changed
+- Server: in telemetry mode, a charge whose stream is silent (no record for `TELEMETRY_FRESH_SECS`) is read back with `vehicle_data` every `POLL_CHARGE_SECS` (default 15 min) instead of every `POLL_TELEMETRY_FALLBACK_SECS` (default 1 h), never more rarely than before. Up to 3 more billable `vehicle_data` calls per hour, only during a charge without telemetry. Parked and driving are unchanged; an asleep car is not read (no wake). The budget caps still apply.
+
 ### Fixed
 - Server: the battery level follows the car more closely. Telemetry `Soc` is now sent after a
   change of 0.1 point (was 1.0), at most every 10 s, so the whole percent on screen is at most one

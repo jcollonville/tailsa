@@ -263,12 +263,14 @@ async fn nearby_tracks(app: &AppState, id: i64, lat: f64, lon: f64) -> Vec<Vec<(
 /// The schedules carry no position here (dropped when parsed), so they are trusted only while
 /// the car is plugged.
 fn app_schedule_start(
-    status: Status,
+    cable: Option<crate::state::CableStatus>,
     windows: &[ChargeWindow],
     now: DateTime<Utc>,
     zone: Tz,
 ) -> Option<u16> {
-    if status != Status::Plugged {
+    // The cable state, not the displayed status: a plugged car that is asleep or offline
+    // (`activity` is tested before « plugged » there) still waits for its scheduled charge.
+    if cable != Some(crate::state::CableStatus::Plugged) {
         return None;
     }
     next_start(windows, now.with_timezone(&zone).naive_local())
@@ -311,10 +313,17 @@ pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
         .ok()
         .flatten();
     let windows = match vin.as_deref() {
-        Some(vin) if status == Status::Plugged => app.inner.archive.charge_windows(vin).await,
+        Some(vin) if cable.status == Some(crate::state::CableStatus::Plugged) => {
+            app.inner.archive.charge_windows(vin).await
+        }
         _ => Vec::new(),
     };
-    let planned = app_schedule_start(status, &windows, now, format::zone(app, Some(id)).await);
+    let planned = app_schedule_start(
+        cable.status,
+        &windows,
+        now,
+        format::zone(app, Some(id)).await,
+    );
     let data_source = match vin {
         Some(vin) => crate::telemetry_health::data_source(
             app.inner.archive.telemetry.is_some(),
@@ -347,7 +356,10 @@ pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
             .filter(|hours| charging && *hours > 0.0)
             .map(format::hours_to_seconds),
         is_dc: state.is_dc,
-        schedule: format::with_next_start(state.schedule(), planned),
+        schedule: format::with_cable(
+            format::with_next_start(state.schedule(), planned),
+            cable.status == Some(crate::state::CableStatus::Plugged),
+        ),
         locked: state.locked,
         inside_temp_c: state.inside_temp_c,
         outside_temp_c: state.outside_temp_c,
@@ -840,7 +852,7 @@ mod tests {
 
     #[test]
     fn the_app_schedule_start_is_read_in_the_car_clock_and_only_while_plugged() {
-        use super::{Status, app_schedule_start};
+        use super::app_schedule_start;
         use crate::charge_schedule::ChargeWindow;
         use chrono::TimeZone;
         let every_day = ChargeWindow::from_schedule(&tesla_fleet_api::ChargeSchedule {
@@ -856,22 +868,30 @@ mod tests {
         let paris = chrono_tz::Europe::Paris;
         let windows = [every_day];
         assert_eq!(
-            app_schedule_start(Status::Plugged, &windows, now, paris),
+            app_schedule_start(
+                Some(crate::state::CableStatus::Plugged),
+                &windows,
+                now,
+                paris
+            ),
             Some(150)
         );
-        for status in [
-            Status::Charging,
-            Status::Parked,
-            Status::Asleep,
-            Status::Driving,
+        for cable in [
+            Some(crate::state::CableStatus::Charging),
+            Some(crate::state::CableStatus::Unplugged),
+            Some(crate::state::CableStatus::Unknown),
+            None,
         ] {
             assert_eq!(
-                app_schedule_start(status, &windows, now, paris),
+                app_schedule_start(cable, &windows, now, paris),
                 None,
-                "{status:?}"
+                "{cable:?}"
             );
         }
-        assert_eq!(app_schedule_start(Status::Plugged, &[], now, paris), None);
+        assert_eq!(
+            app_schedule_start(Some(crate::state::CableStatus::Plugged), &[], now, paris),
+            None
+        );
     }
 
     async fn drive_with_points(
@@ -957,5 +977,70 @@ mod tests {
         assert!(!plan.contains("positions_default"), "{plan}");
         let touched = plan.matches("on positions_20").count();
         assert!(touched <= 6, "{touched} partitions scanned:\n{plan}");
+    }
+}
+
+#[cfg(test)]
+mod plugged_offline_tests {
+    use chrono::TimeZone;
+
+    use super::app_schedule_start;
+    use crate::charge_schedule::ChargeWindow;
+    use crate::state::CableStatus;
+
+    fn every_day() -> ChargeWindow {
+        ChargeWindow::from_schedule(&tesla_fleet_api::ChargeSchedule {
+            days_of_week: Some(127),
+            enabled: true,
+            start_enabled: true,
+            start_time: Some(120),
+            ..tesla_fleet_api::ChargeSchedule::default()
+        })
+        .unwrap()
+    }
+
+    /// 22:46 Paris on 10 Dec 2026.
+    fn now() -> chrono::DateTime<chrono::Utc> {
+        chrono::Utc
+            .with_ymd_and_hms(2026, 12, 10, 21, 46, 0)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_plugged_car_that_is_offline_or_asleep_still_has_its_app_schedule() {
+        assert_eq!(
+            app_schedule_start(
+                Some(CableStatus::Plugged),
+                &[every_day()],
+                now(),
+                chrono_tz::Europe::Paris
+            ),
+            Some(120)
+        );
+    }
+
+    #[test]
+    fn a_charging_unplugged_or_unknown_cable_gets_no_app_schedule() {
+        for cable in [
+            Some(CableStatus::Charging),
+            Some(CableStatus::Unplugged),
+            Some(CableStatus::Unknown),
+            None,
+        ] {
+            assert_eq!(
+                app_schedule_start(cable, &[every_day()], now(), chrono_tz::Europe::Paris),
+                None,
+                "{cable:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_prod_cable_state_of_an_offline_plugged_car_is_plugged() {
+        // activity=offline, charging_state=Stopped, plugged_in=true
+        assert_eq!(
+            crate::state::cable_status(Some("Stopped"), Some(true)),
+            Some(CableStatus::Plugged)
+        );
     }
 }

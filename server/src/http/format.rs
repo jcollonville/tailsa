@@ -55,6 +55,10 @@ pub(crate) struct Schedule {
     pub off_peak: bool,
     /// Minutes after midnight when off-peak hours end.
     pub off_peak_end_minute: Option<u16>,
+    /// The car is waiting on its cable: plugged in and not charging. Read from the cable state,
+    /// so it holds when the displayed status is « offline » or « asleep ».
+    #[serde(default)]
+    pub plugged_idle: bool,
 }
 
 /// The schedule the car reports, `None` when nothing is scheduled.
@@ -90,7 +94,9 @@ pub(crate) fn with_next_start(base: Option<Schedule>, next_start: Option<u16>) -
         return base;
     };
     let mut out = base.unwrap_or_default();
-    if !out.charge {
+    // A legacy « StartAt » without a time says a charge is scheduled but not when: the app
+    // schedules give the time. A legacy time still wins.
+    if out.charge_minute.is_none() {
         out.charge = true;
         out.charge_minute = Some(minute);
     }
@@ -459,6 +465,7 @@ mod tests {
                 off_peak_end_minute: Some(360),
                 charge: true,
                 charge_minute: Some(120),
+                ..Schedule::default()
             })
         );
         // No app start: the legacy answer is unchanged.
@@ -515,5 +522,52 @@ mod tests {
         assert_eq!(place.name, "8 allée des Tilleuls");
         assert_eq!(place.detail.as_deref(), Some("Valbrume"));
         assert!(Place::from(Some(" "), None).is_none());
+    }
+}
+
+#[cfg(test)]
+mod prod_schedule_tests {
+    use super::{Schedule, schedule, with_next_start};
+
+    /// Prod 22:46: legacy mode StartAt with no start time; the app schedules carry the start.
+    #[test]
+    fn a_legacy_start_at_without_a_time_takes_the_start_of_the_app_schedules() {
+        let base = schedule(Some("StartAt"), None, None, Some(false), None);
+        assert_eq!(
+            base,
+            Some(Schedule {
+                charge: true,
+                charge_minute: None,
+                ..Schedule::default()
+            })
+        );
+        assert_eq!(
+            with_next_start(base, Some(120)),
+            Some(Schedule {
+                charge: true,
+                charge_minute: Some(120),
+                ..Schedule::default()
+            })
+        );
+    }
+
+    #[test]
+    fn a_legacy_start_time_still_wins_over_the_app_schedules() {
+        let base = schedule(Some("StartAt"), Some(1320), None, None, None);
+        assert_eq!(
+            with_next_start(base, Some(120)).and_then(|s| s.charge_minute),
+            Some(1320)
+        );
+    }
+}
+
+/// Marks the schedule with the cable state. No schedule and no waiting cable stays `None`.
+pub(crate) fn with_cable(schedule: Option<Schedule>, plugged_idle: bool) -> Option<Schedule> {
+    match (schedule, plugged_idle) {
+        (None, false) => None,
+        (schedule, plugged_idle) => Some(Schedule {
+            plugged_idle,
+            ..schedule.unwrap_or_default()
+        }),
     }
 }

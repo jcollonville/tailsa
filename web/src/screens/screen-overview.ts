@@ -1158,7 +1158,11 @@ export class ScreenOverview extends Screen {
   /** Planned start of a scheduled charge, small under « Branchée », only while plugged in and waiting. */
   private plannedCharge(car: Summary) {
     const minute = car.schedule?.charge === true ? car.schedule.charge_minute : null;
-    if (car.status !== "plugged" || typeof minute !== "number") return nothing;
+    // The cable state (`schedule.plugged_idle`), not the displayed status: a plugged car shown
+    // « Hors ligne » or « Endormie » still waits for its scheduled charge. An older server does
+    // not send the field; then only « Branchée » counts.
+    const waiting = car.status === "plugged" || car.schedule?.plugged_idle === true;
+    if (!waiting || car.status === "charging" || typeof minute !== "number") return nothing;
     return html`<small class="planned">${t("schedule.plannedAt", minuteClock(minute))}</small>`;
   }
 

@@ -47,6 +47,15 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 - Server: in telemetry mode, a charge whose stream is silent (no record for `TELEMETRY_FRESH_SECS`) is read back with `vehicle_data` every `POLL_CHARGE_SECS` (default 15 min) instead of every `POLL_TELEMETRY_FALLBACK_SECS` (default 1 h), never more rarely than before. Up to 3 more billable `vehicle_data` calls per hour, only during a charge without telemetry. Parked and driving are unchanged; an asleep car is not read (no wake). The budget caps still apply.
 
 ### Fixed
+- Server + web: the planned charge time (« Prévue à HH:MM ») was missing for a plugged car shown
+  « Hors ligne » or « Endormie ». Two causes: the app charge schedules were only read when the
+  displayed status was « Branchée » (and `activity` offline/asleep is tested before plugged), and a
+  legacy « StartAt » without a start time gave `charge: true` with no minute, which blocked the
+  app start time. The app schedules are now read from the cable state (plugged, not charging),
+  and a legacy StartAt without a time takes the next start of the app schedules. New additive
+  field `schedule.plugged_idle` (cable plugged and not charging); the web shows « Prévue à HH:MM »
+  whenever the car is plugged and not charging, whatever the displayed status. The displayed status
+  priority is unchanged. No migration, no new Tesla call.
 - Web: under « En route », the bold speed and place were shown in the dark green of the status
   label: they are `<strong>` elements inside `<p class="status driving">`, and `.status.driving strong`
   won over `.driving-line .driving-value`. They now use the main text colour (neutral, light and dark

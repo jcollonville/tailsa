@@ -168,7 +168,8 @@ export class ScreenOverview extends Screen {
         line-height: 1.2;
         color: var(--ts-muted);
       }
-      .driving-line .driving-value {
+      /* More specific than « .status.driving strong », which paints the status label green. */
+      .status .driving-line .driving-value {
         font-weight: 700;
         color: var(--ts-text);
       }

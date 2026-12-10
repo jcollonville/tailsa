@@ -26,6 +26,10 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 - Server: in telemetry mode, a charge whose stream is silent (no record for `TELEMETRY_FRESH_SECS`) is read back with `vehicle_data` every `POLL_CHARGE_SECS` (default 15 min) instead of every `POLL_TELEMETRY_FALLBACK_SECS` (default 1 h), never more rarely than before. Up to 3 more billable `vehicle_data` calls per hour, only during a charge without telemetry. Parked and driving are unchanged; an asleep car is not read (no wake). The budget caps still apply.
 
 ### Fixed
+- Web: under « En route », the bold speed and place were shown in the dark green of the status
+  label: they are `<strong>` elements inside `<p class="status driving">`, and `.status.driving strong`
+  won over `.driving-line .driving-value`. They now use the main text colour (neutral, light and dark
+  themes) and stay bold. The « En route » label keeps its status colour.
 - Server: a car in Park no longer shows a leftover speed (1 km/h) while the overview still says
   « En route »: the displayed speed (summary, location, live websocket) is 0 when the gear is P.
   The telemetry subscription asks for `VehicleSpeed` only when it changed by 1 mph, so the drop

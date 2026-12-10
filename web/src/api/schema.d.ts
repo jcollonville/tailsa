@@ -2263,6 +2263,11 @@ export interface components {
              * @description Minutes after midnight when off-peak hours end.
              */
             off_peak_end_minute?: number | null;
+            /**
+             * @description The car is waiting on its cable: plugged in and not charging. Read from the cable state,
+             *     so it holds when the displayed status is « offline » or « asleep ».
+             */
+            plugged_idle?: boolean;
         };
         /** @description The Security screen. Lists other than `devices` are filled for admins only. */
         SecurityJson: {

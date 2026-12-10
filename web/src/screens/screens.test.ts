@@ -848,3 +848,33 @@ describe("overview top card: charge limit marker and scheduled charge time when 
     expect(root.querySelector(".status .planned")).toBeNull();
   });
 });
+
+describe("overview top card: planned charge time while plugged but shown offline or asleep", () => {
+  const text = (el: Element | null | undefined) => el?.textContent.replace(/\s+/g, " ").trim() ?? "";
+  const car = (status: string, schedule: Record<string, unknown> | null) => (id: number) =>
+    Promise.resolve({ ...summary(id), status, schedule }) as Promise<ReturnType<typeof summary>>;
+  // Prod 22:46: status offline, cable plugged, legacy StartAt, app window at 02:00.
+  const waiting = { charge: true, charge_minute: 120, departure: false, off_peak: false, plugged_idle: true };
+
+  it.each(["offline", "asleep"])("shows « Prévue à HH:MM » when the car is %s but waiting on its cable", async (status) => {
+    const { root } = await mount("screen-overview", { api: fakeApi({ summary: car(status, waiting) }), vehicle: 1 });
+    expect(text(root.querySelector(".status .planned"))).toBe("Prévue à 02:00");
+    expect(root.querySelectorAll("[style]").length).toBe(0);
+  });
+
+  it("shows « Prévue à HH:MM » when plugged and the schedule only carries the cable state", async () => {
+    const { root } = await mount("screen-overview", {
+      api: fakeApi({ summary: car("plugged", { ...waiting, plugged_idle: true }) }),
+      vehicle: 1,
+    });
+    expect(text(root.querySelector(".status .planned"))).toBe("Prévue à 02:00");
+  });
+
+  it.each(["offline", "asleep", "charging", "parked"])("shows no planned time when %s and not waiting on the cable", async (status) => {
+    for (const schedule of [{ ...waiting, plugged_idle: false }, { charge: true, charge_minute: 120 }, null]) {
+      const { root } = await mount("screen-overview", { api: fakeApi({ summary: car(status, schedule) }), vehicle: 1 });
+      expect(root.querySelector(".status .planned"), `${status} ${JSON.stringify(schedule)}`).toBeNull();
+      document.body.replaceChildren();
+    }
+  });
+});

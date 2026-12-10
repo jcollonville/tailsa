@@ -7025,6 +7025,10 @@
             "format": "int32",
             "description": "Minutes after midnight when off-peak hours end.",
             "minimum": 0
+          },
+          "plugged_idle": {
+            "type": "boolean",
+            "description": "The car is waiting on its cable: plugged in and not charging. Read from the cable state,\nso it holds when the displayed status is « offline » or « asleep »."
           }
         }
       },

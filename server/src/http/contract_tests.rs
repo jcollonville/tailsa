@@ -404,3 +404,66 @@ fn openapi_documents_every_read_route_tailsa_uses() {
     assert!(doc["components"]["securitySchemes"]["bearer"].is_object());
     assert!(doc["components"]["securitySchemes"]["session"].is_object());
 }
+
+/// Prod 22:46: activity offline, charging_state Stopped, plugged in, legacy StartAt without a
+/// time, one app schedule starting at 02:00.
+#[tokio::test]
+async fn summary_gives_the_app_schedule_start_to_a_plugged_car_shown_offline() {
+    let Some(db) = TestDb::migrated("contract_summary_plugged_offline").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let vin = "5YJ3E1EA7KF000106";
+    let id = vehicle(&db, vin, "Bleue").await;
+    sqlx::query(
+        "INSERT INTO vehicle_state (vehicle_id, activity, charging_state, plugged_in,
+             scheduled_charging_mode, scheduled_charging_start_time)
+         VALUES ($1, 'offline', 'Stopped', true, 'StartAt', NULL)",
+    )
+    .bind(id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let window =
+        crate::charge_schedule::ChargeWindow::from_schedule(&tesla_fleet_api::ChargeSchedule {
+            days_of_week: Some(127),
+            enabled: true,
+            start_enabled: true,
+            start_time: Some(120),
+            ..tesla_fleet_api::ChargeSchedule::default()
+        })
+        .unwrap();
+    let runtime = crate::persist::load_runtime(&db.pool, id, vin)
+        .await
+        .unwrap();
+    let slot = std::sync::Arc::new(tokio::sync::Mutex::new(runtime));
+    slot.lock().await.charge_book.record(
+        crate::charge_schedule::ScheduleRead {
+            total: 1,
+            enabled: 1,
+            windows: vec![window],
+        },
+        tokio::time::Instant::now(),
+    );
+    state
+        .inner
+        .archive
+        .runtimes
+        .lock()
+        .await
+        .insert(vin.to_owned(), slot);
+
+    let bearer = token(&db).await;
+    let (status, body) = call(
+        &state,
+        &format!("/api/v1/vehicles/{id}/summary"),
+        &[("authorization", &bearer)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The displayed status keeps its priority.
+    assert_eq!(body["status"], "offline");
+    assert_eq!(body["schedule"]["charge"], true, "{body}");
+    assert_eq!(body["schedule"]["charge_minute"], 120, "{body}");
+    assert_eq!(body["schedule"]["plugged_idle"], true, "{body}");
+}

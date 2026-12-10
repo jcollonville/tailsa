@@ -67,6 +67,11 @@ no longer looks like production.
 - Remote controls (`/v/{id}/controls`, `src/lib/controls.ts`): the catalogue maps each card to
   the server's `POST /api/v1/vehicles/{id}/commands`; the cards shown are chosen per device
   (localStorage `tailsa.controls`), defaulting to the most common ones.
+- Pull-to-refresh on the overview (touch, only at the top of the page; no button): re-opens the
+  live connection (`ts-reconnect`), calls `POST /api/v1/vehicles/{id}/wake` (the server wakes the
+  car and waits up to about 35 s; at most one `wake_up` per car every 30 s) and shows the result
+  (« Connectée », « La voiture ne répond pas ») in the status region under the pull, then reads
+  the car again. A viewer or a server without key just gets the reload.
 - Tyres (`/v/{id}/tyres`, `src/lib/tyres.ts`): the overview's tyres card opens the page. It reads
   `live.tyres_bar` (bar, one value per wheel), `live.tyres_detail` (per wheel: time of the last
   measure and the car's soft/hard warnings; recommended cold pressure per axle) and the car's

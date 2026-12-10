@@ -5,6 +5,19 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 
 ## Unreleased
 
+### Added
+- Server: `POST /api/v1/vehicles/{id}/wake` (signed-in owner or admin, CSRF header, like the
+  commands). It wakes the car with Fleet API `wake_up` (billable) and waits up to about 35 s
+  (8 tries, 5 s apart), then answers `online`, `asleep_timeout` or `error`. **At most one
+  `wake_up` per car every 30 s**: pulls at the same time share one wake, and a pull within 30 s of
+  the last start gets its answer. A car that is driving, charging or updating is awake already and
+  is not woken. On `online`, the poller reads the car (`vehicle_data`) at once and 10 s later.
+  Nothing about the car's position, VIN or token is logged. No migration.
+- Web: pull down on the overview (no button) re-opens the live connection, wakes the car, shows
+  « Réveil de la voiture… » then « Connectée » / « La voiture ne répond pas » in the status region,
+  and reads the car again (now, then after 2 s and 12 s). Replaces the old pull that only read
+  the stored state. A viewer, or a server without key, just gets the reload.
+
 ### Changed
 - Web, overview quick buttons: the lock is green (`--ts-success`) when the car is unlocked and red
   (`--ts-danger`) when it is locked (it was red only when unlocked, neutral when locked). The

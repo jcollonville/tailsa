@@ -60,6 +60,8 @@ pub(crate) struct Inner {
     pub car_renders: CarRenders,
     pub basemap: Basemap,
     pub links: Mutex<crate::connection::LinkCache>,
+    /// Pull-to-refresh wakes in flight, one per car.
+    pub wakes: crate::http::WakeBoard,
 }
 
 pub(crate) async fn serve(logs: LogBuffer) -> Result<(), AppError> {
@@ -343,6 +345,7 @@ pub(crate) async fn build(config: Config, logs: LogBuffer) -> Result<AppState, A
             car_renders,
             basemap,
             links: Mutex::new(crate::connection::LinkCache::unknown()),
+            wakes: crate::http::WakeBoard::default(),
         }),
     })
 }
@@ -550,6 +553,7 @@ async fn test_state_full(
             car_renders: renders.unwrap_or_else(|| CarRenders::new(false, String::new(), None)),
             basemap: Basemap::disabled(),
             links: Mutex::new(crate::connection::LinkCache::unknown()),
+            wakes: crate::http::WakeBoard::default(),
         }),
     }
 }

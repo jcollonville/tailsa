@@ -525,6 +525,20 @@ describe("<tailsa-app> navigation and back", () => {
   });
 });
 
+describe("<tailsa-app> pull-to-refresh reconnect", () => {
+  it("re-opens the live connection when a screen asks for it", async () => {
+    history.replaceState(null, "", "/v/1");
+    const reconnect = vi.fn();
+    const el = document.createElement("tailsa-app");
+    el.liveFeed = () => ({ start: () => undefined, stop: () => undefined, reconnect });
+    el.api = fakeApi();
+    document.body.append(el);
+    await settle(el);
+    el.dispatchEvent(new CustomEvent("ts-reconnect", { bubbles: true, composed: true }));
+    expect(reconnect).toHaveBeenCalledOnce();
+  });
+});
+
 describe("<tailsa-app> connection banner", () => {
   const graceMs = CONNECTION_ERROR_GRACE_MS;
   let reportStatus: (status: ConnectionStatus) => void = () => undefined;

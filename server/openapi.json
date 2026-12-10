@@ -3219,6 +3219,67 @@
         }
       }
     },
+    "/api/v1/vehicles/{id}/wake": {
+      "post": {
+        "tags": [
+          "write"
+        ],
+        "operationId": "wake_vehicle",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Vehicle id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`online`, `asleep_timeout` (still not answering after about 35 s) or `error`. At most one `wake_up` per car every 30 s: pulls at the same time share one, and a pull within 30 s of the last gets its answer. An `online` answer also asks for a fresh `vehicle_data` read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WakeJson"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Viewer access or API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`no_key` or `not_connected`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/{id}/wheels": {
       "get": {
         "tags": [
@@ -8674,6 +8735,27 @@
             "type": "string"
           }
         }
+      },
+      "WakeJson": {
+        "type": "object",
+        "description": "What a pull-to-refresh learned about the car.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/WakeStatus"
+          }
+        }
+      },
+      "WakeStatus": {
+        "type": "string",
+        "description": "How a wake ended.",
+        "enum": [
+          "online",
+          "asleep_timeout",
+          "error"
+        ]
       },
       "WheelChoiceJson": {
         "type": "object",

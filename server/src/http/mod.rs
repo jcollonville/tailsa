@@ -25,11 +25,13 @@ mod tiles;
 mod trips;
 mod ui;
 mod viz;
+mod wake;
 mod wheels;
 mod writes;
 
 pub(crate) use render::CarRenders;
 pub(crate) use tiles::Basemap;
+pub(crate) use wake::WakeBoard;
 
 use std::borrow::Cow;
 

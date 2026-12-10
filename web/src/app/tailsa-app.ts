@@ -548,6 +548,7 @@ export class TailsaApp extends LitElement {
     this.addEventListener("ts-title", this.onTitle);
     this.addEventListener("ts-subtitle", this.onSubtitle);
     this.addEventListener("ts-car", this.onCar);
+    this.addEventListener("ts-reconnect", this.onReconnect);
     this.addEventListener("ts-auth-required", this.onAuthRequired);
     this.addEventListener("ts-signed-in", this.onSignedIn);
     this.addEventListener("ts-sign-out", this.onSignOut);
@@ -565,6 +566,7 @@ export class TailsaApp extends LitElement {
     this.removeEventListener("ts-title", this.onTitle);
     this.removeEventListener("ts-subtitle", this.onSubtitle);
     this.removeEventListener("ts-car", this.onCar);
+    this.removeEventListener("ts-reconnect", this.onReconnect);
     this.removeEventListener("ts-auth-required", this.onAuthRequired);
     this.removeEventListener("ts-signed-in", this.onSignedIn);
     this.removeEventListener("ts-sign-out", this.onSignOut);
@@ -786,6 +788,11 @@ export class TailsaApp extends LitElement {
     this.pageTitle = event.detail;
     this.pageSubtitle = "";
     this.announce = event.detail;
+  };
+
+  /** A pull-to-refresh on a screen: open the live connection again, whatever state it is in. */
+  private readonly onReconnect = () => {
+    this.feed?.reconnect?.();
   };
 
   private readonly onCar = (event: Event) => {

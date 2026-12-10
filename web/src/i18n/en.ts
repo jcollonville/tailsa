@@ -200,6 +200,8 @@ export const en: Messages = {
   "overview.location": "See the position on the map",
   "overview.vin": "VIN",
   "overview.inside": "inside",
+  "overview.insideShort": "Int.",
+  "overview.outsideShort": "Ext.",
   "overview.outside": "outside",
   "overview.rangeCaption": "range",
   "overview.lockToggle": "Door lock",

@@ -15,6 +15,8 @@ export const themes = {
     success: "#0f7a43",
     warning: "#8a5300",
     danger: "#c0302b",
+    /** Climate button when the climate is running. */
+    climate: "#0b5cad",
     "control-border": "#80858f",
     focus: "#4b4ee8",
     "chart-1": "#4b4ee8",
@@ -45,6 +47,7 @@ export const themes = {
     success: "#4ade80",
     warning: "#fbbf24",
     danger: "#ff7b76",
+    climate: "#6cb6ff",
     "control-border": "#80858f",
     focus: "#a9abff",
     "chart-1": "#9396ff",
@@ -104,6 +107,8 @@ export const UI_PAIRS: readonly (readonly [TokenName, TokenName])[] = [
   ["nav-ink", "nav-active"], // current item in menus, sheets and the bottom bar
   // Activity icons on their tile tint.
   ["drive", "drive-soft"],
+  // Climate button icon on its soft tint, when the climate is running.
+  ["climate", "surface"],
   ["charge", "charge-soft"],
   ["dc", "dc-soft"],
   ["drive", "bg"],

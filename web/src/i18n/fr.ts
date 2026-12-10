@@ -207,6 +207,8 @@ export const fr = {
   "overview.location": "Voir la position sur la carte",
   "overview.vin": "VIN",
   "overview.inside": "intérieur",
+  "overview.insideShort": "Int.",
+  "overview.outsideShort": "Ext.",
   "overview.outside": "extérieur",
   "overview.rangeCaption": "autonomie",
   "overview.lockToggle": "Verrouillage des portes",

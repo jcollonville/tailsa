@@ -148,6 +148,7 @@ export class TsVehicleCard extends LitElement {
       }
       .note .driving-value {
         font-weight: 700;
+        font-size: 1.2em;
       }
       dl {
         display: flex;

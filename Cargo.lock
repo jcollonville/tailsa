@@ -3141,7 +3141,7 @@ dependencies = [
  "clap",
  "flate2",
  "futures-util",
- "getrandom 0.2.17",
+ "getrandom 0.4.3",
  "hex",
  "hmac 0.12.1",
  "http-body-util",
@@ -3202,7 +3202,7 @@ name = "tesla-auth"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "getrandom 0.2.17",
+ "getrandom 0.4.3",
  "reqwest",
  "secrecy",
  "serde",
@@ -3260,7 +3260,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
- "getrandom 0.2.17",
+ "getrandom 0.4.3",
  "reqwest",
  "secrecy",
  "serde",
@@ -3280,7 +3280,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
- "getrandom 0.2.17",
+ "getrandom 0.4.3",
  "hmac 0.12.1",
  "p256",
  "prost",

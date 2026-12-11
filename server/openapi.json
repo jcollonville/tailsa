@@ -6992,6 +6992,13 @@
             "type": "boolean",
             "description": "Scheduled charging start is on."
           },
+          "charge_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Next planned charge start, RFC 3339 with the offset of the car's timezone. `charge_minute`\nstays for compatibility."
+          },
           "charge_minute": {
             "type": [
               "integer",
@@ -6999,6 +7006,13 @@
             ],
             "format": "int32",
             "minimum": 0
+          },
+          "charge_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA timezone of the car's clock, used to read `charge_at` as a local day and time."
           },
           "departure": {
             "type": "boolean",

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthRequiredError } from "../api/client.js";
 import { NNBSP } from "../lib/format.js";
 import { a11yProblems, controls, driveDetail, fakeApi, settle, summary } from "../test/fixtures.js";
@@ -876,5 +876,34 @@ describe("overview top card: planned charge time while plugged but shown offline
       expect(root.querySelector(".status .planned"), `${status} ${JSON.stringify(schedule)}`).toBeNull();
       document.body.replaceChildren();
     }
+  });
+});
+
+describe("overview top card: day and time of the planned charge", () => {
+  const text = (el: Element | null | undefined) => el?.textContent.replace(/\s+/g, " ").trim() ?? "";
+  const car = (charge_at: string) => (id: number) =>
+    Promise.resolve({
+      ...summary(id),
+      status: "offline",
+      schedule: { charge: true, charge_minute: 120, departure: false, off_peak: false, plugged_idle: true, charge_at, charge_zone: "Europe/Paris" },
+    }) as Promise<ReturnType<typeof summary>>;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-11T05:40:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ["2026-12-11T23:00:00+01:00", "Prévue aujourd'hui à 23:00"],
+    ["2026-12-12T02:00:00+01:00", "Prévue demain à 02:00"],
+    ["2026-12-14T02:00:00+01:00", "Prévue lun. à 02:00"],
+  ])("shows the day of %s as « %s », with the full date in title and aria-label", async (charge_at, expected) => {
+    const { root } = await mount("screen-overview", { api: fakeApi({ summary: car(charge_at) }), vehicle: 1 });
+    const planned = root.querySelector(".status .planned");
+    expect(text(planned)).toBe(expected);
+    expect(planned?.getAttribute("title")).toMatch(/décembre 2026.*\d\d:\d\d/);
+    expect(planned?.getAttribute("aria-label")).toBe(planned?.getAttribute("title"));
+    expect(root.querySelectorAll("[style]").length).toBe(0);
   });
 });

@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use chrono::{Datelike, Days, NaiveDateTime, Timelike};
+use chrono::{Datelike, Days, NaiveDateTime, NaiveTime, TimeDelta, Timelike};
 use tesla_fleet_api::{ChargeSchedule, ChargeScheduleData};
 use tokio::time::Instant;
 
@@ -111,8 +111,22 @@ impl ScheduleOutcome {
 
 /// Minute of the day of the nearest start at or after `now` (the car's local time), looking a
 /// full week ahead so a weekly window is found.
+#[cfg(test)]
 pub(crate) fn next_start(windows: &[ChargeWindow], now: NaiveDateTime) -> Option<u16> {
-    let minute_now = u16::try_from(now.hour() * 60 + now.minute()).ok()?;
+    next_start_local(windows, now).map(minute_of_day)
+}
+
+pub(crate) fn minute_of_day(at: NaiveDateTime) -> u16 {
+    u16::try_from(at.hour() * 60 + at.minute()).unwrap_or(0)
+}
+
+/// Local date and time of the next start of any window, in the car's clock: today if a start is
+/// still ahead (or now), otherwise the next day a window applies to, up to a week.
+pub(crate) fn next_start_local(
+    windows: &[ChargeWindow],
+    now: NaiveDateTime,
+) -> Option<NaiveDateTime> {
+    let minute_now = minute_of_day(now);
     (0..=7u64)
         .filter_map(|ahead| {
             let day = now.date().checked_add_days(Days::new(ahead))?;
@@ -122,10 +136,24 @@ pub(crate) fn next_start(windows: &[ChargeWindow], now: NaiveDateTime) -> Option
                 .map(|window| window.start_minute)
                 .filter(|minute| ahead > 0 || *minute >= minute_now)
                 .min()
-                .map(|minute| (ahead, minute))
+                .and_then(|minute| {
+                    day.and_hms_opt(u32::from(minute / 60), u32::from(minute % 60), 0)
+                })
         })
         .min()
-        .map(|(_, minute)| minute)
+}
+
+/// Next time the clock shows `minute` in the car's clock: today if not passed, else tomorrow.
+pub(crate) fn next_clock_local(minute: u16, now: NaiveDateTime) -> Option<NaiveDateTime> {
+    if minute >= 1_440 {
+        return None;
+    }
+    let time = NaiveTime::from_hms_opt(u32::from(minute / 60), u32::from(minute % 60), 0)?;
+    let today = now.date().and_time(time);
+    if minute >= minute_of_day(now) {
+        return Some(today);
+    }
+    today.checked_add_signed(TimeDelta::days(1))
 }
 
 /// First wait before a missing or failed read is tried again; doubled at each further miss, up to

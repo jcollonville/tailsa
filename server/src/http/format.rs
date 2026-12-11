@@ -59,6 +59,13 @@ pub(crate) struct Schedule {
     /// so it holds when the displayed status is « offline » or « asleep ».
     #[serde(default)]
     pub plugged_idle: bool,
+    /// Next planned charge start, RFC 3339 with the offset of the car's timezone. `charge_minute`
+    /// stays for compatibility.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charge_at: Option<String>,
+    /// IANA timezone of the car's clock, used to read `charge_at` as a local day and time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charge_zone: Option<String>,
 }
 
 /// The schedule the car reports, `None` when nothing is scheduled.
@@ -570,4 +577,49 @@ pub(crate) fn with_cable(schedule: Option<Schedule>, plugged_idle: bool) -> Opti
             ..schedule.unwrap_or_default()
         }),
     }
+}
+
+/// Adds the instant of the next planned charge start.
+///
+/// When the shown `charge_minute` comes from the app windows (`app_start`), that start keeps its
+/// day. Otherwise a legacy start time repeats every day: its next occurrence from `now_local`.
+pub(crate) fn with_charge_at(
+    schedule: Option<Schedule>,
+    now_local: Option<chrono::NaiveDateTime>,
+    app_start: Option<chrono::NaiveDateTime>,
+    legacy_minute: Option<u16>,
+    zone: chrono_tz::Tz,
+) -> Option<Schedule> {
+    use chrono::TimeZone;
+    let mut out = schedule?;
+    let Some(minute) = out.charge_minute.filter(|_| out.charge) else {
+        return Some(out);
+    };
+    let start = match app_start {
+        Some(app)
+            if legacy_minute != Some(minute)
+                && crate::charge_schedule::minute_of_day(app) == minute =>
+        {
+            Some(app)
+        }
+        _ => now_local.and_then(|now| crate::charge_schedule::next_clock_local(minute, now)),
+    };
+    let Some(start) = start else {
+        return Some(out);
+    };
+    // A local time skipped by the spring change starts at the end of the gap; a repeated
+    // autumn time is the first occurrence.
+    let zoned = match zone.from_local_datetime(&start) {
+        chrono::LocalResult::Single(at) => Some(at),
+        chrono::LocalResult::Ambiguous(first, _) => Some(first),
+        chrono::LocalResult::None => (1..=180).find_map(|m| {
+            let later = start.checked_add_signed(chrono::TimeDelta::minutes(m))?;
+            zone.from_local_datetime(&later).earliest()
+        }),
+    };
+    if let Some(at) = zoned {
+        out.charge_at = Some(at.to_rfc3339());
+        out.charge_zone = Some(zone.name().to_owned());
+    }
+    Some(out)
 }

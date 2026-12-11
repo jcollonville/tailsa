@@ -15,7 +15,7 @@ use super::format::{self, Place};
 use super::markup::{CarCard, Status};
 use super::viz::{MiniMap, mini_map_empty_model, mini_map_model};
 use crate::app::AppState;
-use crate::charge_schedule::{ChargeWindow, next_start};
+use crate::charge_schedule::{ChargeWindow, next_start_local};
 use crate::geofence::{Fence, haversine_m, matching_geofence};
 use crate::rdp::rdp_limit;
 
@@ -109,6 +109,11 @@ impl Live {
             self.off_peak_charging_enabled,
             self.off_peak_hours_end_time,
         )
+    }
+
+    /// Start minute of the legacy schedule, when the car reports one.
+    fn legacy_charge_minute(&self) -> Option<u16> {
+        self.schedule().and_then(|schedule| schedule.charge_minute)
     }
 }
 
@@ -267,13 +272,13 @@ fn app_schedule_start(
     windows: &[ChargeWindow],
     now: DateTime<Utc>,
     zone: Tz,
-) -> Option<u16> {
+) -> Option<chrono::NaiveDateTime> {
     // The cable state, not the displayed status: a plugged car that is asleep or offline
     // (`activity` is tested before « plugged » there) still waits for its scheduled charge.
     if cable != Some(crate::state::CableStatus::Plugged) {
         return None;
     }
-    next_start(windows, now.with_timezone(&zone).naive_local())
+    next_start_local(windows, now.with_timezone(&zone).naive_local())
 }
 
 pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
@@ -318,12 +323,8 @@ pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
         }
         _ => Vec::new(),
     };
-    let planned = app_schedule_start(
-        cable.status,
-        &windows,
-        now,
-        format::zone(app, Some(id)).await,
-    );
+    let zone = format::zone(app, Some(id)).await;
+    let planned = app_schedule_start(cable.status, &windows, now, zone);
     let data_source = match vin {
         Some(vin) => crate::telemetry_health::data_source(
             app.inner.archive.telemetry.is_some(),
@@ -356,9 +357,18 @@ pub(super) async fn car_card(app: &AppState, id: i64) -> CarCard {
             .filter(|hours| charging && *hours > 0.0)
             .map(format::hours_to_seconds),
         is_dc: state.is_dc,
-        schedule: format::with_cable(
-            format::with_next_start(state.schedule(), planned),
-            cable.status == Some(crate::state::CableStatus::Plugged),
+        schedule: format::with_charge_at(
+            format::with_cable(
+                format::with_next_start(
+                    state.schedule(),
+                    planned.map(crate::charge_schedule::minute_of_day),
+                ),
+                cable.status == Some(crate::state::CableStatus::Plugged),
+            ),
+            Some(now.with_timezone(&zone).naive_local()),
+            planned,
+            state.legacy_charge_minute(),
+            zone,
         ),
         locked: state.locked,
         inside_temp_c: state.inside_temp_c,
@@ -873,7 +883,8 @@ mod tests {
                 &windows,
                 now,
                 paris
-            ),
+            )
+            .map(crate::charge_schedule::minute_of_day),
             Some(150)
         );
         for cable in [
@@ -1014,7 +1025,8 @@ mod plugged_offline_tests {
                 &[every_day()],
                 now(),
                 chrono_tz::Europe::Paris
-            ),
+            )
+            .map(crate::charge_schedule::minute_of_day),
             Some(120)
         );
     }

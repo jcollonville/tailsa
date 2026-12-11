@@ -467,3 +467,78 @@ async fn summary_gives_the_app_schedule_start_to_a_plugged_car_shown_offline() {
     assert_eq!(body["schedule"]["charge_minute"], 120, "{body}");
     assert_eq!(body["schedule"]["plugged_idle"], true, "{body}");
 }
+
+/// The summary carries the next planned start as an instant with its day, beside `charge_minute`.
+#[tokio::test]
+async fn summary_gives_the_next_planned_charge_start_as_an_instant() {
+    let Some(db) = TestDb::migrated("contract_summary_charge_at").await else {
+        return;
+    };
+    let state = test_state(db.pool.clone()).await;
+    let vin = "5YJ3E1EA7KF000107";
+    let id = vehicle(&db, vin, "Bleue").await;
+    sqlx::query(
+        "INSERT INTO vehicle_state (vehicle_id, activity, charging_state, plugged_in,
+             scheduled_charging_mode, scheduled_charging_start_time)
+         VALUES ($1, 'offline', 'Stopped', true, 'StartAt', NULL)",
+    )
+    .bind(id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let window =
+        crate::charge_schedule::ChargeWindow::from_schedule(&tesla_fleet_api::ChargeSchedule {
+            days_of_week: Some(127),
+            enabled: true,
+            start_enabled: true,
+            start_time: Some(120),
+            ..tesla_fleet_api::ChargeSchedule::default()
+        })
+        .unwrap();
+    let runtime = crate::persist::load_runtime(&db.pool, id, vin)
+        .await
+        .unwrap();
+    let slot = std::sync::Arc::new(tokio::sync::Mutex::new(runtime));
+    slot.lock().await.charge_book.record(
+        crate::charge_schedule::ScheduleRead {
+            total: 1,
+            enabled: 1,
+            windows: vec![window],
+        },
+        tokio::time::Instant::now(),
+    );
+    state
+        .inner
+        .archive
+        .runtimes
+        .lock()
+        .await
+        .insert(vin.to_owned(), slot);
+    let bearer = token(&db).await;
+    let (status, body) = call(
+        &state,
+        &format!("/api/v1/vehicles/{id}/summary"),
+        &[("authorization", &bearer)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["schedule"]["charge_minute"], 120, "{body}");
+    let at = body["schedule"]["charge_at"].as_str().expect("charge_at");
+    let parsed = chrono::DateTime::parse_from_rfc3339(at).expect("RFC 3339");
+    assert!(
+        parsed > chrono::Utc::now() - chrono::Duration::minutes(1),
+        "{at}"
+    );
+    assert!(
+        parsed < chrono::Utc::now() + chrono::Duration::days(8),
+        "{at}"
+    );
+    let zone: chrono_tz::Tz = body["schedule"]["charge_zone"]
+        .as_str()
+        .expect("charge_zone")
+        .parse()
+        .unwrap();
+    use chrono::Timelike;
+    let local = parsed.with_timezone(&zone);
+    assert_eq!((local.hour(), local.minute()), (2, 0), "{at}");
+}

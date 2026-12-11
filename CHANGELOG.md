@@ -46,6 +46,18 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   is removed.
 - Server: in telemetry mode, a charge whose stream is silent (no record for `TELEMETRY_FRESH_SECS`) is read back with `vehicle_data` every `POLL_CHARGE_SECS` (default 15 min) instead of every `POLL_TELEMETRY_FALLBACK_SECS` (default 1 h), never more rarely than before. Up to 3 more billable `vehicle_data` calls per hour, only during a charge without telemetry. Parked and driving are unchanged; an asleep car is not read (no wake). The budget caps still apply.
 
+### Added
+- Server: `schedule.charge_at` (RFC 3339 with the offset of the car's timezone, from the same
+  `TESLA_TIMEZONE` setting as the app schedule start) and `schedule.charge_zone` (IANA name),
+  additive. `charge_at` is the next planned charge start with its day: the app window's day when
+  the time comes from the app schedules, otherwise the next occurrence of the legacy start time.
+  `charge_minute` is unchanged. No migration, no new Tesla call.
+- Web: the overview shows the day with the time of the planned charge: « Prévue aujourd'hui à
+  22:00 », « Prévue demain à 02:00 », « Prévue lun. à 02:00 » (2 to 6 days away), or the short date
+  from 7 days. Formatted with `Intl`, in the car's timezone, counting calendar days (midnight and
+  DST safe). The full date is in `title` and `aria-label`. An older server without `charge_at`
+  keeps « Prévue à HH:MM ».
+
 ### Fixed
 - Server + web: the planned charge time (« Prévue à HH:MM ») was missing for a plugged car shown
   « Hors ligne » or « Endormie ». Two causes: the app charge schedules were only read when the

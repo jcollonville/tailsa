@@ -2247,8 +2247,15 @@ export interface components {
         Schedule: {
             /** @description Scheduled charging start is on. */
             charge: boolean;
+            /**
+             * @description Next planned charge start, RFC 3339 with the offset of the car's timezone. `charge_minute`
+             *     stays for compatibility.
+             */
+            charge_at?: string | null;
             /** Format: int32 */
             charge_minute?: number | null;
+            /** @description IANA timezone of the car's clock, used to read `charge_at` as a local day and time. */
+            charge_zone?: string | null;
             /** @description Scheduled departure is on. */
             departure: boolean;
             /**

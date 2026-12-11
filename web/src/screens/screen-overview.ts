@@ -8,8 +8,9 @@ import "../components/ts-overview-map.js";
 import { centreShift, markerTarget, type CarBox, type Size } from "../lib/map-offset.js";
 import { cssom } from "../lib/cssom.js";
 import { remember, remembered } from "./reads.js";
-import { t } from "../i18n/i18n.js";
+import { intlTag, t } from "../i18n/i18n.js";
 import { duration, fmt, number, unit } from "../lib/format.js";
+import { plannedChargeLabel } from "../lib/planned-charge.js";
 import { patchLocation, patchSummary, type Pushed } from "../lib/live-patch.js";
 import { tyreSummary } from "../lib/tyres.js";
 import { commandErrorText } from "../lib/controls.js";
@@ -1163,7 +1164,13 @@ export class ScreenOverview extends Screen {
     // not send the field; then only « Branchée » counts.
     const waiting = car.status === "plugged" || car.schedule?.plugged_idle === true;
     if (!waiting || car.status === "charging" || typeof minute !== "number") return nothing;
-    return html`<small class="planned">${t("schedule.plannedAt", minuteClock(minute))}</small>`;
+    const chargeAt = car.schedule?.charge_at;
+    const label = chargeAt
+      ? plannedChargeLabel(chargeAt, car.schedule?.charge_zone ?? "Europe/Paris", new Date().toISOString(), intlTag())
+      : null;
+    // An older server sends no `charge_at`: only the time, as before.
+    if (!label) return html`<small class="planned">${t("schedule.plannedAt", minuteClock(minute))}</small>`;
+    return html`<small class="planned" title=${label.full} aria-label=${label.full}>${label.text}</small>`;
   }
 
   private liveFigures(car: Summary) {

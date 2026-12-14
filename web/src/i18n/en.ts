@@ -57,7 +57,6 @@ export const en: Messages = {
 
   "common.loading": "Loading…",
   "common.busy": "Please wait, an action is in progress.",
-  "common.liveFailed": (message) => `Automatic update failed. ${message}`,
   "common.err404": "This page does not exist or has been deleted.",
   "common.err403": "You do not have access to this car.",
   "common.errStatus": (status) => `The server returned an error (${String(status)}).`,

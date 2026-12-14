@@ -34,12 +34,17 @@ import { attachSink, forgetReads } from "../screens/reads.js";
 import { CacheStore, browserBackend } from "../lib/cache-store.js";
 import { hydrateReads, loadBoot, readsSink, saveBoot, scopeOf, wipe, type BootSnapshot, type DeviceReads } from "./cache.js";
 import { link } from "./link.js";
+import { prefetchBase } from "./prefetch.js";
+import { clearCarImages } from "./car-images.js";
 import { modelName } from "../lib/describe.js";
 import { LiveFeed, type ConnectionStatus } from "./live.js";
 import { href, listRoute, parseRoute, type Route } from "./routes.js";
 
 /** A probe of the server that gets no answer in this time counts as failed. */
 const PROBE_TIMEOUT_MS = 8_000;
+/** While the app is shown, ask the server now and then: screens that do not re-read (a finished
+ * trip or charge) would otherwise never notice that it stopped answering. */
+const HEARTBEAT_MS = 30_000;
 /** Retry of a failed start: 5 s, then doubling to 30 s. */
 const START_RETRY_MS = [5_000, 10_000, 20_000, 30_000] as const;
 
@@ -525,6 +530,7 @@ export class TailsaApp extends LitElement {
   private deviceReads: DeviceReads | null = null;
   /** The live socket is open (its status says so), not merely being tried. */
   private socketOpen = false;
+  private heartbeat: ReturnType<typeof setInterval> | null = null;
   private offLink: (() => void) | null = null;
   private offReach: (() => void) | null = null;
   private reachApi: Api | null = null;
@@ -570,6 +576,7 @@ export class TailsaApp extends LitElement {
     addEventListener("click", this.onClick);
     addEventListener("scroll", this.onScroll, { passive: true });
     addEventListener("online", this.onOnline);
+    addEventListener("offline", this.onOffline);
     addEventListener("pagehide", this.onPageHide);
     this.offLink ??= link.subscribe(() => {
       this.requestUpdate();
@@ -593,6 +600,7 @@ export class TailsaApp extends LitElement {
     removeEventListener("click", this.onClick);
     removeEventListener("scroll", this.onScroll);
     removeEventListener("online", this.onOnline);
+    removeEventListener("offline", this.onOffline);
     removeEventListener("pagehide", this.onPageHide);
     this.offLink?.();
     this.offLink = null;
@@ -610,6 +618,7 @@ export class TailsaApp extends LitElement {
     this.removeEventListener("focusout", this.onFocusOut);
     document.removeEventListener("visibilitychange", this.onVisible);
     this.feed?.stop();
+    this.stopHeartbeat();
     this.feed = null;
     this.clearBootRetry();
     this.bootRun += 1;
@@ -681,6 +690,7 @@ export class TailsaApp extends LitElement {
         if (cache !== null) {
           // Another account than the one cached: nothing of it may show, so the screens start over.
           const other = cache.scope !== null && cache.scope !== scopeOf(next.me);
+          if (other) void clearCarImages();
           if (other) {
             forgetReads(api);
             this.state = { kind: "loading" };
@@ -697,11 +707,14 @@ export class TailsaApp extends LitElement {
         this.startLive();
         // What the screens read while the server was out of reach is old: read it again, quietly.
         if (firstBoot && wasShown) void this.liveRefresh(null);
+        // Base pages (trips, charges, stats) are read ahead so they open offline even if never visited.
+        if (firstBoot && cache !== null) void prefetchBase(api, next.vehicles.map((car) => car.id));
         return;
       }
       case "login":
         if (cache !== null) await wipe(cache, api);
         else forgetReads(api);
+        void clearCarImages();
         link.end();
         this.state = next;
         return;
@@ -751,6 +764,14 @@ export class TailsaApp extends LitElement {
     );
     this.feed.start();
     document.addEventListener("visibilitychange", this.onVisible);
+    this.heartbeat ??= setInterval(() => {
+      if (!document.hidden && this.booted) void this.probe();
+    }, HEARTBEAT_MS);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeat !== null) clearInterval(this.heartbeat);
+    this.heartbeat = null;
   }
 
   /** The socket opened or dropped. A drop asks the server directly: reachable over REST is still connected. */
@@ -759,7 +780,8 @@ export class TailsaApp extends LitElement {
     const dropped = this.socketOpen && !open;
     this.socketOpen = open;
     link.report("socket", open);
-    if (dropped) void this.probe();
+    // A socket that opens again is not proof that reads work: ask the server.
+    if (dropped || (open && !link.connected)) void this.probe();
   }
 
   /** One cheap request, to know whether the server answers; a socket that claims to be open but is not gets re-opened. */
@@ -800,6 +822,12 @@ export class TailsaApp extends LitElement {
     this.feed?.reconnect?.();
     void this.probe();
     void this.liveRefresh(null);
+  };
+
+  /** The device lost its network: the server cannot be reached, whatever the socket says. */
+  private readonly onOffline = () => {
+    link.report("rest", false);
+    link.report("socket", false);
   };
 
   private readonly onOnline = () => {
@@ -980,8 +1008,10 @@ export class TailsaApp extends LitElement {
     if (this.api !== null) {
       if (this.cache !== null) void wipe(this.cache, this.api);
       else forgetReads(this.api);
+      void clearCarImages();
     }
     this.feed?.stop();
+    this.stopHeartbeat();
     this.feed = null;
     this.bootRun += 1;
     this.booted = false;

@@ -11,6 +11,15 @@
 const CACHE = "__TAILSA_CACHE__";
 const SHELL = "/";
 const PRECACHE = [SHELL, "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png", ...(/*__TAILSA_PRECACHE__*/ [])];
+/**
+ * The car renders (`/api/v1/vehicles/{id}/car.png`, and the wheel previews `?wheel=`): the one
+ * server route kept on the device, so the car shows offline. Cache first, refreshed behind.
+ * They live in their own cache, `CAR_CACHE`, which the page empties on sign-out and when another
+ * account signs in (src/app/car-images.ts). Not private in the way positions are, but tied to the
+ * account all the same.
+ */
+const CAR_IMAGE = /^\/api\/v1\/vehicles\/\d+\/car\.png$/;
+const CAR_CACHE = "tailsa-car-images";
 /** Server routes, never handled here: the API, OAuth, map tiles, exports and images. */
 const SERVER = /^\/(api|auth|tiles|\.well-known)(\/|$)|\.(csv|png|json|pem)$|^\/system\/backup$/;
 
@@ -28,7 +37,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((names) => Promise.all(names.filter((name) => name.startsWith("tailsa-") && name !== CACHE).map((name) => caches.delete(name))))
+      .then((names) => Promise.all(names.filter((name) => name.startsWith("tailsa-") && name !== CACHE && name !== CAR_CACHE).map((name) => caches.delete(name))))
       .then(() => self.clients.claim()),
   );
 });
@@ -49,11 +58,32 @@ async function openShell(event) {
   return (await fresh) ?? Response.error();
 }
 
+async function carImage(event, request) {
+  const cache = await caches.open(CAR_CACHE);
+  // The key ignores nothing: the URL carries the car and the version of its look.
+  const cached = await cache.match(request, { ignoreVary: true });
+  const fresh = fetch(request)
+    .then((response) => {
+      // Only a real image is kept: an error page or a login redirect must not replace the picture.
+      if (!response.ok || !(response.headers.get("content-type") ?? "").startsWith("image/")) return response;
+      return cache.put(request, response.clone()).then(() => response);
+    })
+    .catch(() => undefined);
+  event.waitUntil(fresh);
+  if (cached !== undefined) return cached;
+  return (await fresh) ?? Response.error();
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || SERVER.test(url.pathname)) return;
+  if (url.origin !== self.location.origin) return;
+  if (CAR_IMAGE.test(url.pathname)) {
+    event.respondWith(carImage(event, request));
+    return;
+  }
+  if (SERVER.test(url.pathname)) return;
 
   if (request.mode === "navigate") {
     event.respondWith(openShell(event));

@@ -4,6 +4,7 @@ import { ApiError, AuthRequiredError, type Api } from "../api/client.js";
 import { LocaleController, t } from "../i18n/i18n.js";
 import { shared } from "../theme/shared.js";
 import { link } from "../app/link.js";
+import { loader } from "../components/loader.js";
 import { forgetReads, remember, remembered } from "./reads.js";
 
 /** Re-renders its host whenever the server connection (`app/link.ts`) changes. */
@@ -372,7 +373,7 @@ export abstract class Screen extends LitElement {
   }
 
   protected show<T>(load: Load<T>, title: string, view: (data: T) => TemplateResult): TemplateResult {
-    if (load.state === "loading") return html`<h1>${title}</h1><p class="loading" role="status">${t("common.loading")}</p>`;
+    if (load.state === "loading") return html`<h1>${title}</h1>${loader(t("common.loading"), { className: "loading" })}`;
     if (load.state === "error") return html`<h1>${title}</h1><p class="notice alert" role="alert">${load.message}</p>`;
     return view(load.data);
   }

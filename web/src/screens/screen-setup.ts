@@ -1,6 +1,7 @@
 import { css, html, nothing, type PropertyValues } from "lit";
 import { ApiError, totpRequired, type Session, type TotpSecret } from "../api/client.js";
 import { focusFirstError, formStyles, text } from "../components/forms.js";
+import { loader } from "../components/loader.js";
 import { t } from "../i18n/i18n.js";
 import { Screen, writeError } from "./common.js";
 
@@ -136,7 +137,7 @@ export class ScreenSetup extends Screen {
   }
 
   override render() {
-    if (this.step.kind === "done") return html`<p class="center" role="status">${t("common.loading")}</p>`;
+    if (this.step.kind === "done") return loader(t("common.loading"));
     const withTotp = this.wantsTotp();
     const index = withTotp
       ? { password: 1, totp: 2, recovery: 3, done: 0 }[this.step.kind]

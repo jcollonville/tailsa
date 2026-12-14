@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing, unsafeCSS, type TemplateResult } from "
 import { AuthRequiredError, ApiError, isGatewayError, totpRequired, type Api } from "../api/client.js";
 import { icon, type IconName } from "../components/icons.js";
 import "../components/ts-tabs.js";
+import { loader } from "../components/loader.js";
 import type { NavItem } from "../components/ts-tabs.js";
 import "../screens/screen-charge-new.js";
 import "../screens/screen-charge.js";
@@ -1323,7 +1324,7 @@ export class TailsaApp extends LitElement {
     const state = this.state;
     switch (state.kind) {
       case "loading":
-        return html`<p class="center" role="status">${t("boot.loading")}</p>`;
+        return loader(t("boot.loading"));
       case "install":
         return html`<screen-install .api=${this.api} .needs=${state.needs}></screen-install>`;
       case "login":

@@ -3,6 +3,7 @@ import { keyed } from "lit/directives/keyed.js";
 import type { ChargeList, ChargeRow, DriveList, DriveRow, ListCursor, VehicleListQuery } from "../api/client.js";
 import { filterQuery, href, listRoute, parseRoute, type ListFilters, type ListRoute, type Sort, type Source, type Suspect } from "../app/routes.js";
 import { formStyles } from "../components/forms.js";
+import { loader } from "../components/loader.js";
 import { icon } from "../components/icons.js";
 import "../components/ts-rows.js";
 import { dayKey, dayLabel, fmt } from "../lib/format.js";
@@ -698,7 +699,7 @@ export class ScreenList extends Screen {
     return html`${totals}
       ${body}
       ${listing.next !== null ? html`<div class="sentinel" tabindex="-1" aria-hidden="true"></div>` : nothing}
-      ${this.loadingMore ? html`<p role="status">${t("common.loading")}</p>` : nothing}
+      ${this.loadingMore ? loader(t("common.loading"), { inline: true }) : nothing}
       ${this.loadMoreError
         ? html`<p class="notice alert" role="alert">${this.loadMoreError}
             <button type="button" @click=${() => void this.loadMore()}>${t("list.retry")}</button></p>`

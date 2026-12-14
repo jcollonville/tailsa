@@ -6,16 +6,16 @@ HTTPS, and daily backups. Images are published for `linux/amd64` and `linux/arm6
 
 ## Before you start
 
-1. **A domain name** pointing at the server (an `A`/`AAAA` record), with ports **80**
-   and **443** open from the internet. Tesla's servers fetch your public key from
-   `https://<domain>/.well-known/...` and Let's Encrypt validates the certificate on
-   port 80.
-   No public IP? Use a Cloudflare Tunnel or Tailscale Funnel to `http://tailsa-server:4000`
-   instead of Caddy, and set `TRUSTED_PROXIES` to the tunnel container's network.
-2. **A Tesla developer application** (<https://developer.tesla.com>), for the region of
-   your Tesla account. Do not put the word "tesla" in its name. Register
-   `https://<domain>/auth/callback` as redirect URI and keep the client ID and secret.
-3. **Docker** with the Compose plugin.
+You need three things; the installer checks each of them and says what to fix:
+
+1. **A Linux machine** (amd64 or arm64: PC, VPS, Raspberry Pi 4/5, NAS) with a terminal.
+   Docker is installed by the script if it is missing (official `get.docker.com`, with your consent).
+2. **A domain name** pointing at the machine (an `A`/`AAAA` record), with ports **80**
+   and **443** reachable from the internet (forwarded by the router at home). Tesla's servers
+   fetch your public key from `https://<domain>/.well-known/...` and Let's Encrypt validates
+   the certificate on these ports.
+3. **A Tesla account** that owns the car. The (free) Tesla developer application is created
+   during the installation: the script opens the portal and gives the exact values to enter.
 
 ## Install
 
@@ -25,26 +25,54 @@ curl -fsSLO https://raw.githubusercontent.com/jcollonville/tailsa/main/deploy/in
 sh install.sh
 ```
 
-The script asks for the domain and time zone and generates the other secrets in `.env`
-(mode 0600). It then stops until you choose the two image versions, which have no default.
-A tag or a digest, as you prefer:
+The script is a guided setup. It **checks each step before going to the next one**; when a
+check fails it explains what to fix and waits (Enter to check again, `q` to quit):
 
-```sh
-# server: latest (follows main), sha-<full commit sha>, or pinned: sha-<sha>@sha256:<digest>
-TAILSA_SERVER_VERSION=latest
-# UI: latest (follows main), :<full commit sha>, or pinned by digest (workflow run summary)
-TAILSA_WEB_IMAGE=ghcr.io/jcollonville/tailsa-web:latest
-```
+| Step | What happens | Checked by |
+| --- | --- | --- |
+| 1. Prerequisites | Docker (offers to install it), Compose plugin, curl, Compose files | daemon reachable (falls back to `sudo docker`) |
+| 2. Domain | asks the domain name | DNS resolves; compared with this machine's public IPv4 (warning only) |
+| 3. Docker project and ports | project name (default `tailsa`, another one proposed if taken); scans the ports in use and chooses the HTTPS mode (below) | name not used by another directory's containers; chosen ports free |
+| 4. Configuration | writes `.env` (mode 0600): time zone, generated Postgres password, image versions (`latest` unless `TAILSA_SERVER_VERSION`/`TAILSA_WEB_IMAGE` are set), setup code | `check-env.sh` |
+| 5. Start | `docker compose pull` and `up -d` | each container running/healthy, logs shown otherwise |
+| 6. HTTPS | Caddy gets the certificate, or the script writes the nginx/Apache site and runs certbot, or waits for your proxy | `https://<domain>/healthz` reaches Tailsa with a valid certificate, Tesla public key served |
+| 7. Tesla application | region, then opens developer.tesla.com with the values to enter (allowed origin `https://<domain>`, redirect URI `https://<domain>/auth/callback`, scopes); asks the client ID and secret | Tesla issues a partner token with them |
+| 8. Admin account | user name and password (or a generated one); answers the first-run wizard itself | the server leaves setup mode, the script signs in |
+| 9. Tesla registration | registers the domain with Tesla (`POST /api/v1/connection/partner`) | Tesla accepts it |
+| 10. Tesla sign-in | you click "Connect the Tesla account" on `https://<domain>/connection` (opened for you) | the connection status shows a usable token with every scope |
+| 11. Virtual key | shows the `https://tesla.com/_ak/<domain>` link (QR code with `qrencode`) to open on the phone | the key is seen on every car (can be left for later) |
 
-`check-env.sh` (called by `install.sh`) checks the format of both values, refuses the former
-`TESLA_LOGGER_VERSION`, and prints a note when a moving tag (`latest`, `main`) is used.
+### Ports, project name and an existing web server
 
-Run `sh install.sh` again: it starts the stack and prints a **setup code**. Open `https://<domain>`,
-enter the code, then the Tesla application's client ID and secret, and choose your
-account. (Lost the code? `docker compose logs tailsa-server | grep setup_code`.)
+Docker names everything after the project name (`COMPOSE_PROJECT_NAME` in `.env`): containers
+`<project>-tailsa-server-1`, `<project>-caddy-1`…, volumes `<project>_postgres`… The script proposes
+`tailsa` (or `tailsa-2`… when containers or volumes of that name already exist) and keeps the name of
+an existing install, whose volumes carry it.
 
-Then, in the web interface, **Connexion Tesla**: register the application with Tesla,
-sign in with your Tesla account, and add the virtual key to each car (QR code).
+It lists the ports in use (listening sockets and ports published by Docker) and names their owner.
+Tesla and Let's Encrypt only use the public ports 80 and 443, so when they are taken it offers:
+
+| Mode (`TAILSA_PROXY`) | When | What the script does |
+| --- | --- | --- |
+| `caddy` | 80/443 free (default, no question) | Caddy publishes 80/443 and gets/renews the certificate |
+| `caddy` on other ports | 80/443 busy here but your router can forward to other ports | asks two free ports (proposed: 8080/8443 or the next free ones); the router forwards public 80/443 to them |
+| `nginx` / `apache` | nginx or Apache runs on this host | Tailsa on `127.0.0.1:<free port>` in plain HTTP; writes `/etc/nginx/sites-available/tailsa-<domain>.conf` (or `conf.d/`, or the Apache equivalent: proxy, WebSocket, forwarded headers), enables and tests it, reloads, opens ufw/firewalld if needed (asked), installs certbot and its plugin if missing (asked), runs `certbot --nginx`/`--apache` with HTTP→HTTPS redirect, checks automatic renewal |
+| `external` | any other proxy (Traefik, Nginx Proxy Manager, Cloudflare Tunnel, a proxy on another machine) | Tailsa on a local HTTP port; prints what the proxy must do and waits until `https://<domain>` reaches Tailsa |
+
+The host ports are `TAILSA_HTTP_PORT` and `TAILSA_HTTPS_PORT` in `.env` (`[ip:]port`), the Caddy site
+`TAILSA_SITE_ADDRESS` (the domain, or `:80` behind a proxy doing TLS) and the proxies Caddy trusts for
+`X-Forwarded-*` `TAILSA_CADDY_TRUSTED_PROXIES` (`private_ranges` behind a host proxy). A site file
+written by the script carries a "Managed by the Tailsa installer" line; a run again only updates its
+port (certbot has edited it), and a file for the domain that the script did not write is never replaced.
+Fleet Telemetry's port is `TAILSA_TELEMETRY_PORT` (default 4443).
+
+At the end, everything runs: open `https://<domain>`. Run `sh install.sh` again at any time:
+finished steps are detected and skipped, so it resumes an interrupted install or just checks one.
+The Tesla client secret and the admin account are stored in the database (the secret encrypted),
+not in `.env`.
+
+No public IP? Choose "a reverse proxy I configure myself" and point a Cloudflare Tunnel or
+Tailscale Funnel at the local port the script gives.
 
 The Tesla private key (`private-key.pem`) and the encryption key for stored tokens
 (`secret.key`) are generated in the `logger-data` volume on first start.

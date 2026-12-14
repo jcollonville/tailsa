@@ -19,12 +19,20 @@ services:
     image: caddy:2@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
+    # Host ports, `[ip:]port` (install.sh picks free ones): 80/443 by default. Behind a reverse
+    # proxy on the host (nginx, Apache), install.sh binds them to 127.0.0.1 and the proxy does TLS.
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - "${TAILSA_HTTP_PORT:-80}:80"
+      - "${TAILSA_HTTPS_PORT:-443}:443"
+      - "${TAILSA_HTTPS_PORT:-443}:443/udp"
     environment:
       TESLA_DOMAIN: ${TESLA_DOMAIN:?run ./install.sh or set TESLA_DOMAIN in .env}
+      # Caddy site address: the domain (automatic HTTPS, default) or `:80` (plain HTTP behind a
+      # reverse proxy that does TLS).
+      TAILSA_SITE_ADDRESS: ${TAILSA_SITE_ADDRESS:-${TESLA_DOMAIN}}
+      # Proxies whose X-Forwarded-* headers Caddy keeps: none by default (127.0.0.1 never connects),
+      # `private_ranges` behind a reverse proxy on the host.
+      TAILSA_CADDY_TRUSTED_PROXIES: ${TAILSA_CADDY_TRUSTED_PROXIES:-127.0.0.1/32}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -157,7 +165,7 @@ services:
       - no-new-privileges:true
     cap_drop: [ALL]
     ports:
-      - "4443:4443"
+      - "${TAILSA_TELEMETRY_PORT:-4443}:4443"
     # max-children bounds the forks; keep it at or above TELEMETRY_MAX_CONNECTIONS.
     command: ["TCP-LISTEN:4443,fork,reuseaddr,max-children=128", "TCP:tailsa-server:4443,connect-timeout=10"]
 

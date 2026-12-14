@@ -1,6 +1,13 @@
 # HTTPS front: tailsa-web (static UI) + tailsa-server (REST API and Tesla-facing routes).
 # Caddy obtains and renews the certificate.
-{$TESLA_DOMAIN} {
+{
+	servers {
+		trusted_proxies static {$TAILSA_CADDY_TRUSTED_PROXIES}
+	}
+}
+
+# TAILSA_SITE_ADDRESS is the domain (automatic HTTPS) or `:80` behind a reverse proxy doing TLS.
+{$TAILSA_SITE_ADDRESS} {
 	encode zstd gzip
 	# No access log: the WebSocket may carry a read:live token in its query string.
 

@@ -6,6 +6,22 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
 ## Unreleased
 
 ### Added
+- Deploy: `install.sh` is a guided setup that ends with Tailsa running and linked to Tesla. Eleven
+  steps, each checked before the next (retry or quit on failure): prerequisites (offers to install
+  Docker, falls back to `sudo docker`), DNS, Docker project and ports (below), `.env`, containers healthy, Let's Encrypt
+  certificate and public key, Tesla developer application (opens the portal with the exact values;
+  the client ID and secret are checked with a partner token), admin account (the script answers the
+  first-run wizard with its own `TESLA_SETUP_CODE`), partner registration, Tesla sign-in in the
+  browser (polled until the token has every scope), virtual key (can be left for later). Running it
+  again resumes or checks an install. Image versions default to `latest`.
+- Deploy: the installer chooses the Docker project name (`COMPOSE_PROJECT_NAME`, `tailsa` or the next
+  free one; an existing install keeps its own) and scans the ports in use. When 80/443 are taken it
+  offers: Caddy on other free ports (router forwarding), going through the nginx or Apache of the
+  host (it writes and enables the site, tests and reloads, opens ufw/firewalld, installs certbot and
+  gets the certificate with redirect), or a reverse proxy of your own (it waits until HTTPS reaches
+  Tailsa). Compose: host ports `TAILSA_HTTP_PORT`, `TAILSA_HTTPS_PORT`, `TAILSA_TELEMETRY_PORT`
+  (defaults 80, 443, 4443); Caddyfile: site `TAILSA_SITE_ADDRESS` (default the domain) and
+  `trusted_proxies` from `TAILSA_CADDY_TRUSTED_PROXIES` (default none). Existing installs are unchanged.
 - Server: `POST /api/v1/vehicles/{id}/wake` (signed-in owner or admin, CSRF header, like the
   commands). It wakes the car with Fleet API `wake_up` (billable) and waits up to about 35 s
   (8 tries, 5 s apart), then answers `online`, `asleep_timeout` or `error`. **At most one

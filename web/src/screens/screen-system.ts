@@ -73,7 +73,7 @@ export class ScreenSystem extends Screen {
             { label: t("system.proxies"), value: number(system.proxy_allowlist, 0) },
           ]}></ts-summary-strip>
           ${system.admin
-            ? html`<p><button type="button" ?disabled=${this.busy} @click=${this.onBackup}>${t("system.backup")}</button></p>`
+            ? html`<p><button type="button" ?disabled=${this.locked} @click=${this.onBackup}>${t("system.backup")}</button></p>`
             : nothing}
         </section>
         <section class="card" aria-labelledby="fleet">
@@ -88,7 +88,7 @@ export class ScreenSystem extends Screen {
           <p class="muted">${t("system.estimate")}</p>
           ${fleet.blocked_since ? html`<p>${t("system.blocked", dateTime(fleet.blocked_since), fleet.next_probe ? dateTime(fleet.next_probe) : "—")}</p>` : nothing}
           ${system.admin && fleet.billing_paused
-            ? html`<button type="button" class="primary" ?disabled=${this.busy} @click=${this.onResume}>${t("system.resume")}</button>`
+            ? html`<button type="button" class="primary" ?disabled=${this.locked} @click=${this.onResume}>${t("system.resume")}</button>`
             : nothing}
         </section>
         <section class="card" aria-labelledby="accounts">
@@ -98,7 +98,7 @@ export class ScreenSystem extends Screen {
               (account) => html`<li class="actions">
                 <span>${account.label} : ${STATUS[account.status]?.() ?? account.status}</span>
                 ${system.admin
-                  ? html`<button type="button" class="danger" ?disabled=${this.busy}
+                  ? html`<button type="button" class="danger" ?disabled=${this.locked}
                       @click=${(event: Event) => {
                         this.opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
                         this.confirmation = {
@@ -116,7 +116,7 @@ export class ScreenSystem extends Screen {
           ${system.admin
             ? html`<form class="edit" id="account-form" novalidate @submit=${this.onAdd}>
                 ${field({ id: "label", label: t("system.newLabel"), value: "", required: true, maxlength: 80, error: this.errors.label })}
-                <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("system.add")}</button></div>
+                <div class="actions"><button type="submit" ?disabled=${this.locked}>${t("system.add")}</button></div>
               </form>`
             : nothing}
         </section>

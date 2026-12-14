@@ -1,5 +1,5 @@
 import { LitElement, css, html, nothing, unsafeCSS, type TemplateResult } from "lit";
-import { totpRequired, type Api } from "../api/client.js";
+import { AuthRequiredError, ApiError, isGatewayError, totpRequired, type Api } from "../api/client.js";
 import { icon, type IconName } from "../components/icons.js";
 import "../components/ts-tabs.js";
 import type { NavItem } from "../components/ts-tabs.js";
@@ -30,17 +30,18 @@ import { applyThemePreference } from "./theme-preference.js";
 import { applyTextSizePreference } from "./text-size-preference.js";
 import { boot, type BootState } from "./boot.js";
 import { clickTarget } from "./navigation.js";
-import { forgetReads } from "../screens/reads.js";
+import { attachSink, forgetReads } from "../screens/reads.js";
+import { CacheStore, browserBackend } from "../lib/cache-store.js";
+import { hydrateReads, loadBoot, readsSink, saveBoot, scopeOf, wipe, type BootSnapshot, type DeviceReads } from "./cache.js";
+import { link } from "./link.js";
 import { modelName } from "../lib/describe.js";
 import { LiveFeed, type ConnectionStatus } from "./live.js";
 import { href, listRoute, parseRoute, type Route } from "./routes.js";
 
-/** Shell connection banner: quiet until the live channel stays down past the grace timeout. */
-type LinkState = "ok" | "down" | "restored";
-
-/** Wait this long without a live channel before showing the connection error. */
-export const CONNECTION_ERROR_GRACE_MS = 10_000;
-
+/** A probe of the server that gets no answer in this time counts as failed. */
+const PROBE_TIMEOUT_MS = 8_000;
+/** Retry of a failed start: 5 s, then doubling to 30 s. */
+const START_RETRY_MS = [5_000, 10_000, 20_000, 30_000] as const;
 
 /** Below this width the header gives way to the bottom bar (UX/UI spec). */
 const PHONE = "639.98px";
@@ -106,11 +107,14 @@ export class TailsaApp extends LitElement {
       .skip-link:focus {
         top: 8px;
       }
-      header,
-      .mobilebar {
+      /* Bars and connection banner stay together at the top. */
+      .top {
         position: sticky;
         top: 0;
         z-index: 20;
+      }
+      header,
+      .mobilebar {
         /* The surface colour, as the system bar above it (theme_color). */
         background: color-mix(in srgb, var(--ts-surface) 86%, transparent);
         -webkit-backdrop-filter: saturate(180%) blur(20px);
@@ -317,19 +321,6 @@ export class TailsaApp extends LitElement {
       .mobilebar {
         display: none;
       }
-      .link-banner {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        margin: var(--ts-space-2) var(--ts-gutter) 0;
-        padding: 10px 10px 10px 16px;
-        border-radius: var(--ts-radius);
-        background: var(--ts-dc-soft);
-        color: var(--ts-text);
-        font-size: var(--ts-text-sm);
-        font-weight: 550;
-      }
       .compat-banner {
         margin: var(--ts-space-2) var(--ts-gutter) 0;
         padding: 10px 16px;
@@ -338,8 +329,28 @@ export class TailsaApp extends LitElement {
         color: var(--ts-text);
         font-size: var(--ts-text-sm);
       }
+      /* Under the top bar, so the bar keeps the notch inset; the sides keep theirs. */
+      .link-banner {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        min-height: 32px;
+        padding: 4px max(var(--ts-gutter), env(safe-area-inset-right)) 4px max(var(--ts-gutter), env(safe-area-inset-left));
+        border-bottom: 1px solid var(--ts-hairline);
+        background: var(--ts-surface-2);
+        color: var(--ts-text);
+        font-size: var(--ts-text-sm);
+        font-weight: 550;
+      }
       .link-banner.ok {
         background: var(--ts-charge-soft);
+      }
+      .link-banner.failed {
+        justify-content: space-between;
+        border-bottom-color: transparent;
+        background: var(--ts-danger);
+        color: var(--ts-on-danger);
       }
       .link-banner .copy {
         display: grid;
@@ -348,13 +359,13 @@ export class TailsaApp extends LitElement {
       }
       .link-banner .sub {
         font-weight: 400;
-        color: var(--ts-muted);
       }
       .link-banner button {
         flex: none;
         min-height: 36px;
         padding: 0 14px;
         background: var(--ts-surface);
+        color: var(--ts-text);
       }
       @media (max-width: 899.98px) {
         .bar ts-tabs {
@@ -476,7 +487,7 @@ export class TailsaApp extends LitElement {
     announce: { state: true },
     flash: { state: true },
     liveFeed: { attribute: false },
-    link: { state: true },
+    cache: { attribute: false },
     typing: { type: Boolean, reflect: true },
     scrolled: { type: Boolean, reflect: true },
   };
@@ -496,16 +507,27 @@ export class TailsaApp extends LitElement {
       ) => Feed)
     | null;
 
-  /** Connection banner: ok (hidden), down (retrying), restored (brief). */
-  declare link: LinkState;
+  /** Last known state kept on the device (`null`: no persistent cache). Tests replace it. */
+  declare cache: CacheStore | null;
   /** A text field has focus: on a phone the keyboard is up, so the bottom bar hides. */
   declare typing: boolean;
   /** The page has scrolled: the bars get their hairline and the compact title shows. */
   declare scrolled: boolean;
 
   private feed: Feed | null = null;
-  private graceTimer: ReturnType<typeof setTimeout> | null = null;
-  private restoredTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The first start has reached the server (a cached start is not booted yet). */
+  private booted = false;
+  /** A start that reads the cache or the server; an older one that ends later is ignored. */
+  private bootRun = 0;
+  private bootFailures = 0;
+  private bootRetry: ReturnType<typeof setTimeout> | null = null;
+  private cacheLoaded = false;
+  private deviceReads: DeviceReads | null = null;
+  /** The live socket is open (its status says so), not merely being tried. */
+  private socketOpen = false;
+  private offLink: (() => void) | null = null;
+  private offReach: (() => void) | null = null;
+  private reachApi: Api | null = null;
   /** Last list address per car and kind (`drives:1` → `/v/1/drives?from=…`), so back keeps filters. */
   private readonly lastList = new Map<string, string>();
   /** Shown title, from the screen's `ts-title` (mobile top bar). */
@@ -531,7 +553,10 @@ export class TailsaApp extends LitElement {
         ...(onStatus !== undefined ? { onStatus } : {}),
         ...(onMessage !== undefined ? { onMessage } : {}),
       });
-    this.link = "ok";
+    this.cache = (() => {
+      const backend = browserBackend();
+      return backend === null ? null : new CacheStore(backend, { pinned: ["boot"] });
+    })();
     this.typing = false;
     this.scrolled = false;
   }
@@ -544,6 +569,11 @@ export class TailsaApp extends LitElement {
     addEventListener("keydown", this.onKey);
     addEventListener("click", this.onClick);
     addEventListener("scroll", this.onScroll, { passive: true });
+    addEventListener("online", this.onOnline);
+    addEventListener("pagehide", this.onPageHide);
+    this.offLink ??= link.subscribe(() => {
+      this.requestUpdate();
+    });
     this.addEventListener("ts-navigate", this.onNavigate);
     this.addEventListener("ts-title", this.onTitle);
     this.addEventListener("ts-subtitle", this.onSubtitle);
@@ -562,6 +592,12 @@ export class TailsaApp extends LitElement {
     removeEventListener("keydown", this.onKey);
     removeEventListener("click", this.onClick);
     removeEventListener("scroll", this.onScroll);
+    removeEventListener("online", this.onOnline);
+    removeEventListener("pagehide", this.onPageHide);
+    this.offLink?.();
+    this.offLink = null;
+    this.offReach?.();
+    this.offReach = this.reachApi = null;
     this.removeEventListener("ts-navigate", this.onNavigate);
     this.removeEventListener("ts-title", this.onTitle);
     this.removeEventListener("ts-subtitle", this.onSubtitle);
@@ -575,11 +611,17 @@ export class TailsaApp extends LitElement {
     document.removeEventListener("visibilitychange", this.onVisible);
     this.feed?.stop();
     this.feed = null;
-    this.clearLinkTimers();
+    this.clearBootRetry();
+    this.bootRun += 1;
+    void this.deviceReads?.flush();
+    link.end();
   }
 
   override willUpdate(changed: Map<string, unknown>) {
-    if (changed.has("api") && this.api !== null) void this.start();
+    if (changed.has("api") && this.api !== null) {
+      this.watchReach(this.api);
+      void this.start();
+    }
     if (changed.has("route")) {
       const route = this.route;
       if (route.name === "drives" || route.name === "charges") {
@@ -588,15 +630,110 @@ export class TailsaApp extends LitElement {
     }
   }
 
+  /** Follows the requests of this API: did the server answer? */
+  private watchReach(api: Api): void {
+    if (this.reachApi === api) return;
+    this.offReach?.();
+    this.reachApi = api;
+    this.offReach = api.reachability.subscribe(this.onReach);
+  }
+
   async start() {
     const api = this.api;
     if (api === null) return;
-    this.state = { kind: "loading" };
-    this.state = await boot(api);
-    if (this.state.kind === "ready") {
-      this.landing(this.state);
-      this.startLive();
+    const run = ++this.bootRun;
+    this.clearBootRetry();
+    link.begin();
+    const cache = this.cache;
+    if (this.state.kind !== "ready") {
+      this.state = { kind: "loading" };
+      // The last known state, if any, is shown at once; the server is asked behind it.
+      const cached = cache === null ? null : await this.openCache(cache, api);
+      if (run !== this.bootRun) return;
+      if (cached !== null) {
+        this.state = { kind: "ready", ...cached };
+        this.landing(this.state);
+      }
     }
+    const next = await boot(api);
+    if (run !== this.bootRun) return;
+    await this.settleBoot(run, api, next, cache);
+  }
+
+  /** Loads the device cache once, then gives back the last boot answer and refills the screens' reads. */
+  private async openCache(cache: CacheStore, api: Api): Promise<BootSnapshot | null> {
+    if (!this.cacheLoaded) {
+      await cache.load();
+      this.cacheLoaded = true;
+    }
+    this.deviceReads ??= readsSink(cache);
+    attachSink(api, this.deviceReads);
+    const snapshot = loadBoot(cache);
+    if (snapshot !== null) hydrateReads(cache, api);
+    return snapshot;
+  }
+
+  private async settleBoot(run: number, api: Api, next: BootState, cache: CacheStore | null): Promise<void> {
+    switch (next.kind) {
+      case "ready": {
+        link.report("rest", true);
+        const wasShown = this.state.kind === "ready";
+        if (cache !== null) {
+          // Another account than the one cached: nothing of it may show, so the screens start over.
+          const other = cache.scope !== null && cache.scope !== scopeOf(next.me);
+          if (other) {
+            forgetReads(api);
+            this.state = { kind: "loading" };
+          }
+          await saveBoot(cache, next);
+          if (run !== this.bootRun) return;
+          if (other) await this.updateComplete;
+        }
+        const firstBoot = !this.booted;
+        this.booted = true;
+        this.bootFailures = 0;
+        this.state = next;
+        this.landing(next);
+        this.startLive();
+        // What the screens read while the server was out of reach is old: read it again, quietly.
+        if (firstBoot && wasShown) void this.liveRefresh(null);
+        return;
+      }
+      case "login":
+        if (cache !== null) await wipe(cache, api);
+        else forgetReads(api);
+        link.end();
+        this.state = next;
+        return;
+      case "error":
+        if (this.state.kind === "ready") {
+          // The cached app stays; the banner tells, and the start is retried in the background.
+          link.report("rest", false);
+          this.scheduleBootRetry();
+        } else {
+          link.end();
+          this.state = next;
+        }
+        return;
+      default:
+        link.end();
+        this.state = next;
+    }
+  }
+
+  private scheduleBootRetry(): void {
+    const delay = START_RETRY_MS[Math.min(this.bootFailures, START_RETRY_MS.length - 1)] ?? 30_000;
+    this.bootFailures += 1;
+    this.clearBootRetry();
+    this.bootRetry = setTimeout(() => {
+      this.bootRetry = null;
+      void this.start();
+    }, delay);
+  }
+
+  private clearBootRetry(): void {
+    if (this.bootRetry !== null) clearTimeout(this.bootRetry);
+    this.bootRetry = null;
   }
 
   private startLive() {
@@ -616,55 +753,70 @@ export class TailsaApp extends LitElement {
     document.addEventListener("visibilitychange", this.onVisible);
   }
 
-  private clearLinkTimers(): void {
-    if (this.graceTimer !== null) clearTimeout(this.graceTimer);
-    if (this.restoredTimer !== null) clearTimeout(this.restoredTimer);
-    this.graceTimer = this.restoredTimer = null;
+  /** The socket opened or dropped. A drop asks the server directly: reachable over REST is still connected. */
+  private onLiveStatus(status: ConnectionStatus) {
+    const open = status === "online";
+    const dropped = this.socketOpen && !open;
+    this.socketOpen = open;
+    link.report("socket", open);
+    if (dropped) void this.probe();
   }
 
-  private onLiveStatus(status: ConnectionStatus) {
-    if (status === "online") {
-      if (this.graceTimer !== null) {
-        clearTimeout(this.graceTimer);
-        this.graceTimer = null;
-      }
-      if (this.link === "down") {
-        this.link = "restored";
-        if (this.restoredTimer !== null) clearTimeout(this.restoredTimer);
-        this.restoredTimer = setTimeout(() => {
-          this.restoredTimer = null;
-          this.link = "ok";
-        }, 2000);
-      } else {
-        this.link = "ok";
-      }
+  /** One cheap request, to know whether the server answers; a socket that claims to be open but is not gets re-opened. */
+  private async probe(): Promise<void> {
+    const api = this.api;
+    if (api === null) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const answered = await Promise.race([
+      api.info().then(
+        () => true,
+        (error: unknown) => error instanceof AuthRequiredError || (error instanceof ApiError && !isGatewayError(error.status)),
+      ),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => {
+          resolve(false);
+        }, PROBE_TIMEOUT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (this.api !== api) return;
+    link.report("rest", answered);
+    if (!answered && this.socketOpen) this.feed?.reconnect?.();
+  }
+
+  /** Every REST request says whether the server answered. */
+  private readonly onReach = (ok: boolean) => {
+    link.report("rest", ok);
+    // Requests fail while the socket says it is open: it may be dead without having noticed.
+    if (!ok && this.socketOpen) this.feed?.reconnect?.();
+  };
+
+  /** « Retry » on the banner (or the network coming back): try the server again now. */
+  private readonly onRetryLink = () => {
+    if (!this.booted) {
+      void this.start();
       return;
     }
-    if (this.restoredTimer !== null) {
-      clearTimeout(this.restoredTimer);
-      this.restoredTimer = null;
-    }
-    if (this.link === "restored") this.link = "ok";
-    if (this.link === "down" || this.graceTimer !== null) return;
-    this.graceTimer = setTimeout(() => {
-      this.graceTimer = null;
-      this.link = "down";
-    }, CONNECTION_ERROR_GRACE_MS);
-  }
-
-  private readonly onRetryLink = () => {
-    if (this.graceTimer !== null) {
-      clearTimeout(this.graceTimer);
-      this.graceTimer = null;
-    }
-    this.link = "down";
     this.feed?.reconnect?.();
+    void this.probe();
     void this.liveRefresh(null);
+  };
+
+  private readonly onOnline = () => {
+    if (!this.booted || !this.socketOpen) this.onRetryLink();
   };
 
   /** Back to a visible tab: one quiet refresh, since polling paused while hidden. */
   private readonly onVisible = () => {
-    if (!document.hidden) void this.liveRefresh(null);
+    if (document.hidden) {
+      // Last chance to save what was read: a backgrounded page may be dropped without notice.
+      void this.deviceReads?.flush();
+      return;
+    }
+    void this.liveRefresh(null);
+    if (!this.booted) return;
+    if (!this.socketOpen) this.feed?.reconnect?.();
+    void this.probe();
   };
 
   /** A pushed message for the car on screen is shown at once; the re-read follows, throttled. */
@@ -792,7 +944,12 @@ export class TailsaApp extends LitElement {
 
   /** A pull-to-refresh on a screen: open the live connection again, whatever state it is in. */
   private readonly onReconnect = () => {
+    if (!this.booted) void this.start();
     this.feed?.reconnect?.();
+  };
+
+  private readonly onPageHide = () => {
+    void this.deviceReads?.flush();
   };
 
   private readonly onCar = (event: Event) => {
@@ -818,10 +975,19 @@ export class TailsaApp extends LitElement {
   };
 
   private readonly onAuthRequired = () => {
-    // Sign-out or lost session: what the screens remembered must not show to the next user.
-    if (this.api !== null) forgetReads(this.api);
+    // Sign-out or lost session: what the screens remembered, in memory and on the device, must not
+    // show to the next user.
+    if (this.api !== null) {
+      if (this.cache !== null) void wipe(this.cache, this.api);
+      else forgetReads(this.api);
+    }
     this.feed?.stop();
     this.feed = null;
+    this.bootRun += 1;
+    this.booted = false;
+    this.socketOpen = false;
+    this.clearBootRetry();
+    link.end();
     this.state = { kind: "login", totp_required: true };
     void this.refreshLoginTotpFlag();
   };
@@ -868,9 +1034,12 @@ export class TailsaApp extends LitElement {
   override render() {
     return html`
       <a class="skip-link" href="#contenu" @click=${this.skipToMain}>${t("nav.skip")}</a>
-      <header>${this.header()}</header>
-      ${this.mobileBar()}
-      ${this.linkBanner()}${this.compatBanner()}
+      <div class="top">
+        <header>${this.header()}</header>
+        ${this.mobileBar()}
+        ${this.linkBanner()}
+      </div>
+      ${this.compatBanner()}
       <main id="contenu" tabindex="-1">
         ${this.crumb()}${this.flash === "" ? nothing : html`<p class="flash notice" role="status">${this.flash}</p>`}${this.body()}
       </main>
@@ -884,18 +1053,27 @@ export class TailsaApp extends LitElement {
     return warning === undefined ? nothing : html`<p class="compat-banner" role="status">${warning}</p>`;
   }
 
+  /**
+   * The server connection, small, under the top bar (which keeps the notch inset): « Reconnecting »
+   * while it is being established or re-established, red with a retry button once it failed
+   * (after the grace timeout; retries go on behind it), « restored » for a moment after.
+   */
   private linkBanner(): TemplateResult | typeof nothing {
-    if (this.state.kind !== "ready" || this.link === "ok") return nothing;
-    if (this.link === "restored") {
-      return html`<div class="link-banner ok" role="status">${t("connection.restored")}</div>`;
+    if (this.state.kind !== "ready" && this.state.kind !== "setup") return nothing;
+    if (link.restored) return html`<div class="link-banner ok" role="status">${t("connection.restored")}</div>`;
+    if (link.phase === "connecting") {
+      return html`<div class="link-banner connecting" role="status" aria-live="polite">${t("connection.connecting")}</div>`;
     }
-    return html`<div class="link-banner" role="alert">
-      <div class="copy">
-        <span>${t("connection.offline")}</span>
-        <span class="sub">${t("connection.retrying")}</span>
-      </div>
-      <button type="button" @click=${this.onRetryLink}>${t("connection.retry")}</button>
-    </div>`;
+    if (link.phase === "failed") {
+      return html`<div class="link-banner failed" role="alert">
+        <div class="copy">
+          <span>${t("connection.offline")}</span>
+          <span class="sub">${t("connection.retrying")}</span>
+        </div>
+        <button type="button" @click=${this.onRetryLink}>${t("connection.retry")}</button>
+      </div>`;
+    }
+    return nothing;
   }
 
   private vehicleOf(route: Route): number | null {

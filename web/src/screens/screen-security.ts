@@ -211,7 +211,7 @@ export abstract class SecurityScreen extends Screen {
         ${input("password", t("sec.new"), "new-password")}
         ${input("confirm", t("sec.confirm"), "new-password")}
         <p class="hint muted">${t("sec.othersOut")}</p>
-        <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("sec.change")}</button></div>
+        <div class="actions"><button type="submit" ?disabled=${this.locked}>${t("sec.change")}</button></div>
       </form>`,
     );
   }
@@ -229,15 +229,15 @@ export abstract class SecurityScreen extends Screen {
         <p>${t("setup.key")} <code>${this.totp.grouped}</code></p>
         ${field({ id: "code", label: t("sec.codeShown"), value: "", required: true, maxlength: 8, autocomplete: "one-time-code", error: this.errors.code })}
         <div class="actions">
-          <button type="submit" class="primary" ?disabled=${this.busy}>${t("setup.verify")}</button>
-          <button type="button" ?disabled=${this.busy} @click=${() => (this.totp = null)}>${t("common.cancel")}</button>
+          <button type="submit" class="primary" ?disabled=${this.locked}>${t("setup.verify")}</button>
+          <button type="button" ?disabled=${this.locked} @click=${() => (this.totp = null)}>${t("common.cancel")}</button>
         </div>
       </form>`;
     } else if (!sec.totp_enabled) {
       body = html`<p class="muted">${t("sec.totpOff")}</p>
-        <button type="button" ?disabled=${this.busy} @click=${this.onTotpStart}>${t("sec.enableTotp")}</button>`;
+        <button type="button" ?disabled=${this.locked} @click=${this.onTotpStart}>${t("sec.enableTotp")}</button>`;
     } else {
-      body = html`<button type="button" ?disabled=${this.busy} @click=${this.onTotpChange}>${t("sec.changeApp")}</button>`;
+      body = html`<button type="button" ?disabled=${this.locked} @click=${this.onTotpChange}>${t("sec.changeApp")}</button>`;
     }
     const fold = this.fold("totp", "shield-check", t("sec.totp"), body, {
       text: sec.totp_enabled ? t("profile.totpOn") : t("profile.totpOff"),
@@ -253,7 +253,7 @@ export abstract class SecurityScreen extends Screen {
       t("sec.passkeys"),
       html`<p class="muted">${t("sec.passkeysText")}</p>
         ${passkeysSupported()
-          ? html`<button type="button" ?disabled=${this.busy} @click=${this.onPasskey}>${t("sec.addPasskey")}</button>`
+          ? html`<button type="button" ?disabled=${this.locked} @click=${this.onPasskey}>${t("sec.addPasskey")}</button>`
           : html`<p>${t("sec.noPasskey")}</p>`}`,
     );
   }
@@ -272,7 +272,7 @@ export abstract class SecurityScreen extends Screen {
                 <span class="what"
                   ><strong>${label}</strong><small>${t("sec.lastUsed", formatDateTime(d.last_used), formatDateTime(d.expires))}</small></span
                 >
-                <button type="button" class="danger" aria-label=${t("sec.forget", label)} ?disabled=${this.busy}
+                <button type="button" class="danger" aria-label=${t("sec.forget", label)} ?disabled=${this.locked}
                   @click=${(e: Event) => {
                     this.ask(e, {
                       title: t("sec.forgetTitle"),
@@ -300,7 +300,7 @@ export abstract class SecurityScreen extends Screen {
             <span class="what"><strong>${s.username}${s.current ? t("sec.thisSession") : ""}</strong><small>${t("sec.lastSeen")} ${formatDateTime(s.last_seen)}</small></span>
             ${s.current
               ? nothing
-              : html`<button type="button" class="danger" aria-label=${t("sec.closeMessage", s.username)} ?disabled=${this.busy}
+              : html`<button type="button" class="danger" aria-label=${t("sec.closeMessage", s.username)} ?disabled=${this.locked}
                   @click=${(e: Event) => {
                     this.ask(e, {
                       title: t("sec.closeTitle"),
@@ -332,7 +332,7 @@ export abstract class SecurityScreen extends Screen {
                 ></span
               >
               ${tok.active && sec.admin
-                ? html`<button type="button" class="danger" aria-label=${t("sec.revoke", tok.name)} ?disabled=${this.busy}
+                ? html`<button type="button" class="danger" aria-label=${t("sec.revoke", tok.name)} ?disabled=${this.locked}
                     @click=${(e: Event) => {
                       this.ask(e, {
                         title: t("sec.revokeTitle"),
@@ -359,7 +359,7 @@ export abstract class SecurityScreen extends Screen {
                 )}
               </fieldset>
               ${field({ id: "token-days", label: t("sec.expiresAfter"), unit: t("sec.days"), type: "number", value: "", hint: t("sec.never") })}
-              <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("sec.createToken")}</button></div>
+              <div class="actions"><button type="submit" ?disabled=${this.locked}>${t("sec.createToken")}</button></div>
             </form>`
           : nothing}`,
       { text: String(sec.tokens.filter((tok) => tok.active).length) },

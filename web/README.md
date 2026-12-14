@@ -100,8 +100,34 @@ no longer looks like production.
 - Accessibility baseline: native controls, label and control in the same shadow root, visible focus,
   44 px touch targets, `prefers-reduced-motion`, layouts from 360 px wide.
 - The service worker (`sw/service-worker.js`, emitted as `dist/sw.js`) caches only the app shell, the
-  hashed assets and the icons, so the app installs and opens offline. API responses and map tiles are
-  never cached. Push notifications are sent by the server (ntfy or webhook), not by Web Push.
+  entry files of the build (precached from `index.html`, `scripts/precache.ts`), the hashed assets and
+  the icons, so the app installs and opens at once, online or not: the shell is served from the cache
+  and refreshed behind it (a release shows on the next open). API responses and map tiles are never
+  cached by it. Push notifications are sent by the server (ntfy or webhook), not by Web Push.
+- Cache-first start and connection state (`src/app/cache.ts`, `src/lib/cache-store.ts`,
+  `src/app/link.ts`). The app opens on what it last read: the last boot answer (user, cars, server info;
+  without CSRF token, VIN or positions) and each screen's last read (`src/screens/reads.ts`, the
+  summary and location of the overview kept up to date by live pushes) are kept in **IndexedDB**
+  (database `tailsa-cache`; async, structured values, room for the readings; localStorage stays for
+  small preferences). Entries older than 7 days are dropped. The cache is bound to one account and
+  emptied on sign-out and on a lost session (a different account signing in on the device starts from
+  nothing). Then the server is asked behind it and fresh data replaces the cached one. A blocked or
+  full IndexedDB only means no persistent cache.
+  The connection (`LinkMonitor`) is *connected* while the live socket is open **or** the last REST
+  request reached the server (a gateway 502/503/504 or a failed request does not count). It starts
+  *connecting* when the app opens; without a connection after 10 s (`CONNECTION_ERROR_GRACE_MS`) it is
+  *failed*, never earlier (no error for a blip on open). Retries go on behind the banner: the start
+  is retried after 5, 10, 20, then every 30 s, the live feed backs off by itself, and « Réessayer »,
+  the network coming back, the page returning to the foreground or a pull-to-refresh try at once. A
+  socket drop, or requests failing while the socket claims to be open, asks the server; the same
+  states apply later in the session.
+  The banner sits under the top bar (which keeps the notch inset) and stays with it when scrolling:
+  neutral « Reconnexion au serveur… » (`role="status"`) while connecting, red
+  (`--ts-danger` / `--ts-on-danger`, `role="alert"`) « Impossible de joindre le serveur… » with a retry
+  button once failed (it stays red while retrying), « Connexion rétablie » for 2 s after a failure,
+  nothing otherwise. Until connected, the vehicle commands (controls page, overview quick buttons, the
+  wake of pull-to-refresh) and every write button (`Screen.locked`, `perform()`) are disabled; reading
+  and navigating stay usable.
 
 ## Release
 

@@ -49,7 +49,7 @@ export class ScreenChargeNew extends Screen {
         ${field({ id: "cost", label: t("chargeNew.cost"), unit: "€", type: "number", step: "0.01", min: 0, value: "", error: errors.cost, hint: t("chargeNew.costHint") })}
         ${field({ id: "note", label: t("chargeNew.note"), type: "textarea", value: "", error: errors.note, maxlength: 2000 })}
         <div class="actions">
-          <button type="submit" class="primary" ?disabled=${this.busy}>${t("chargeNew.save")}</button>
+          <button type="submit" class="primary" ?disabled=${this.locked}>${t("chargeNew.save")}</button>
           <a class="button" href=${href(listRoute("charges", this.vehicle))}>${t("common.cancel")}</a>
         </div>
       </form>

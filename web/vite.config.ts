@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from "vite";
 import { readFileSync } from "node:fs";
 import { tokensCss } from "./src/theme/tokens.ts";
+import { precacheList } from "./scripts/precache.ts";
 import { versionInfo } from "./scripts/version.ts";
 
 const TOKENS_ID = "virtual:tailsa-tokens.css";
@@ -36,20 +37,27 @@ function version(): Plugin {
 
 /**
  * Emits dist/sw.js from sw/service-worker.js. The cache name carries the package
- * version and the revision, so every release replaces the previous cache.
+ * version and the revision, so every release replaces the previous cache, and the precache list
+ * names the entry files of this build (see scripts/precache.ts).
  */
 function serviceWorker(): Plugin {
   return {
     name: "tailsa-service-worker",
     apply: "build",
-    generateBundle() {
+    // After Vite has emitted index.html, whose script and stylesheet the worker precaches.
+    enforce: "post",
+    generateBundle(_options, bundle) {
       const pkg = JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8")) as { version: string };
       const revision = (process.env["TAILSA_REVISION"] ?? "dev").slice(0, 12).replace(/[^0-9A-Za-z.-]/g, "");
       const stamp = revision === "dev" ? String(Date.now()) : revision;
-      const source = readFileSync(new URL("sw/service-worker.js", import.meta.url), "utf8").replace(
-        "__TAILSA_CACHE__",
-        `tailsa-${pkg.version}-${stamp}`,
-      );
+      const index = bundle["index.html"];
+      const html = index?.type === "asset" ? String(index.source) : "";
+      const precache = precacheList(html, Object.keys(bundle));
+      const template = readFileSync(new URL("sw/service-worker.js", import.meta.url), "utf8");
+      const source = template
+        .replace('const CACHE = "__TAILSA_CACHE__";', `const CACHE = "tailsa-${pkg.version}-${stamp}";`)
+        .replace("/*__TAILSA_PRECACHE__*/ []", JSON.stringify(precache));
+      if (source === template || !source.includes(`tailsa-${pkg.version}-${stamp}`)) throw new Error("service worker template not filled");
       this.emitFile({ type: "asset", fileName: "sw.js", source });
     },
   };

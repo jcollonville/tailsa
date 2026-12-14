@@ -289,7 +289,7 @@ export class ScreenControls extends Screen {
         <input class="pick" type="checkbox" id=${`pick-${control.id}`} .checked=${on} @change=${() => { this.toggleShown(control.id); }} />
       </div>`;
     }
-    const disabled = !state.available || this.busy;
+    const disabled = !state.available || this.locked;
     const sending = this.pending === control.id;
     const fresh = freshness(control, state, this.sentAt[control.id]);
     const note = freshnessNote(fresh);
@@ -385,7 +385,7 @@ export class ScreenControls extends Screen {
 
   private async send(id: ControlId, command: CommandName, value?: number) {
     const api = this.api;
-    if (api === null || this.busy) return;
+    if (api === null || this.busy || this.offline) return;
     this.pending = id;
     this.busy = true;
     this.toast = { tone: "pending", text: t("controls.toast.sending") };

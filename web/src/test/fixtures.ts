@@ -370,6 +370,7 @@ const page = <T>(data: T[]) => ({ data, page: 1, per_page: 50, total: data.lengt
 /** Fake API answering from the fixtures; override any method per test. */
 export function fakeApi(overrides: Partial<Api> = {}): Api {
   const api = {
+    reachability: { subscribe: () => () => undefined },
     raw: { client: undefined as never, fetch: () => Promise.reject(new Error("raw not used")) },
     info: () => Promise.resolve(info),
     setup: () => Promise.resolve(null),

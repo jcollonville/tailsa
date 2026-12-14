@@ -1,9 +1,27 @@
 import type { Pushed } from "../lib/live-patch.js";
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type ReactiveController, type ReactiveControllerHost, type TemplateResult } from "lit";
 import { ApiError, AuthRequiredError, type Api } from "../api/client.js";
 import { LocaleController, t } from "../i18n/i18n.js";
 import { shared } from "../theme/shared.js";
+import { link } from "../app/link.js";
 import { forgetReads, remember, remembered } from "./reads.js";
+
+/** Re-renders its host whenever the server connection (`app/link.ts`) changes. */
+class LinkController implements ReactiveController {
+  private off: (() => void) | null = null;
+  constructor(private readonly host: ReactiveControllerHost) {
+    host.addController(this);
+  }
+  hostConnected(): void {
+    this.off ??= link.subscribe(() => {
+      this.host.requestUpdate();
+    });
+  }
+  hostDisconnected(): void {
+    this.off?.();
+    this.off = null;
+  }
+}
 
 export type Load<T> = { state: "loading" } | { state: "ready"; data: T } | { state: "error"; message: string };
 
@@ -227,19 +245,31 @@ export abstract class Screen extends LitElement {
   constructor() {
     super();
     new LocaleController(this);
+    new LinkController(this);
     this.api = null;
     this.liveError = "";
     this.notice = "";
     this.busy = false;
   }
 
+  /** The server is not connected (opening, dropped or unreachable): commands and writes wait. */
+  protected get offline(): boolean {
+    return !link.connected;
+  }
+
+  /** Write controls are inactive: a write is running, or there is no connection to send it on. */
+  protected get locked(): boolean {
+    return this.busy || this.offline;
+  }
+
   /**
    * Run a write. Returns null when it worked (and sets `notice`), or the French error text.
-   * A missing session sends the shell to the login screen.
+   * Not connected: nothing is sent. A missing session sends the shell to the login screen.
    */
   protected async perform(work: (api: Api) => Promise<unknown>, success: string): Promise<string | null> {
     const api = this.api;
     if (api === null || this.busy) return t("common.busy");
+    if (this.offline) return t("common.writeOffline");
     this.busy = true;
     this.notice = "";
     try {

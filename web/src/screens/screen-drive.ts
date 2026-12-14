@@ -299,14 +299,14 @@ export class ScreenDrive extends Screen {
           ${this.formError ? html`<p class="form-alert" role="alert" tabindex="-1">${this.formError}</p>` : nothing}
           ${field({ id: "tag", label: t("drive.tag"), value: drive.tag ?? "", error: errors.tag, maxlength: 80, hint: t("drive.tagHint") })}
           ${field({ id: "note", label: t("drive.note"), type: "textarea", value: drive.note ?? "", error: errors.note, maxlength: MAX_TEXT })}
-          <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>${t("drive.save")}</button></div>
+          <div class="actions"><button type="submit" class="primary" ?disabled=${this.locked}>${t("drive.save")}</button></div>
         </form>
       </details>
       <details class="card fold">
         <summary><span class="tile" aria-hidden="true">${icon("sliders")}</span><h2 id="tools-title">${t("drive.tools")}</h2></summary>
         <div class="stack">
           <div class="actions">
-            <button type="button" ?disabled=${this.busy} @click=${this.onRecompute}>${t("drive.recompute")}</button>
+            <button type="button" ?disabled=${this.locked} @click=${this.onRecompute}>${t("drive.recompute")}</button>
           </div>
           <form class="edit" id="split-form" novalidate @submit=${this.onSplit} aria-labelledby="split-title">
             <h3 id="split-title">${t("drive.splitTitle")}</h3>
@@ -318,10 +318,10 @@ export class ScreenDrive extends Screen {
               error: errors["split-at"],
               hint: t("drive.splitHint"),
             })}
-            <div class="actions"><button type="submit" ?disabled=${this.busy}>${t("drive.split")}</button></div>
+            <div class="actions"><button type="submit" ?disabled=${this.locked}>${t("drive.split")}</button></div>
           </form>
           <div class="actions">
-            <button type="button" class="danger" ?disabled=${this.busy}
+            <button type="button" class="danger" ?disabled=${this.locked}
               @click=${(event: Event) => {
                 this.ask(event, {
                   title: t("drive.trashTitle"),
@@ -332,7 +332,7 @@ export class ScreenDrive extends Screen {
                 });
               }}>${t("drive.trash")}</button>
             ${admin
-              ? html`<button type="button" class="danger" ?disabled=${this.busy}
+              ? html`<button type="button" class="danger" ?disabled=${this.locked}
                   @click=${(event: Event) => {
                     this.ask(event, {
                       title: t("drive.purgeTitle"),
@@ -456,7 +456,7 @@ export class ScreenDrive extends Screen {
       ${this.statusRegion()}
       <p>${t("drive.trashedText", label)}</p>
       <div class="actions">
-        <button type="button" class="primary" ?disabled=${this.busy} @click=${this.onRestore}>${t("drive.restore", label)}</button>
+        <button type="button" class="primary" ?disabled=${this.locked} @click=${this.onRestore}>${t("drive.restore", label)}</button>
         <a class="button" href=${href(listRoute("drives", this.vehicle))}>${t("drive.all")}</a>
       </div>
     </div>`;

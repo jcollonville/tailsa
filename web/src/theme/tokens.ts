@@ -15,6 +15,8 @@ export const themes = {
     success: "#0f7a43",
     warning: "#8a5300",
     danger: "#c0302b",
+    /** Text on a `danger` background (the connection error banner). */
+    "on-danger": "#ffffff",
     /** Climate button when the climate is running. */
     climate: "#0b5cad",
     "control-border": "#80858f",
@@ -47,6 +49,7 @@ export const themes = {
     success: "#4ade80",
     warning: "#fbbf24",
     danger: "#ff7b76",
+    "on-danger": "#16181d",
     climate: "#6cb6ff",
     "control-border": "#80858f",
     focus: "#a9abff",
@@ -81,6 +84,7 @@ export const TEXT_PAIRS: readonly (readonly [TokenName, TokenName])[] = [
   ["success", "surface"],
   ["warning", "surface"],
   ["danger", "surface"],
+  ["on-danger", "danger"],
   ["chart-1", "surface"],
   ["chart-2", "surface"],
   ["chart-3", "surface"],

@@ -19,6 +19,15 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   the stored state. A viewer, or a server without key, just gets the reload.
 
 ### Changed
+- Web: a failed automatic refresh no longer shows « La mise à jour automatique a échoué… » on the
+  screen; the connection banner is the only report. The banner now also appears when a background
+  read fails while the live socket still says it is open, when the device goes offline, and (through
+  a check of the server every 30 s) on pages that do not re-read by themselves, such as a finished
+  trip or charge.
+- Web: offline, the trips and charges lists (including pages loaded by scrolling), trip and charge
+  details and the three stats periods are readable from the cache; the first pages, the stats and the
+  newest details are read ahead after a successful start. The car image is kept by the service worker
+  and shown offline. No server change, no migration.
 - Web: cache-first start. The app opens on the last known state kept in IndexedDB (last boot answer
   and each screen's last read, bound to the account, 7 days at most, emptied on sign-out and on a
   lost session; no CSRF token, VIN or position in the boot answer) and refreshes behind it. A banner

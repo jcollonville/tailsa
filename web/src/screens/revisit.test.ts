@@ -74,14 +74,14 @@ describe("revisiting a page", () => {
     expect(again.root.textContent).toContain("Travail");
   });
 
-  it("keeps the old reading and says so when the new read fails", async () => {
+  it("keeps the old reading, without a refresh error notice, when the new read fails", async () => {
     const { api, fail } = slowLocation(where("Maison"));
     (await visit("screen-location", { api, vehicle: 1 })).el.remove();
     const again = await visit("screen-location", { api, vehicle: 1 });
     fail(new Error("offline"));
     await settle(again.el);
     expect(again.root.textContent).toContain("Maison");
-    expect(again.root.querySelector(".notice.alert")).not.toBeNull();
+    expect(again.root.querySelector(".notice.alert")).toBeNull();
   });
 
   it("does not leak a reading to another car", async () => {

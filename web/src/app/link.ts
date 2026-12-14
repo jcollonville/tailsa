@@ -6,7 +6,10 @@
  *       └──────────(a source is healthy)───┴──────────────────────────────┘
  *
  * Two sources report: the live `socket` (open or not) and the `rest` API (the last request
- * reached the server or not). The link is healthy while either one is. A fresh app starts in
+ * reached the server or not). The link is healthy while the socket is open or REST answered, **unless
+ * the last REST request failed**: a background read that could not reach the server means the data
+ * is not being refreshed, whatever the socket says (a socket can stay open while the server behind
+ * it is gone, or the proxy answers for it). Only a REST answer clears that. A fresh app starts in
  * `connecting` (`begin`); the error (`failed`) shows only once the grace timeout has passed
  * without any healthy source, never for a blip on open. Retries go on in the background after a
  * failure (the live feed backs off, the shell retries its start), so `failed` ends by itself and
@@ -35,6 +38,8 @@ export class LinkMonitor {
   restored = false;
   private watching = false;
   private readonly healthy: Record<LinkSource, boolean> = { socket: false, rest: false };
+  /** The last REST request failed and no REST answer came since. */
+  private restFailed = false;
   private grace: ReturnType<typeof setTimeout> | null = null;
   private restoredTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly listeners = new Set<() => void>();
@@ -63,6 +68,7 @@ export class LinkMonitor {
     if (this.watching) return;
     this.watching = true;
     this.healthy.socket = this.healthy.rest = false;
+    this.restFailed = false;
     this.enter("connecting");
   }
 
@@ -70,6 +76,7 @@ export class LinkMonitor {
   end(): void {
     this.watching = false;
     this.healthy.socket = this.healthy.rest = false;
+    this.restFailed = false;
     this.clearTimers();
     this.restored = false;
     this.enter("connected");
@@ -78,7 +85,8 @@ export class LinkMonitor {
   report(source: LinkSource, ok: boolean): void {
     if (!this.watching) return;
     this.healthy[source] = ok;
-    if (this.healthy.socket || this.healthy.rest) {
+    if (source === "rest") this.restFailed = !ok;
+    if (!this.restFailed && (this.healthy.socket || this.healthy.rest)) {
       // Already connected: nothing to change (a running « restored » notice keeps its time).
       if (this.phase !== "connected") this.enter("connected", this.phase === "failed");
     } else if (this.phase === "connected") {

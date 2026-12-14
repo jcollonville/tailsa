@@ -1,5 +1,5 @@
 import type { Pushed } from "../lib/live-patch.js";
-import { LitElement, css, html, nothing, type ReactiveController, type ReactiveControllerHost, type TemplateResult } from "lit";
+import { LitElement, css, html, type ReactiveController, type ReactiveControllerHost, type TemplateResult } from "lit";
 import { ApiError, AuthRequiredError, type Api } from "../api/client.js";
 import { LocaleController, t } from "../i18n/i18n.js";
 import { shared } from "../theme/shared.js";
@@ -230,14 +230,11 @@ export abstract class Screen extends LitElement {
 
   static override properties = {
     api: { attribute: false },
-    liveError: { state: true },
     notice: { state: true },
     busy: { state: true },
   };
 
   declare api: Api | null;
-  /** Error of the last live update while older data stays on screen. */
-  declare liveError: string;
   /** Result of the last action, read out by the screen's role="status" region. */
   declare notice: string;
   declare busy: boolean;
@@ -247,7 +244,6 @@ export abstract class Screen extends LitElement {
     new LocaleController(this);
     new LinkController(this);
     this.api = null;
-    this.liveError = "";
     this.notice = "";
     this.busy = false;
   }
@@ -319,21 +315,18 @@ export abstract class Screen extends LitElement {
   /**
    * What to show after a refresh. A quiet refresh never replaces shown data with an error and
    * keeps the very same error object when the message did not change, so a `role="alert"`
-   * is only announced again when its text changes.
+   * is only announced again when its text changes. A failed quiet refresh shows nothing on the
+   * screen: the connection banner reports it.
    */
   protected settle<T>(previous: Load<T>, next: Load<T>, quiet: boolean): Load<T> {
     if (next.state !== "error") {
-      this.liveError = "";
-      return next;
+        return next;
     }
     if (!quiet) {
-      this.liveError = "";
-      return next;
+        return next;
     }
-    if (previous.state === "ready") {
-      this.liveError = t("common.liveFailed", next.message);
-      return previous;
-    }
+    // The connection banner is the one place that reports a failed refresh: no notice on the screen.
+    if (previous.state === "ready") return previous;
     return previous.state === "error" && previous.message === next.message ? previous : next;
   }
 
@@ -376,6 +369,6 @@ export abstract class Screen extends LitElement {
   protected show<T>(load: Load<T>, title: string, view: (data: T) => TemplateResult): TemplateResult {
     if (load.state === "loading") return html`<h1>${title}</h1><p class="loading" role="status">${t("common.loading")}</p>`;
     if (load.state === "error") return html`<h1>${title}</h1><p class="notice alert" role="alert">${load.message}</p>`;
-    return html`${this.liveError === "" ? nothing : html`<p class="notice alert" role="alert">${this.liveError}</p>`}${view(load.data)}`;
+    return view(load.data);
   }
 }

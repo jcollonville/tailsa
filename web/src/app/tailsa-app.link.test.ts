@@ -287,7 +287,8 @@ describe("<tailsa-app> connection state during the session", () => {
     notify(false);
     await flush(app.el);
     expect(app.reconnect).toHaveBeenCalledOnce();
-    expect(banner(app.el)).toBeNull();
+    // The read did not reach the server: the banner says so even though the socket claims to be open.
+    expect(bannerText(app.el)).toBe("Reconnexion au serveur…");
   });
 
   it("probes again and re-opens a dead socket when the page comes back to the foreground", async () => {

@@ -100,10 +100,27 @@ describe("LinkMonitor", () => {
     expect(link.phase).toBe("connecting");
   });
 
-  it("ignores a REST failure while the socket is open", () => {
+  it("leaves connected when REST fails even while the socket is open: the reads did not reach the server", () => {
     link.begin();
     link.report("socket", true);
     link.report("rest", false);
+    expect(link.phase).toBe("connecting");
+    vi.advanceTimersByTime(GRACE);
+    expect(link.phase).toBe("failed");
+  });
+
+  it("does not let the socket opening again clear a REST failure; a REST answer does", () => {
+    link.begin();
+    link.report("rest", false);
+    link.report("socket", true);
+    expect(link.phase).toBe("connecting");
+    link.report("rest", true);
+    expect(link.phase).toBe("connected");
+  });
+
+  it("is connected when the socket is open and REST has not failed", () => {
+    link.begin();
+    link.report("socket", true);
     expect(link.phase).toBe("connected");
   });
 

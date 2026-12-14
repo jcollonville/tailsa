@@ -9,6 +9,7 @@ import { dayKey, dayLabel, fmt } from "../lib/format.js";
 import { t } from "../i18n/i18n.js";
 import { chargeTotalFacts, driveTotalFacts } from "../lib/describe.js";
 import { Screen, dayEnd, dayStart, localTimeZone, type Load, type RefreshOptions } from "./common.js";
+import { remember } from "./reads.js";
 
 type ListData = {
   totals: DriveList["totals"] | ChargeList["totals"];
@@ -440,14 +441,16 @@ export class ScreenList extends Screen {
         if (load.state === "error") this.loadMoreError = t("list.loadMoreFailed");
         return;
       }
-      this.load = {
-        state: "ready",
-        data: {
-          totals: listing.data.totals,
-          items: [...listing.data.items, ...load.data.items],
-          next: load.data.next ?? null,
-        },
+      const merged: ListData = {
+        totals: listing.data.totals,
+        items: [...listing.data.items, ...load.data.items],
+        next: load.data.next ?? null,
       };
+      this.load = { state: "ready", data: merged };
+      // The pages loaded so far are kept for the next visit and for an offline open, not only the first one.
+      if (this.api !== null) {
+        remember(this.api, `${route.name}:${href({ ...route, before: null, beforeId: null })}`, merged);
+      }
     } finally {
       if (epoch === this.#listEpoch) this.loadingMore = false;
     }

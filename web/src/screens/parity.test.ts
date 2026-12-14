@@ -66,7 +66,7 @@ describe("live refresh in place", () => {
     expect(root.querySelector(".hero")).toBe(hero);
   });
 
-  it("keeps the data and announces an error only when its text changes", async () => {
+  it("keeps the data and shows no refresh error notice: the connection banner reports it", async () => {
     let fail: string | null = null;
     const api = fakeApi({
       summary: (id) => (fail === null ? fakeApi().summary(id) : Promise.reject(new ApiError(503, fail))),
@@ -75,18 +75,9 @@ describe("live refresh in place", () => {
     fail = "down";
     await el.refresh({ quiet: true });
     await settleEl(el);
-    const alert = root.querySelector("[role=alert]");
-    expect(alert?.textContent).toContain("La mise à jour automatique a échoué");
-    expect(root.querySelector("section.car")).not.toBeNull();
-    const text = alert?.textContent;
-    await el.refresh({ quiet: true });
-    await settleEl(el);
-    expect(root.querySelector("[role=alert]")).toBe(alert);
-    expect(root.querySelector("[role=alert]")?.textContent).toBe(text);
-    fail = null;
-    await el.refresh({ quiet: true });
-    await settleEl(el);
     expect(root.querySelector("[role=alert]")).toBeNull();
+    expect(root.textContent).not.toContain("mise à jour automatique");
+    expect(root.querySelector("section.car")).not.toBeNull();
   });
 
   it("keeps the same error node when a screen that failed fails the same way", async () => {

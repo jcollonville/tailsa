@@ -63,7 +63,6 @@ export const fr = {
   // Shared screen text and errors
   "common.loading": "Chargement…",
   "common.busy": "Patientez, une action est en cours.",
-  "common.liveFailed": (message: string) => `La mise à jour automatique a échoué. ${message}`,
   "common.err404": "Cette page n'existe pas ou a été supprimée.",
   "common.err403": "Vous n'avez pas accès à cette voiture.",
   "common.errStatus": (status: number) => `Le serveur a répondu par une erreur (${String(status)}).`,

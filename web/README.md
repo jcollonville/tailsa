@@ -114,7 +114,12 @@ no longer looks like production.
   nothing). Then the server is asked behind it and fresh data replaces the cached one. A blocked or
   full IndexedDB only means no persistent cache.
   The connection (`LinkMonitor`) is *connected* while the live socket is open **or** the last REST
-  request reached the server (a gateway 502/503/504 or a failed request does not count). It starts
+  request reached the server (a gateway 502/503/504 or a failed request does not count), **unless the
+  last REST request failed**: a background read that could not reach the server means the data is not
+  refreshed, whatever the socket says, and only a REST answer clears that. A failed quiet refresh shows
+  no notice on the screen: the banner is the only report. While shown, the shell asks the server every
+  30 s (`/api/v1/info`), so a page that does not re-read by itself (a finished trip or charge) also
+  notices; the device going offline (`offline` event) marks the link down at once. It starts
   *connecting* when the app opens; without a connection after 10 s (`CONNECTION_ERROR_GRACE_MS`) it is
   *failed*, never earlier (no error for a blip on open). Retries go on behind the banner: the start
   is retried after 5, 10, 20, then every 30 s, the live feed backs off by itself, and « Réessayer »,
@@ -128,6 +133,17 @@ no longer looks like production.
   nothing otherwise. Until connected, the vehicle commands (controls page, overview quick buttons, the
   wake of pull-to-refresh) and every write button (`Screen.locked`, `perform()`) are disabled; reading
   and navigating stay usable.
+- Offline base data and car image. After a successful start the app reads ahead, in the background,
+  the first page of the trips and of the charges, the three stats periods and the details of the 10
+  newest trips and charges of each car (`src/app/prefetch.ts`), so those pages open offline even if
+  never visited; every page visited is kept as before, and the pages loaded by scrolling a list are
+  kept too. The caps stay: 60 reads in memory, 100 entries on the device (oldest evicted, the boot
+  answer pinned), 7 days. The car renders (`/api/v1/vehicles/{id}/car.png`, same origin, allowed by
+  `img-src 'self'`) are kept by the service worker in their own cache `tailsa-car-images`, cache
+  first and refreshed behind, so the car shows offline and when the server is down; the cache survives
+  a release and is deleted on sign-out, on a lost session and when another account signs in
+  (`src/app/car-images.ts`). Map tiles (OpenFreeMap through the logger's proxy) are not cached: offline
+  the trip and charge maps show their « map unavailable » fallback, the figures and curves stay.
 
 ## Release
 

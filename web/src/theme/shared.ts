@@ -476,6 +476,46 @@ export const shared = css`
     color: var(--ts-text);
     box-shadow: var(--ts-shadow-1);
   }
+  /* Loading: a spinner centered in the space the content will take (components/loader.ts). */
+  .loader {
+    display: grid;
+    place-items: center;
+    min-height: 60vh;
+  }
+  .loader.inline {
+    min-height: 0;
+    padding: var(--ts-space-4) 0;
+  }
+  .spinner {
+    display: block;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 3px solid var(--ts-surface-2);
+    border-top-color: var(--ts-accent);
+    animation: ts-spin 0.8s linear infinite;
+  }
+  .loader.inline .spinner {
+    width: 24px;
+    height: 24px;
+    border-width: 2.5px;
+  }
+  @keyframes ts-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  /* Reduced motion: the global rule below stops the turn; a slow fade still says "working". */
+  @media (prefers-reduced-motion: reduce) {
+    .spinner {
+      animation: ts-pulse 1.6s ease-in-out infinite !important;
+    }
+  }
+  @keyframes ts-pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -487,6 +527,10 @@ export const shared = css`
     }
   }
   @media (forced-colors: active) {
+    .spinner {
+      border-color: CanvasText;
+      border-top-color: Highlight;
+    }
     button,
     .button {
       border: 1px solid ButtonText;

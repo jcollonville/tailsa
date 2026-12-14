@@ -19,6 +19,9 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   the stored state. A viewer, or a server without key, just gets the reload.
 
 ### Changed
+- Web: loading shows a centered spinner instead of the « Chargement… » line (app start, first load of
+  a screen, end of the account setup), and a small one below a list loading its next page. The text
+  stays for screen readers (`role="status"`). Reduced motion: a slow fade instead of the turn.
 - Web: when the connection comes back after an outage, and on every pull-to-refresh, the screen
   shown reads all its data again from the server, bypassing the HTTP cache (`cache: "no-store"`).
   On the overview this includes the controls state, which a quiet refresh skipped; a list is read

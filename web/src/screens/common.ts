@@ -28,6 +28,11 @@ export type Load<T> = { state: "loading" } | { state: "ready"; data: T } | { sta
 /** `quiet`: a live update. Keep what is shown (focus, scroll), no "Chargement…", no title announcement. */
 export interface RefreshOptions {
   quiet?: boolean;
+  /**
+   * The link came back, or the user pulled to refresh: read everything the screen shows again from
+   * the server, including what a quiet live update leaves alone. Shown data stays until the answer.
+   */
+  full?: boolean;
 }
 
 export function errorMessage(error: unknown): string {

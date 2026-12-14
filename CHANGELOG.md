@@ -19,6 +19,13 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   the stored state. A viewer, or a server without key, just gets the reload.
 
 ### Changed
+- Web: when the connection comes back after an outage, and on every pull-to-refresh, the screen
+  shown reads all its data again from the server, bypassing the HTTP cache (`cache: "no-store"`).
+  On the overview this includes the controls state, which a quiet refresh skipped; a list is read
+  again from the first page down to the depth already loaded (a refresh used to drop back to the
+  first page); a finished trip or charge is read again (a quiet refresh skipped it). The base pages
+  are read ahead again after a reconnect. Shown data stays until the fresh answer arrives; a failed
+  refresh is reported by the banner only. Pull-to-refresh keeps its wake and reconnect behaviour.
 - Web: a failed automatic refresh no longer shows « La mise à jour automatique a échoué… » on the
   screen; the connection banner is the only report. The banner now also appears when a background
   read fails while the live socket still says it is open, when the device goes offline, and (through

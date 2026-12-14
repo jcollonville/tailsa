@@ -2,6 +2,7 @@ import createClient, { type Middleware } from "openapi-fetch";
 import type { components, paths } from "./schema.js";
 import { t } from "../i18n/i18n.js";
 import { API_VERSION } from "./version.js";
+import { freshReads } from "../app/fresh.js";
 
 export type Schemas = components["schemas"];
 export type Info = Schemas["InfoJson"];
@@ -288,8 +289,14 @@ export function createApi(options: ApiOptions = {}) {
   };
   const baseUrl = options.baseUrl ?? "";
   const reachable = new Set<ReachabilityListener>();
+  const baseFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
+  // While a full refresh runs, every read goes to the network and not to the HTTP cache.
+  // The cache mode goes in the init: it overrides the Request's own, and openapi-fetch passes
+  // its own init as the second argument.
+  const networkReads: typeof fetch = (input, init) =>
+    freshReads() ? baseFetch(input, { ...init, cache: "no-store" }) : baseFetch(input, init);
   const fetchImpl = withReachability(
-    withRefresh(options.fetch ?? globalThis.fetch.bind(globalThis), baseUrl, {
+    withRefresh(networkReads, baseUrl, {
       get: () => csrf,
       set: (value) => {
         csrf = value;

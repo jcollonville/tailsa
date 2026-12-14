@@ -144,6 +144,15 @@ no longer looks like production.
   a release and is deleted on sign-out, on a lost session and when another account signs in
   (`src/app/car-images.ts`). Map tiles (OpenFreeMap through the logger's proxy) are not cached: offline
   the trip and charge maps show their « map unavailable » fallback, the figures and curves stay.
+- Full refresh on reconnect and pull-to-refresh. When the link goes from not connected to connected
+  again, and on every pull-to-refresh, the screen shown reads all its data again from the server
+  (`refresh({ quiet: true, full: true })`), with the API reads sent `cache: "no-store"`
+  (`src/app/fresh.ts`); the memory and device caches only seed what is shown. The overview also
+  reads the controls state again, a list is read from the first page down to the depth already
+  loaded, and a finished trip or charge is read again. After a reconnect the base pages are read
+  ahead again. Screens are created anew on navigation, so a screen opened later reads from the
+  server anyway. Shown data stays until the fresh answer arrives; a failed full refresh is reported
+  by the banner only. Pull-to-refresh keeps its wake and reconnect behaviour.
 
 ## Release
 

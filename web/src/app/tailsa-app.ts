@@ -35,6 +35,7 @@ import { CacheStore, browserBackend } from "../lib/cache-store.js";
 import { hydrateReads, loadBoot, readsSink, saveBoot, scopeOf, wipe, type BootSnapshot, type DeviceReads } from "./cache.js";
 import { link } from "./link.js";
 import { prefetchBase } from "./prefetch.js";
+import { withFreshReads } from "./fresh.js";
 import { clearCarImages } from "./car-images.js";
 import { modelName } from "../lib/describe.js";
 import { LiveFeed, type ConnectionStatus } from "./live.js";
@@ -580,6 +581,7 @@ export class TailsaApp extends LitElement {
     addEventListener("pagehide", this.onPageHide);
     this.offLink ??= link.subscribe(() => {
       this.requestUpdate();
+      this.watchLink();
     });
     this.addEventListener("ts-navigate", this.onNavigate);
     this.addEventListener("ts-title", this.onTitle);
@@ -706,7 +708,7 @@ export class TailsaApp extends LitElement {
         this.landing(next);
         this.startLive();
         // What the screens read while the server was out of reach is old: read it again, quietly.
-        if (firstBoot && wasShown) void this.liveRefresh(null);
+        if (firstBoot && wasShown) void this.liveRefresh(null, true);
         // Base pages (trips, charges, stats) are read ahead so they open offline even if never visited.
         if (firstBoot && cache !== null) void prefetchBase(api, next.vehicles.map((car) => car.id));
         return;
@@ -857,13 +859,44 @@ export class TailsaApp extends LitElement {
   }
 
   /** Ask the current screen to update in place (no loading state, focus and scroll kept). */
-  async liveRefresh(vehicle: number | null): Promise<void> {
+  private linkWasConnected = link.connected;
+  /** The link dropped since it was last connected: the next connection is a reconnect. */
+  private linkLost = false;
+  /** The link has been connected at least once since the start. */
+  private linkSeen = false;
+
+  /**
+   * The link went from not connected to connected: the shown screen reads all its data again from
+   * the server, and the base pages are read ahead again.
+   */
+  private watchLink(): void {
+    const connected = link.connected;
+    if (connected === this.linkWasConnected) return;
+    this.linkWasConnected = connected;
+    if (!connected) {
+      // The first connection after the start is not a reconnect: the start reads everything itself.
+      if (this.linkSeen) this.linkLost = true;
+      return;
+    }
+    this.linkSeen = true;
+    if (!this.linkLost) return;
+    this.linkLost = false;
+    if (!this.booted || this.state.kind !== "ready") return;
+    void this.liveRefresh(null, true);
+    if (this.api !== null) {
+      const state = this.state;
+      void prefetchBase(this.api, state.vehicles.map((car) => car.id));
+    }
+  }
+
+  async liveRefresh(vehicle: number | null, full = false): Promise<void> {
     if (this.state.kind !== "ready") return;
     const shown = this.vehicleOf(this.route);
     if (vehicle !== null && shown !== null && shown !== vehicle) return;
     const screen = this.shadowRoot?.querySelector("main > :not(.flash):not(.back)");
     if (screen && "refresh" in screen && typeof screen.refresh === "function") {
-      await (screen as Refreshable).refresh({ quiet: true });
+      if (full) await withFreshReads(() => (screen as Refreshable).refresh({ quiet: true, full: true }));
+      else await (screen as Refreshable).refresh({ quiet: true });
     }
   }
 

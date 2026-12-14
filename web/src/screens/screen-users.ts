@@ -186,7 +186,7 @@ export class ScreenUsers extends SecurityScreen {
                   { value: "admin", label: t("sec.adminOption") },
                 ],
               })}
-              <button type="submit" ?disabled=${this.busy || !editable}>${t("users.saveRole")}</button>
+              <button type="submit" ?disabled=${this.locked || !editable}>${t("users.saveRole")}</button>
             </form>`}
 
         <div>
@@ -199,7 +199,7 @@ export class ScreenUsers extends SecurityScreen {
                   const current = access.get(car.id) ?? "";
                   return html`<li>
                     <label for=${`${id}-car-${String(car.id)}`}>${name}</label>
-                    <select id=${`${id}-car-${String(car.id)}`} ?disabled=${this.busy || !editable}
+                    <select id=${`${id}-car-${String(car.id)}`} ?disabled=${this.locked || !editable}
                       @change=${(e: Event) => this.onAccess(e, user, car.id)}>
                       <option value="" ?selected=${current === ""}>${t("sec.none")}</option>
                       <option value="viewer" ?selected=${current === "viewer"}>${t("sec.readOption")}</option>
@@ -220,11 +220,11 @@ export class ScreenUsers extends SecurityScreen {
                   <p class="hint muted" id=${`${id}-hint`}>${t("users.resetPasswordHint")}</p>
                   ${this.errorText(this.errors[`reset-${String(user.id)}`], `${id}-reset-error`)}
                 </div>
-                <button type="submit" ?disabled=${this.busy || !editable}>${t("users.resetPassword")}</button>
+                <button type="submit" ?disabled=${this.locked || !editable}>${t("users.resetPassword")}</button>
               </form>
               <div class="danger-zone">
                 ${user.totp_enabled
-                  ? html`<button type="button" ?disabled=${this.busy || !editable}
+                  ? html`<button type="button" ?disabled=${this.locked || !editable}
                       @click=${(e: Event) => {
                         this.askPassword(
                           e.currentTarget instanceof HTMLElement ? e.currentTarget : null,
@@ -239,7 +239,7 @@ export class ScreenUsers extends SecurityScreen {
                         );
                       }}>${icon("shield")}${t("users.resetTotp")}</button>`
                   : nothing}
-                <button type="button" class="danger" ?disabled=${this.busy || !editable}
+                <button type="button" class="danger" ?disabled=${this.locked || !editable}
                   @click=${(e: Event) => {
                     this.askPassword(
                       e.currentTarget instanceof HTMLElement ? e.currentTarget : null,
@@ -279,7 +279,7 @@ export class ScreenUsers extends SecurityScreen {
             { value: "admin", label: t("sec.adminOption") },
           ],
         })}
-        <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>${t("sec.createUser")}</button></div>
+        <div class="actions"><button type="submit" class="primary" ?disabled=${this.locked}>${t("sec.createUser")}</button></div>
       </form>`,
     );
   }

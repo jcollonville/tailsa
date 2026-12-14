@@ -172,6 +172,40 @@ export interface ApiOptions {
 
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/** A gateway answering for a server that does not: the server is not reachable. */
+const UNREACHABLE = new Set([502, 503, 504]);
+
+/** Whether an HTTP status is a gateway saying the server behind it does not answer. */
+export function isGatewayError(status: number): boolean {
+  return UNREACHABLE.has(status);
+}
+
+export type ReachabilityListener = (ok: boolean) => void;
+
+/**
+ * Tells listeners after every request whether the server could be reached: an answer (any
+ * status but a gateway error) is yes, a failed request is no. A request the caller aborted says
+ * nothing.
+ */
+function withReachability(
+  fetchImpl: (request: Request) => Promise<Response>,
+  listeners: ReadonlySet<ReachabilityListener>,
+): (request: Request) => Promise<Response> {
+  const tell = (ok: boolean) => {
+    for (const listener of listeners) listener(ok);
+  };
+  return async (request) => {
+    try {
+      const response = await fetchImpl(request);
+      tell(!UNREACHABLE.has(response.status));
+      return response;
+    } catch (error) {
+      if (!request.signal.aborted) tell(false);
+      throw error;
+    }
+  };
+}
+
 /** Trades the remembered-device cookie (HttpOnly, never visible here) for a new session. */
 const REFRESH_PATH = "/api/v1/auth/refresh";
 
@@ -253,12 +287,16 @@ export function createApi(options: ApiOptions = {}) {
     },
   };
   const baseUrl = options.baseUrl ?? "";
-  const fetchImpl = withRefresh(options.fetch ?? globalThis.fetch.bind(globalThis), baseUrl, {
-    get: () => csrf,
-    set: (value) => {
-      csrf = value;
-    },
-  });
+  const reachable = new Set<ReachabilityListener>();
+  const fetchImpl = withReachability(
+    withRefresh(options.fetch ?? globalThis.fetch.bind(globalThis), baseUrl, {
+      get: () => csrf,
+      set: (value) => {
+        csrf = value;
+      },
+    }),
+    reachable,
+  );
   const client = createClient<paths>({
     baseUrl,
     credentials: "same-origin",
@@ -293,6 +331,15 @@ export function createApi(options: ApiOptions = {}) {
   const ofCharge = (vehicle: number, charge: number) => ({ params: { path: { id: vehicle, charge } } });
 
   return {
+    /** Whether the last request reached the server (the shell's connection state listens). */
+    reachability: {
+      subscribe(listener: ReachabilityListener): () => void {
+        reachable.add(listener);
+        return () => {
+          reachable.delete(listener);
+        };
+      },
+    },
     /** Lower-level access for routes added later (mutations go through the CSRF middleware). */
     raw: {
       client,

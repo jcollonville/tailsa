@@ -341,3 +341,61 @@ describe("minorWarning", () => {
     expect(minorWarning({ server_version: "0.2.0" }, 1)).not.toBeNull();
   });
 });
+
+describe("reachability", () => {
+  function track(api: ReturnType<typeof createApi>) {
+    const seen: boolean[] = [];
+    const off = api.reachability.subscribe((ok) => seen.push(ok));
+    return { seen, off };
+  }
+
+  it("is reachable whenever the server answers, even with an error status", async () => {
+    const { impl } = fakeFetch({ "/api/v1/info": [200, infoOf()], "/api/v1/me": [401, { error: "unauthorized" }], "/api/v1/vehicles": [500, { error: "x" }] });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    const { seen } = track(api);
+    await api.info();
+    await api.me().catch(() => undefined);
+    await api.vehicles().catch(() => undefined);
+    expect(seen).toEqual([true, true, true]);
+  });
+
+  it("is unreachable on a gateway error (the proxy is up, the server is not)", async () => {
+    for (const status of [502, 503, 504]) {
+      const { impl } = fakeFetch({ "/api/v1/info": [status, { error: "bad gateway" }] });
+      const api = createApi({ fetch: impl, baseUrl: base });
+      const { seen } = track(api);
+      await api.info().catch(() => undefined);
+      expect(seen).toEqual([false]);
+    }
+  });
+
+  it("is unreachable when the request cannot be made", async () => {
+    const api = createApi({ fetch: () => Promise.reject(new TypeError("Failed to fetch")), baseUrl: base });
+    const { seen } = track(api);
+    await expect(api.info()).rejects.toThrow();
+    expect(seen).toEqual([false]);
+  });
+
+  it("does not count a request the caller aborted", async () => {
+    const controller = new AbortController();
+    const api = createApi({
+      fetch: () => {
+        controller.abort();
+        return Promise.reject(new DOMException("aborted", "AbortError"));
+      },
+      baseUrl: base,
+    });
+    const { seen } = track(api);
+    await api.raw.fetch(new Request(base + "/api/v1/info", { signal: controller.signal })).catch(() => undefined);
+    expect(seen).toEqual([]);
+  });
+
+  it("stops notifying once unsubscribed", async () => {
+    const { impl } = fakeFetch({ "/api/v1/info": [200, infoOf()] });
+    const api = createApi({ fetch: impl, baseUrl: base });
+    const { seen, off } = track(api);
+    off();
+    await api.info();
+    expect(seen).toEqual([]);
+  });
+});

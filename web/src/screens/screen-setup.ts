@@ -174,7 +174,7 @@ export class ScreenSetup extends Screen {
             <label for="confirm">${t("setup.confirm")}</label>
             <input id="confirm" name="confirm" type="password" required minlength="12" autocomplete="new-password" />
           </div>
-          <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>${t("setup.continue")}</button></div>
+          <div class="actions"><button type="submit" class="primary" ?disabled=${this.locked}>${t("setup.continue")}</button></div>
         </form>`;
       case "totp":
         if (step.secret === null) return html`<p role="status">${t("setup.preparing")}</p>`;
@@ -187,8 +187,8 @@ export class ScreenSetup extends Screen {
             <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required />
           </div>
           <div class="actions">
-            <button type="submit" class="primary" ?disabled=${this.busy}>${t("setup.verify")}</button>
-            <button type="button" ?disabled=${this.busy} @click=${() => void this.loadSecret(true)}>${t("setup.newQr")}</button>
+            <button type="submit" class="primary" ?disabled=${this.locked}>${t("setup.verify")}</button>
+            <button type="button" ?disabled=${this.locked} @click=${() => void this.loadSecret(true)}>${t("setup.newQr")}</button>
           </div>
         </form>`;
       case "recovery":

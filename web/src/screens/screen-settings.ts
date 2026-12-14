@@ -378,7 +378,7 @@ export class ScreenSettings extends Screen {
           error: this.errors.vehicle,
           options: [{ value: "", label: t("settings.allCars") }, ...this.vehicles.map((car) => ({ value: String(car.id), label: car.name ?? t("nav.carN", car.id) }))],
         })}
-        <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>${t("settings.save")}</button></div>
+        <div class="actions"><button type="submit" class="primary" ?disabled=${this.locked}>${t("settings.save")}</button></div>
       </form>
     </section>`;
   }
@@ -419,7 +419,7 @@ export class ScreenSettings extends Screen {
         <ts-car-image class="wheel-preview" src=${url(picked === "" ? wheels.auto_wheel : picked)} alt=${t("settings.preview", name, pickedLabel)}></ts-car-image>
       </div>
       ${wheels.can_edit
-        ? html`<div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>${t("settings.save")}</button></div>`
+        ? html`<div class="actions"><button type="submit" class="primary" ?disabled=${this.locked}>${t("settings.save")}</button></div>`
         : html`<p class="muted">${t("settings.wheelsAdminOnly")}</p>`}
     </form>`;
   }

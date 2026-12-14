@@ -215,7 +215,7 @@ export class ScreenStats extends Screen {
         <summary><span class="tile" aria-hidden="true">${icon("sliders")}</span><h2 id="stats-tools">${t("stats.tools")}</h2></summary>
         <div class="actions">
           <a class="button" href=${`/v/${String(route.vehicle)}/stats.csv?${csv.toString()}`} download>${t("stats.export")}</a>
-          <button type="button" ?disabled=${this.busy}
+          <button type="button" ?disabled=${this.locked}
             @click=${(event: Event) => {
               this.opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
               this.confirmation = {

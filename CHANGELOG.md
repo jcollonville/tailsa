@@ -19,6 +19,16 @@ Versions follow [Semantic Versioning](https://semver.org). Docker images are tag
   the stored state. A viewer, or a server without key, just gets the reload.
 
 ### Changed
+- Web: cache-first start. The app opens on the last known state kept in IndexedDB (last boot answer
+  and each screen's last read, bound to the account, 7 days at most, emptied on sign-out and on a
+  lost session; no CSRF token, VIN or position in the boot answer) and refreshes behind it. A banner
+  under the top bar says « Reconnexion au serveur… » while the connection is being established or
+  lost, turns red « Impossible de joindre le serveur… » (with a retry button) after 10 s without a
+  connection, and retries in the background. Until the server is connected the vehicle commands, the
+  wake of pull-to-refresh and the write buttons are disabled. The service worker now precaches the
+  entry files of the build and serves the shell from the cache first (refreshed behind it); its cache
+  name is now really replaced per build (the placeholder was substituted in a comment). New token
+  `--ts-on-danger`. No server change, no migration.
 - Web, overview quick buttons: the lock is green (`--ts-success`) when the car is unlocked and red
   (`--ts-danger`) when it is locked (it was red only when unlocked, neutral when locked). The
   climate button is blue when the climate is running (new token `--ts-climate`, `#0b5cad` light,

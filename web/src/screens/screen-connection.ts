@@ -86,7 +86,7 @@ export class ScreenConnection extends Screen {
       <div class="actions">
         ${this.action(step)}
         ${step.show_refresh
-          ? html`<button type="button" ?disabled=${this.busy} @click=${() => this.run((api) => api.refreshFleet(), t("conn.refreshed"))}>${t("conn.refresh")}</button>`
+          ? html`<button type="button" ?disabled=${this.locked} @click=${() => this.run((api) => api.refreshFleet(), t("conn.refreshed"))}>${t("conn.refresh")}</button>`
           : nothing}
       </div>
       ${step.manual
@@ -98,11 +98,11 @@ export class ScreenConnection extends Screen {
   private action(step: GuideStep) {
     switch (step.action) {
       case "register_partner":
-        return html`<button type="button" ?disabled=${this.busy} @click=${() => this.run((api) => api.registerPartner(), t("conn.registered"))}>${t("conn.register")}</button>`;
+        return html`<button type="button" ?disabled=${this.locked} @click=${() => this.run((api) => api.registerPartner(), t("conn.registered"))}>${t("conn.register")}</button>`;
       case "connect":
         return html`<a class="button primary" href="/auth/login">${t("conn.connect")}</a>`;
       case "resend_telemetry":
-        return html`<button type="button" ?disabled=${this.busy} @click=${() => this.run((api) => api.resendTelemetry(), t("conn.resent"))}>${t("conn.resend")}</button>`;
+        return html`<button type="button" ?disabled=${this.locked} @click=${() => this.run((api) => api.resendTelemetry(), t("conn.resent"))}>${t("conn.resend")}</button>`;
       case "pair":
         return step.pair_url
           ? html`<div class="stack">
@@ -122,7 +122,7 @@ export class ScreenConnection extends Screen {
       ${connection.revoke_url
         ? html`<p><a href=${connection.revoke_url} rel="noreferrer noopener" target="_blank">${t("conn.revoke")}</a></p>`
         : nothing}
-      <button type="button" class="danger" ?disabled=${this.busy}
+      <button type="button" class="danger" ?disabled=${this.locked}
         @click=${(event: Event) => {
           this.opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
           this.confirmation = {
@@ -146,7 +146,7 @@ export class ScreenConnection extends Screen {
       <ul class="plain stack">
         ${connection.deletions.map(
           (car) => html`<li>
-            <button type="button" class="danger" ?disabled=${this.busy}
+            <button type="button" class="danger" ?disabled=${this.locked}
               @click=${(event: Event) => {
                 this.opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
                 this.confirmation = {

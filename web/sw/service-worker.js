@@ -1,13 +1,16 @@
 // Tailsa service worker, served as /sw.js with scope /.
 //
-// It only makes the app shell installable and usable offline: the HTML shell,
-// the hashed build assets and the icons. API responses (/api/…) and map tiles are
-// never cached, so nothing private is kept on the device.
-// __TAILSA_CACHE__ is replaced at build time with a name that changes every build.
+// It makes the app installable and open at once, online or not: the HTML shell, the entry files
+// of the build and the icons are precached, and the shell is served from the cache first and
+// refreshed behind it (so the app paints without waiting for the network). API responses
+// (/api/…) and map tiles are never cached, so nothing private is kept by this worker: what the app
+// shows from its last session lives in IndexedDB (src/lib/cache-store.ts), not here.
+// The cache name below is replaced at build time with a name that changes every build, and the
+// precache list with the files of the build (vite.config.ts).
 
 const CACHE = "__TAILSA_CACHE__";
 const SHELL = "/";
-const PRECACHE = [SHELL, "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+const PRECACHE = [SHELL, "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png", ...(/*__TAILSA_PRECACHE__*/ [])];
 /** Server routes, never handled here: the API, OAuth, map tiles, exports and images. */
 const SERVER = /^\/(api|auth|tiles|\.well-known)(\/|$)|\.(csv|png|json|pem)$|^\/system\/backup$/;
 
@@ -15,7 +18,8 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(PRECACHE))
+      // "reload": a new release must not be precached from a stale HTTP cache.
+      .then((cache) => cache.addAll(PRECACHE.map((path) => new Request(path, { cache: "reload" }))))
       .then(() => self.skipWaiting()),
   );
 });
@@ -29,6 +33,22 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+/** The cached shell now; the network one is stored behind it for the next open. */
+async function openShell(event) {
+  const cache = await caches.open(CACHE);
+  const cached = await cache.match(SHELL);
+  const fresh = fetch(SHELL, { cache: "no-cache" })
+    .then((response) => {
+      if (!response.ok) return undefined;
+      return cache.put(SHELL, response.clone()).then(() => response);
+    })
+    .catch(() => undefined);
+  // Keeps the worker alive until the refresh is stored.
+  event.waitUntil(fresh);
+  if (cached !== undefined) return cached;
+  return (await fresh) ?? Response.error();
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -36,10 +56,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin || SERVER.test(url.pathname)) return;
 
   if (request.mode === "navigate") {
-    // Network first so a new release shows at once; the cached shell when offline.
-    event.respondWith(
-      fetch(request).catch(() => caches.match(SHELL).then((cached) => cached ?? Response.error())),
-    );
+    event.respondWith(openShell(event));
     return;
   }
 

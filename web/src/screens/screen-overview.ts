@@ -708,11 +708,18 @@ export class ScreenOverview extends Screen {
   protected override showPushed(pushed: Pushed): void {
     if (this.load.state === "ready") {
       const data = patchSummary(this.load.data, pushed);
-      if (data !== this.load.data) this.load = { state: "ready", data };
+      if (data !== this.load.data) {
+        this.load = { state: "ready", data };
+        // Kept for the next open too (a burst is one device write).
+        if (this.api !== null) remember(this.api, `summary:${String(this.vehicle)}`, data);
+      }
     }
     if (this.where !== null) {
       const where = patchLocation(this.where, pushed);
-      if (where !== this.where) this.where = where;
+      if (where !== this.where) {
+        this.where = where;
+        if (this.api !== null) remember(this.api, `where:${String(this.vehicle)}`, where);
+      }
     }
   }
 
@@ -730,10 +737,13 @@ export class ScreenOverview extends Screen {
     this.ptrLabel = t("overview.waking");
     this.dispatchEvent(new CustomEvent("ts-reconnect", { bubbles: true, composed: true }));
     const vehicle = this.vehicle;
-    const status: WakeStatus | null = await this.api?.wake(vehicle).then(
-      (answer) => answer.status,
-      () => null,
-    ) ?? null;
+    // Not connected: the pull only re-opens the connection and reads again; the (billable) wake waits.
+    const status: WakeStatus | null = this.offline
+      ? null
+      : (await this.api?.wake(vehicle).then(
+          (answer) => answer.status,
+          () => null,
+        )) ?? null;
     this.ptrBusy = false;
     this.ptrDelta = 0;
     if (vehicle !== this.vehicle) {
@@ -1106,7 +1116,7 @@ export class ScreenOverview extends Screen {
         return this.canControl
           ? html`<button type="button" class=${cls} aria-pressed=${item.on ? "true" : "false"} aria-label=${item.name}
               title=${`${tip} — ${commandVerb(item.action)}`} aria-busy=${this.sending === item.id ? "true" : "false"}
-              ?disabled=${this.sending !== ""} @click=${(event: Event) => { this.requestQuick(event, item.id, item.action); }}>${icon(item.icon)}</button>`
+              ?disabled=${this.sending !== "" || this.offline} @click=${(event: Event) => { this.requestQuick(event, item.id, item.action); }}>${icon(item.icon)}</button>`
           : html`<button type="button" class=${cls} aria-pressed=${item.on ? "true" : "false"} aria-label=${item.name}
               title=${`${tip} (${t("overview.readOnly")})`} disabled>${icon(item.icon)}</button>`;
       })}
@@ -1138,7 +1148,7 @@ export class ScreenOverview extends Screen {
 
   private async quickSend(id: string, command: CommandName) {
     const api = this.api;
-    if (api === null || this.sending !== "") return;
+    if (api === null || this.sending !== "" || this.offline) return;
     this.sending = id;
     const asleep = this.load.state === "ready" && this.load.data.status === "asleep";
     this.toast = { tone: "pending", text: asleep ? t("controls.toast.waking") : t("controls.toast.sending") };

@@ -288,11 +288,11 @@ export class ScreenCharge extends Screen {
           ${field({ id: "is_dc", label: t("charge.isDc"), type: "checkbox", value: String(charge.is_dc === true), error: errors.is_dc })}
           ${field({ id: "charger_type", label: t("charge.chargerType"), value: charge.charger_type ?? "", error: errors.charger_type, maxlength: 80, hint: t("charge.chargerHint") })}
           ${field({ id: "note", label: t("chargeNew.note"), type: "textarea", value: charge.note ?? "", error: errors.note, maxlength: 2000 })}
-          <div class="actions"><button type="submit" class="primary" ?disabled=${this.busy}>${t("charge.save")}</button></div>
+          <div class="actions"><button type="submit" class="primary" ?disabled=${this.locked}>${t("charge.save")}</button></div>
         </form>
       </details>
       <div class="actions">
-        <button type="button" class="danger" ?disabled=${this.busy}
+        <button type="button" class="danger" ?disabled=${this.locked}
           @click=${(event: Event) => {
             this.opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
             this.confirmation = {

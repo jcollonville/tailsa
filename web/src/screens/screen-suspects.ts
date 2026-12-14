@@ -73,7 +73,7 @@ export class ScreenSuspects extends Screen {
                     <a href=${href({ name: "drive", vehicle: v, id: item.later_id })}>Trajet ${clock(item.later_start, timeZone)} → ${clock(item.later_end, timeZone)}</a>
                   </p>
                   <p class="muted">${t("suspects.gap", Math.round(item.gap_secs / 60), gapDistance(item.gap_m), odometerDelta(item.odometer_delta_km))}</p>
-                  <button type="button" ?disabled=${this.busy}
+                  <button type="button" ?disabled=${this.locked}
                     @click=${(event: Event) => {
                       this.opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
                       this.confirmation = {

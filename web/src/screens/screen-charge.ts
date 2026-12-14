@@ -146,7 +146,8 @@ export class ScreenCharge extends Screen {
 
   async refresh(options: RefreshOptions = {}) {
     const quiet = options.quiet === true;
-    if (quiet && (this.editing || (this.load.state === "ready" && this.load.data.end_at))) return;
+    // A full refresh reads a finished charge again too; a form being typed in is still left alone.
+    if (quiet && (this.editing || (options.full !== true && this.load.state === "ready" && this.load.data.end_at))) return;
     const id = this.charge;
     if (!quiet) this.load = this.seed(`charge:${String(id)}`);
     const seeded = this.load.state === "ready";

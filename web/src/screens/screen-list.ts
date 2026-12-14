@@ -402,12 +402,22 @@ export class ScreenList extends Screen {
     if (seeded) this.announceTitle(this.heading);
     // Always load the canonical first page; cursor belongs to loadMore, not the URL.
     const query = apiQuery({ ...route, before: null, beforeId: null });
-    const load = await this.fetch<ListData>(async (api) => {
+    const before = this.load;
+    const depth = options.full === true && before.state === "ready" ? before.data.items.length : 0;
+    let load = await this.fetch<ListData>(async (api) => {
       const listing =
         route.name === "drives" ? await api.driveList(route.vehicle, query) : await api.chargeList(route.vehicle, query);
       return { totals: listing.totals, items: listing.items, next: listing.next ?? null };
     }, key);
     if (route !== this.route) return;
+    // A full refresh reads the list down to the depth already loaded, page after page, so the
+    // pages the user had scrolled through stay shown, fresh.
+    if (depth > 0 && load.state === "ready") {
+      const deeper = await this.readDeeper(route, load.data, depth);
+      if (route !== this.route) return;
+      if (deeper === null) load = { state: "error", message: "" };
+      else load = { state: "ready", data: deeper };
+    }
     if (load.state === "ready") {
       this.#listEpoch += 1;
       // Drop ownership so a stale loadMore finally cannot clear a newer fetch's flag.
@@ -415,6 +425,26 @@ export class ScreenList extends Screen {
     }
     this.load = this.settle(this.load, load, quiet || seeded);
     if (!quiet && !seeded) this.announceTitle(this.heading);
+  }
+
+  /** Reads pages after `first` until `depth` items are held or the list ends; null if a page failed. */
+  private async readDeeper(route: ListRoute, first: ListData, depth: number): Promise<ListData | null> {
+    let data = first;
+    while (data.items.length < depth && data.next !== null) {
+      const cursor = data.next;
+      const query = apiQuery({ ...route, before: cursor.before, beforeId: cursor.before_id });
+      const load = await this.fetch<ListData>(async (api) => {
+        const listing =
+          route.name === "drives" ? await api.driveList(route.vehicle, query) : await api.chargeList(route.vehicle, query);
+        return { totals: listing.totals, items: listing.items, next: listing.next ?? null };
+      });
+      if (load.state !== "ready") return null;
+      data = { totals: data.totals, items: [...data.items, ...load.data.items], next: load.data.next ?? null };
+    }
+    if (this.api !== null) {
+      remember(this.api, `${route.name}:${href({ ...route, before: null, beforeId: null })}`, data);
+    }
+    return data;
   }
 
   /** Append the next page; used by the sentinel observer and tests. */

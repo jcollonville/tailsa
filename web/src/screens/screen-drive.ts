@@ -119,7 +119,8 @@ export class ScreenDrive extends Screen {
   async refresh(options: RefreshOptions = {}) {
     const quiet = options.quiet === true;
     // A finished drive does not change by itself; never disturb a form being typed in.
-    if (quiet && (this.editing || (this.load.state === "ready" && this.load.data.end_at))) return;
+    // A full refresh reads a finished drive again too; a form being typed in is still left alone.
+    if (quiet && (this.editing || (options.full !== true && this.load.state === "ready" && this.load.data.end_at))) return;
     const id = this.drive;
     if (!quiet) this.load = this.seed(`drive:${String(id)}`);
     const seeded = this.load.state === "ready";

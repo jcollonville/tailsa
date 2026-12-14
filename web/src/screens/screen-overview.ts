@@ -33,6 +33,7 @@ import {
   updatedText,
 } from "../lib/describe.js";
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
+import { withFreshReads } from "../app/fresh.js";
 
 /** What each state shows in the car card's status line. */
 /** How long the answer of a pull-to-refresh stays under the pull. */
@@ -688,7 +689,7 @@ export class ScreenOverview extends Screen {
     if (vehicle !== this.vehicle) return;
     // What was pushed while the read ran is newer than its answer.
     const load = read.state === "ready" ? { ...read, data: patchSummary(read.data, this.pushedDuringRead) } : read;
-    if (!quiet) void this.checkControls(vehicle);
+    if (!quiet || options.full === true) void this.checkControls(vehicle);
     this.load = this.settle(this.load, load, quiet || seeded);
     if (load.state === "ready") {
       const updated = updatedText(load.data.updated_at);
@@ -753,7 +754,7 @@ export class ScreenOverview extends Screen {
     }
     this.ptrLabel = status === null ? t("overview.refreshing") : WAKE_TEXT[status]();
     if (status === "online") this.readAgainSoon();
-    await this.refresh({ quiet: true });
+    await withFreshReads(() => this.refresh({ quiet: true, full: true }));
     if (status === null) {
       this.pulling = false;
       this.ptrLabel = "";

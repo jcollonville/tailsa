@@ -216,6 +216,8 @@ export const fr = {
   "overview.outside": "extérieur",
   "overview.rangeCaption": "autonomie",
   "overview.lockToggle": "Verrouillage des portes",
+  "overview.stopCharge": "Arrêter la charge",
+  "overview.unlockPort": "Déverrouiller la prise",
   "overview.readOnly": "lecture seule",
   "overview.temps": (inside: string, outside: string) => `Intérieur ${inside}, extérieur ${outside}`,
   "overview.climateToggle": (action: string) => `Climatisation · ${action}`,

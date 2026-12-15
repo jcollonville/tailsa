@@ -70,6 +70,10 @@ function commandVerb(command: CommandName): string {
       return `${t("ctl.climate")} · ${t("ctl.climate.doOn")}`;
     case "climate_off":
       return `${t("ctl.climate")} · ${t("ctl.climate.doOff")}`;
+    case "charge_stop":
+      return t("overview.stopCharge");
+    case "open_charge_port":
+      return t("overview.unlockPort");
     default:
       return `${t("ctl.sentry")} · ${t("ctl.sentry.doOff")}`;
   }
@@ -266,6 +270,22 @@ export class ScreenOverview extends Screen {
       .range small {
         font-size: var(--ts-text-xs);
         color: var(--ts-muted);
+      }
+      /* Stop the charge, or unlock the port: one full-width pill under the bar. */
+      button.plug-action {
+        width: 100%;
+        min-height: 44px;
+        border-radius: var(--ts-radius-pill);
+        font-weight: 650;
+        white-space: nowrap;
+      }
+      button.plug-action.stop {
+        border-color: transparent;
+        background: var(--ts-charge-soft);
+        color: var(--ts-charge);
+      }
+      button.plug-action.primary {
+        box-shadow: none;
       }
       .foot {
         display: flex;
@@ -948,6 +968,7 @@ export class ScreenOverview extends Screen {
                     : nothing}
                 </div>
                 <ts-battery slim .level=${car.battery_pct ?? null} .limit=${isPlugged(car.status) ? (car.limit_pct ?? null) : null} .limitLabel=${isPlugged(car.status)} .charging=${car.status === "charging"}></ts-battery>
+                ${this.plugAction(car)}
                 ${this.liveFigures(car)}
                 <div class="foot">
                   ${this.temps(car)}
@@ -1165,6 +1186,37 @@ export class ScreenOverview extends Screen {
       this.sending = "";
     }
     await this.refresh({ quiet: true });
+  }
+
+  /**
+   * One full-width action under the battery bar, only while the car is charging or plugged in.
+   * Charging stops the charge; plugged in unlocks the port. Same send path as the
+   * round buttons (toast, errors, no extra confirmation). A user who cannot command the car gets
+   * the same disabled read-only control as those buttons.
+   */
+  private plugAction(car: Summary) {
+    const charging = car.status === "charging";
+    if (!charging && car.status !== "plugged") return nothing;
+    const label = charging ? t("overview.stopCharge") : t("overview.unlockPort");
+    const command: CommandName = charging ? "charge_stop" : "open_charge_port";
+    const id = charging ? "charge" : "port";
+    const cls = charging ? "plug-action stop" : "plug-action primary";
+    const glyph: IconName = charging ? "square" : "lock-open";
+    if (!this.canControl) {
+      return html`<button type="button" class=${cls} disabled title=${`${label} (${t("overview.readOnly")})`}
+        >${icon(glyph)} ${label}</button
+      >`;
+    }
+    return html`<button
+      type="button"
+      class=${cls}
+      aria-busy=${this.sending === id ? "true" : "false"}
+      ?disabled=${this.sending !== "" || this.offline}
+      @click=${(event: Event) => {
+        this.requestQuick(event, id, command);
+      }}
+      >${icon(glyph)} ${label}</button
+    >`;
   }
 
   /** Planned start of a scheduled charge, small under « Branchée », only while plugged in and waiting. */

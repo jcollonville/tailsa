@@ -209,6 +209,8 @@ export const en: Messages = {
   "overview.outside": "outside",
   "overview.rangeCaption": "range",
   "overview.lockToggle": "Door lock",
+  "overview.stopCharge": "Stop charging",
+  "overview.unlockPort": "Unlock charge port",
   "overview.readOnly": "read-only",
   "overview.temps": (inside, outside) => `Inside ${inside}, outside ${outside}`,
   "overview.climateToggle": (action) => `Climate · ${action}`,

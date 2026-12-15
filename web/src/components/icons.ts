@@ -67,6 +67,7 @@ export const ICONS = {
   "triangle-alert": svg`<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" />`,
   check: svg`<path d="M20 6 9 17l-5-5" />`,
   minus: svg`<path d="M5 12h14" />`,
+  square: svg`<rect width="18" height="18" x="3" y="3" rx="2" />`,
   battery: svg`<rect width="16" height="10" x="2" y="7" rx="2" ry="2" /><path d="M22 11v2" />`,
 } as const;
 

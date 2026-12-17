@@ -271,7 +271,7 @@ pub(crate) async fn setup_status(State(wizard): State<Arc<Wizard>>) -> Json<Need
     tag = "setup",
     request_body = SetupForm,
     responses(
-        (status = 204, description = "Setup saved; the logger restarts with the new configuration"),
+        (status = 204, description = "Setup saved; the process continues with the new configuration (no restart)"),
         (status = 422, description = "Wrong code or invalid fields", body = ErrorBody),
         (status = 429, description = "Too many wrong setup codes", body = ErrorBody)
     )

@@ -66,7 +66,7 @@ function serviceWorker(): Plugin {
 const devServer = process.env["TAILSA_DEV_SERVER"] ?? "http://127.0.0.1:4000";
 
 // Served at the root of the Tailsa origin. The build must not need any inline
-// script or style: the server CSP is `script-src 'self' 'nonce-…'; style-src 'self'`.
+// script or style: the image CSP is `script-src 'self'; style-src 'self'` (no nonce).
 export default defineConfig({
   base: "/",
   plugins: [tokens(), version(), serviceWorker()],

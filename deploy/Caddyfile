@@ -11,7 +11,7 @@
 	encode zstd gzip
 	# No access log: the WebSocket may carry a read:live token in its query string.
 
-	@api path /api/* /auth/* /tiles/* /.well-known/* /healthz /system/backup
+	@api path /api/* /auth/* /tiles/* /.well-known/* /healthz
 	@csv path_regexp csv ^/v/[0-9]+/(drives|charges)\.csv$
 	@car path_regexp car ^/v/[0-9]+/car\.png$
 	handle @api {

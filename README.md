@@ -382,17 +382,17 @@ A missing required variable exits with `error: missing environment variable <NAM
 
 #### Fleet login
 
-1. Open `http://127.0.0.1:4000/` and sign in with `TAILSA_ADMIN_PASSWORD`.
+1. Open Tailsa (with `dev/up.sh`: `http://localhost:5173`) and sign in with `TAILSA_ADMIN_PASSWORD` (or the admin account from the setup wizard).
 2. Choose **Connect Tesla**. The browser goes to Tesla and, after approval, to `https://<TESLA_DOMAIN>/auth/callback`.
 3. That request has to hit this process, and the browser still has to be signed in to the logger. The pending login is kept in memory. Restarting the process drops it.
 
-The status page can also create an API token. It is shown once and has the form `tl_...`. Send it as `Authorization: Bearer tl_...`. The WebSocket also accepts `access_token` in the query string; prefer the header so proxy logs do not store it.
+In Tailsa (Connection / users, depending on role), create an API token. It is shown once and has the form `tl_...`. Send it as `Authorization: Bearer tl_...`. The WebSocket also accepts `access_token` in the query string; prefer the header so proxy logs do not store it.
 
 #### Owner API stream (removed)
 
 The logger no longer opens the unofficial Owner API stream. Drive GPS comes from Fleet Telemetry (`Location` every 3 seconds, after a 5 metre move) or, without fresh telemetry, from `vehicle_data` polls. Drives recorded with the stream keep their `source = 'stream'` positions and are still drawn. `OWNER_STREAM_ENABLED` and `TESLA_OWNER_TOKEN_STORE_PATH` are ignored with a startup warning; remove them from `.env`.
 
-`/logs` shows recent lines from this process after you are signed in. Passwords, tokens, authorization headers, and subscribe frames are redacted. The list is in memory (400 lines) and is empty after a restart.
+Recent application logs stay in memory (400 lines, redacted) and are empty after a restart. Admins read them with `GET /api/v1/debug` (there is no `/logs` HTML page: the server does not serve UI).
 
 More of the archive behavior (polling, import, API fields) is in `server/README.md`.
 
@@ -427,7 +427,7 @@ docker compose -f server/docker-compose.yml down
 
 To publish a different host port, change the left-hand side of `4000:4000` in the compose file. The process inside the container still listens on `4000` unless you also change the `TESLA_LISTEN_ADDR` override.
 
-The image build is `server/Dockerfile` (Rust 1.99.1, then a Debian slim runtime). Published images are `ghcr.io/jcollonville/tailsa-server` on `main` and on version tags.
+The image build is `server/Dockerfile` (`rust:1.100.1-bookworm`, then a Debian slim runtime). Published images are `ghcr.io/jcollonville/tailsa-server` on `main` and on version tags.
 
 Import from an existing TeslaMate database (read-only role) is documented in `server/README.md`. `import-tesla-mate` is an alias of `import-teslamate`.
 
@@ -515,11 +515,11 @@ Public key (no login):
 curl -fsS http://127.0.0.1:4000/.well-known/appspecific/com.tesla.3p.public-key.pem
 ```
 
-UI:
+UI (Tailsa, separate from the API listener):
 
-1. Open `http://127.0.0.1:4000/`. The heading is **Sign in** (the document title is `Tailsa`). The password is `TAILSA_ADMIN_PASSWORD`.
-2. After login the dashboard lists vehicles once Fleet polling has stored some. **Tesla connected** means a Fleet token file is present.
-3. Open `http://127.0.0.1:4000/logs` in a private window, or after signing out. You are sent back to `/`, which is the sign-in page. After signing in, `/logs` shows the in-memory lines.
+1. With `dev/up.sh`, open `http://localhost:5173` (use `localhost`, not `127.0.0.1`, for the `Secure` session cookie over HTTP). The heading is **Sign in** (the document title is `Tailsa`). The password is `TAILSA_ADMIN_PASSWORD` (or the admin from the setup wizard / `dev/seed.sh`).
+2. After login the dashboard lists vehicles once Fleet polling has stored some (or after `dev/seed.sh`). Connection status is on the Connection screen.
+3. The API alone on `http://127.0.0.1:4000/` does not serve HTML; open Tailsa for the UI. Admin diagnostics: `GET /api/v1/debug`.
 
 Examples:
 
@@ -549,7 +549,6 @@ A successful run prints one line per vehicle (`name`, VIN, state) or `no vehicle
 | `sign in to the logger first` on `/auth/callback` | The Fleet callback arrived without a logger UI session. |
 | `unknown oauth state` on `/auth/callback` | This process did not start that login, or it has restarted since. Use **Connect Tesla** again. |
 | `token file is encrypted; set TESLA_TOKEN_ENCRYPTION_KEY` | The token file was written with an encryption key and the current process has none. |
-| `/logs` returns you to the sign-in page | There is no UI session. Sign in on `/` first. |
 | Telemetry log: `telemetry is enabled but TELEMETRY_CERT_PATH or TELEMETRY_KEY_PATH is missing` | `TELEMETRY_ENABLED` is true and one path is unset. The HTTP server still runs; the telemetry listener does not. |
 
 ## Security

@@ -16,14 +16,13 @@ Local setup — toolchain, Postgres, environment variables, `cargo run`, Docker 
 * Optional MQTT Home Assistant discovery (`MQTT_ENABLED=false` by default). The client speaks plain MQTT to `MQTT_HOST` and `MQTT_PORT`.
 * Optional Fleet Telemetry (`TELEMETRY_ENABLED=false` by default). With the certificate and key set, the logger signs the config (command proxy or a `Tesla.SS256` JWS) and polls `vehicle_data` only as a stale fallback. `data_source=telemetry` only after a message inside `TELEMETRY_FRESH_SECS`. See the repository README section "Fleet Telemetry (optional)". Publish port 4443 only for that listener. Postgres and an optional command proxy stay on the compose network.
 * TeslaMate 4.x importer (`import-teslamate`), read-only, batched, idempotent, and resumable.
-
-Vehicle commands are not part of this server. Use `tesla-vehicle-command` separately.
+* Signed vehicle commands (`POST /api/v1/vehicles/{id}/commands`) and pull-to-refresh wake (`POST /api/v1/vehicles/{id}/wake`), for a browser session that owns the car or is admin (API tokens stay read-only). Signing uses `tesla-vehicle-command` in-process; a sleeping car is woken first (billable).
 
 ## Configure
 
 Copy `server/.env.example` to `server/.env` for Docker Compose. For `cargo run` on the host, the container hostnames and `/data` paths in that example do not apply; use the local file in the repository README. `tailsa-server` reads `TAILSA_ENV_FILE` or `./.env`, and a process environment variable overrides the file. The Fleet redirect is always `https://<TESLA_DOMAIN>/auth/callback`.
 
-The UI password protects the status page, the logs page, and the OAuth start button. API calls use a bearer token created on that page (`Authorization: Bearer tl_...`). The WebSocket also accepts `access_token` in the query string; prefer the header so proxy logs do not store it. Recent application logs are kept in memory and shown at `/logs` after signing in. A request with no session is redirected to `/`, which is the sign-in page. Passwords, tokens, authorization headers, and websocket subscribe frames are redacted. The list resets when the process restarts.
+Tailsa (`web/`) is the only UI: sign-in, OAuth start, tokens, and system screens live there. API calls use a bearer token created in Tailsa (`Authorization: Bearer tl_...`) or a same-origin browser session. The WebSocket also accepts `access_token` in the query string; prefer the header so proxy logs do not store it. Recent application logs are kept in memory (400 lines, redacted) and exposed to admins at `GET /api/v1/debug`; the list resets when the process restarts.
 
 ## Drive GPS
 
@@ -91,15 +90,13 @@ TeslaMate rows are already metric and are copied as stored. TeslaMate does not s
 
 ## Maps
 
-Opening a drive or a charge draws that track, or that charge's location, on an OpenFreeMap basemap: Positron when the console is light, Dark when it is dark. MapLibre GL JS 5.24.0 (BSD-3-Clause) is served from `/static/` with the other console files. The browser does not load the library from a CDN.
+Tailsa draws drive and charge maps with MapLibre GL (bundled in the web build, loaded on demand). Tiles, fonts, and sprites are fetched by this server from `https://tiles.openfreemap.org` (or `TILE_UPSTREAM`) and cached next to the token store, in `map-tiles/`. The browser only talks to the same origin (`/tiles/p/…`), so Tailsa's CSP can keep `img-src` and `connect-src` on `'self'`. OpenFreeMap sees the logger's address and the tiles for the area on screen, not the visitor's address and not a VIN. Cached tiles are kept for seven days; style documents are refreshed after six hours. `TILE_UPSTREAM=off` keeps the drawn track and makes no tile request. Set `TILE_UPSTREAM` to another HTTPS origin when you host a compatible tile set yourself.
 
-Tiles, fonts, and sprites are fetched by this server from `https://tiles.openfreemap.org` and cached next to the token store, in `map-tiles/`. The browser only talks to this process, so `img-src` and `connect-src` stay `'self'`. OpenFreeMap sees the logger's address and the tiles for the area on screen, not the visitor's address and not a VIN. Cached tiles are kept for seven days; style documents are refreshed after six hours. `TILE_UPSTREAM=off` keeps the drawn track and makes no tile request. Set `TILE_UPSTREAM` to another HTTPS origin when you host a compatible tile set yourself.
-
-`/.well-known/assetlinks.json` lets the Tailsa Android app (a Trusted Web Activity, package `fr.b612.tailsa`) open `/app` without the browser bar. It names the SHA-256 fingerprint of the app signing certificate, which is public: it is a constant in `server/src/twa.rs` (`FINGERPRINTS`), so a new signing key is a pull request, not a server setting. During a key rotation, list both fingerprints until every installed app is updated.
+`/.well-known/assetlinks.json` lets the Tailsa Android app (a Trusted Web Activity, package `fr.b612.tailsa`) open `/` without the browser bar. It names the SHA-256 fingerprint of the app signing certificate, which is public: it is a constant in `server/src/twa.rs` (`FINGERPRINTS`), so a new signing key is a pull request, not a server setting. During a key rotation, list both fingerprints until every installed app is updated.
 
 That proxy is the privacy choice. A direct browser request would send the visitor's address and the viewed area to the tile host, and this server's `Referrer-Policy: same-origin` would strip the `Referer` those hosts expect from web pages. The cost of proxying is bandwidth on the logger and that the operator's address is what the tile host records. The GPS is already in this database. Tile paths are not written to the request log, because a tile coordinate is a place.
 
-MapLibre positions its canvas with style attributes, so the page policy allows `style-src-attr 'unsafe-inline'`. Stylesheets and scripts stay on this origin. The worker is the CSP build (`worker-src 'self'`), not a `blob:` worker. Attribution (OpenFreeMap, OpenMapTiles, OpenStreetMap) is on the map. The overview mini-map stays a local drawing and does not request tiles, so opening the home page does not publish where the car is parked.
+Attribution (OpenFreeMap, OpenMapTiles, OpenStreetMap) is on the map in Tailsa. The overview mini-map stays a local drawing and does not request tiles, so opening the home page does not publish where the car is parked.
 
 ## Develop
 

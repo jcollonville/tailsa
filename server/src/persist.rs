@@ -808,6 +808,8 @@ pub(crate) struct Assumed {
     pub is_preconditioning: Option<bool>,
     pub charge_port_door_open: Option<bool>,
     pub charge_limit_soc: Option<f64>,
+    /// Driver setpoint in °C, assumed after `set_temperature` until the car reports it.
+    pub driver_temp_c: Option<f64>,
     /// All four windows: `0` closed, `1` vented.
     pub windows: Option<i32>,
     /// Frunk: `1` open (it is closed by hand only).
@@ -823,6 +825,7 @@ const REMEMBER_SQL: &str = "UPDATE vehicle_state SET
         is_preconditioning = COALESCE($5, is_preconditioning),
         charge_port_door_open = COALESCE($6, charge_port_door_open),
         charge_limit_soc = COALESCE($7, charge_limit_soc),
+        driver_temp_c = COALESCE($11, driver_temp_c),
         fd_window = COALESCE($8, fd_window),
         fp_window = COALESCE($8, fp_window),
         rd_window = COALESCE($8, rd_window),
@@ -875,6 +878,7 @@ pub(crate) async fn remember_assumed(
         .bind(assumed.windows)
         .bind(assumed.ft)
         .bind(assumed.toggle_rt)
+        .bind(assumed.driver_temp_c)
         .fetch_optional(pool)
         .await?;
     let (Some(row), Some(runtime)) = (row, guard.as_deref_mut()) else {
@@ -897,6 +901,9 @@ pub(crate) async fn remember_assumed(
         frame.ft,
         frame.rt,
     ) = row;
+    if let Some(temp) = assumed.driver_temp_c {
+        frame.driver_temp_c = Some(temp);
+    }
     let frame = frame.clone();
     let _ = events.send(live_event(runtime, &frame));
     Ok(())
@@ -3348,6 +3355,13 @@ async fn save_state(
             query = query.bind(seen);
         }
         query.execute(&mut **tx).await?;
+        if let Some(temp) = obs.driver_temp_c {
+            sqlx::query("UPDATE vehicle_state SET driver_temp_c = $2 WHERE vehicle_id = $1")
+                .bind(vehicle_id)
+                .bind(temp)
+                .execute(&mut **tx)
+                .await?;
+        }
     } else {
         sqlx::query(
             "INSERT INTO vehicle_state (vehicle_id, activity, last_poll_at, last_error, updated_at)

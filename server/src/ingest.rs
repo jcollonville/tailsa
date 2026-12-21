@@ -1549,6 +1549,7 @@ pub(crate) fn observation_from_vehicle_data(data: VehicleData) -> Observation {
         let heater_before = obs.battery_heater_on;
         obs.inside_temp_c = climate.inside_temp;
         obs.outside_temp_c = climate.outside_temp;
+        obs.driver_temp_c = climate.driver_temp_setting;
         obs.climate_on = climate.is_climate_on;
         obs.is_preconditioning = climate.is_preconditioning;
         obs.battery_heater_on = climate
@@ -2099,6 +2100,15 @@ async fn note_vehicle_data(archive: &Archive, status: u16) {
     }
 }
 
+/// Whether this cycle may call `observe` (and therefore maybe `vehicle_data`).
+///
+/// A car the vehicle list still calls asleep or offline is read only when an explicit
+/// wake or command booked a re-read. `observe` itself never calls `wake_up`, and it
+/// calls `vehicle_data` only after a fresh vehicle GET says the car is online.
+pub(crate) fn allow_live_read(presence: Presence, observe: bool, reread_due: bool) -> bool {
+    reread_due || (observe && presence == Presence::Online)
+}
+
 /// One vehicle's cycle, then the next due time pulled in to a pending command re-read.
 async fn handle_summary(
     source: &impl IngestSource,
@@ -2193,13 +2203,6 @@ async fn poll_vehicle(
         control_unconfirmed: unconfirmed,
     };
     let mut plan = poll_plan(&facts, policy);
-    // A command's read-back: outside the parked snapshot limit, inside the budget gate below.
-    let reread_only = summary.presence == Presence::Online
-        && archive.rereads.take_due(&summary.vin, Instant::now())
-        && !plan.observe;
-    if reread_only {
-        plan.observe = true;
-    }
     // Same shape: a periodic read of the charge schedules, which telemetry does not carry.
     let schedule_only = schedule_due && !plan.observe;
     if schedule_only {
@@ -2225,8 +2228,25 @@ async fn poll_vehicle(
     {
         plan.wait = plan.wait.min(wait);
     }
-    if summary.presence != Presence::Online || !plan.observe {
+    // A pull-to-refresh or a command booked this read. Take it even when the last
+    // vehicle list still says asleep: the wake already happened, and `observe` will
+    // not call `wake_up` or `vehicle_data` unless the car is online right now.
+    // A due re-read is consumed only when this cycle actually reads, so a budget
+    // block keeps it for the next cycle, and a past deadline cannot spin the poller.
+    let now = Instant::now();
+    let reread_due = !blocked
+        && archive
+            .rereads
+            .next(&summary.vin)
+            .is_some_and(|at| at <= now);
+    let would_read = plan.observe && summary.presence == Presence::Online;
+    if !allow_live_read(summary.presence, plan.observe, reread_due) {
         return skip_live(archive, &slot, summary, vehicle_id, plan).await;
+    }
+    let consumed_reread = archive.rereads.take_due(&summary.vin, now);
+    let reread_only = consumed_reread && !would_read;
+    if reread_due {
+        plan.observe = true;
     }
     if schedule_due {
         // A failing read brings nothing back: it is retried after `RETRY`, not after `REFRESH`.
@@ -2388,7 +2408,10 @@ async fn apply_existing(
 
 #[cfg(test)]
 mod tests {
-    use super::{Activity, FleetPoll, IngestSource, PollFacts, PollPolicy, Presence, poll_plan};
+    use super::{
+        Activity, FleetPoll, IngestSource, PollFacts, PollPolicy, Presence, allow_live_read,
+        poll_plan,
+    };
     use std::time::Duration;
     use tesla_fleet_api::{BearerToken, FleetClient};
     use wiremock::matchers::{method, path};
@@ -2431,6 +2454,31 @@ mod tests {
             telemetry_drive_silent: false,
             control_unconfirmed: false,
         }
+    }
+
+    #[test]
+    fn a_sleeping_car_is_read_only_when_an_explicit_reread_is_due() {
+        assert!(!allow_live_read(Presence::Asleep, false, false));
+        assert!(!allow_live_read(Presence::Offline, false, false));
+        assert!(
+            !allow_live_read(Presence::Asleep, true, false),
+            "a plan that observes still waits for the list to say online"
+        );
+        assert!(allow_live_read(Presence::Asleep, false, true));
+        assert!(allow_live_read(Presence::Offline, false, true));
+        assert!(allow_live_read(Presence::Online, true, false));
+        assert!(!allow_live_read(Presence::Online, false, false));
+    }
+
+    #[test]
+    fn a_climate_block_keeps_the_driver_setpoint() {
+        let data: tesla_fleet_api::VehicleData = serde_json::from_str(
+            r#"{"id":1,"vin":"TEST00000000VIN01","climate_state":{"driver_temp_setting":21.5,"inside_temp":19.0}}"#,
+        )
+        .unwrap();
+        let obs = super::observation_from_vehicle_data(data);
+        assert_eq!(obs.driver_temp_c, Some(21.5));
+        assert_eq!(obs.inside_temp_c, Some(19.0));
     }
 
     #[test]
@@ -4745,6 +4793,7 @@ mod control_state_tests {
     struct CountingSource {
         vin: &'static str,
         observed: std::sync::atomic::AtomicUsize,
+        presence: Presence,
     }
 
     impl super::IngestSource for CountingSource {
@@ -4754,7 +4803,7 @@ mod control_state_tests {
                 tesla_id: 1,
                 legacy_vehicle_id: None,
                 name: None,
-                presence: Presence::Online,
+                presence: self.presence,
             }]))
             .await
         }
@@ -4788,6 +4837,7 @@ mod control_state_tests {
         let source = CountingSource {
             vin: "5YJ3E1EA7KF000009",
             observed: std::sync::atomic::AtomicUsize::new(0),
+            presence: Presence::Online,
         };
         let count = || source.observed.load(std::sync::atomic::Ordering::SeqCst);
         let plan = policy(false);
@@ -4821,5 +4871,48 @@ mod control_state_tests {
             due <= Instant::now() + Duration::from_secs(21),
             "the second re-read is the next due time"
         );
+    }
+
+    /// The vehicle list can still say asleep after a pull-to-refresh wake. That re-read
+    /// calls `observe` (which checks the live state and does not call `wake_up`). Without
+    /// the re-read, an asleep list is never read.
+    #[tokio::test]
+    async fn an_asleep_list_is_read_only_for_a_due_explicit_reread() {
+        let Some(db) = crate::test_util::TestDb::migrated("asleep_reread").await else {
+            return;
+        };
+        let archive = super::Archive::new(
+            db.pool.clone(),
+            crate::geocode::Geocoder::disabled(),
+            tokio::sync::broadcast::channel(16).0,
+            crate::drive_gps::GpsBoard::default(),
+        );
+        let source = CountingSource {
+            vin: "TEST00000000VIN01",
+            observed: std::sync::atomic::AtomicUsize::new(0),
+            presence: Presence::Asleep,
+        };
+        let count = || source.observed.load(std::sync::atomic::Ordering::SeqCst);
+        let plan = policy(false);
+        let run = || super::run_cycle(&source, &archive, &plan, Some(1));
+        run().await.unwrap();
+        assert_eq!(count(), 0, "an asleep list is not a live read");
+        let slot = archive
+            .runtimes
+            .lock()
+            .await
+            .get(source.vin)
+            .cloned()
+            .unwrap();
+        slot.lock().await.next_due = Instant::now();
+        run().await.unwrap();
+        assert_eq!(count(), 0, "still asleep, still no read");
+
+        archive
+            .rereads
+            .schedule_after_wake(source.vin, Instant::now());
+        slot.lock().await.next_due = Instant::now();
+        run().await.unwrap();
+        assert_eq!(count(), 1, "the wake's re-read asks observe, not wake_up");
     }
 }

@@ -93,6 +93,8 @@ pub(crate) struct ControlsJson {
     pub sentry: Option<bool>,
     pub climate_on: Option<bool>,
     pub inside_temp_c: Option<f64>,
+    /// Driver setpoint in °C. `null` until the car or a temperature command reports one.
+    pub driver_temp_c: Option<f64>,
     pub charge_limit_pct: Option<f64>,
     pub charging: bool,
     pub plugged_in: Option<bool>,
@@ -215,6 +217,7 @@ struct ControlState {
     sentry_mode: Option<bool>,
     climate_on: Option<bool>,
     inside_temp_c: Option<f64>,
+    driver_temp_c: Option<f64>,
     charge_limit_soc: Option<f64>,
     charging_state: Option<String>,
     plugged_in: Option<bool>,
@@ -247,7 +250,7 @@ pub(crate) async fn controls(
         return Err(ApiError::NotFound);
     }
     let state: Option<ControlState> = sqlx::query_as(
-        "SELECT locked, sentry_mode, climate_on, inside_temp_c, charge_limit_soc, charging_state,
+        "SELECT locked, sentry_mode, climate_on, inside_temp_c, driver_temp_c, charge_limit_soc, charging_state,
                 plugged_in, charge_port_door_open, is_preconditioning,
                 fd_window, fp_window, rd_window, rp_window, ft, rt
          FROM vehicle_state WHERE vehicle_id = $1",
@@ -271,6 +274,7 @@ pub(crate) async fn controls(
                 sentry: s.sentry_mode,
                 climate_on: s.climate_on,
                 inside_temp_c: s.inside_temp_c,
+                driver_temp_c: s.driver_temp_c,
                 charge_limit_pct: s.charge_limit_soc,
                 charging: s.charging_state.as_deref() == Some("Charging"),
                 plugged_in: s.plugged_in,
@@ -292,6 +296,7 @@ pub(crate) async fn controls(
             sentry: None,
             climate_on: None,
             inside_temp_c: None,
+            driver_temp_c: None,
             charge_limit_pct: None,
             charging: false,
             plugged_in: None,
@@ -595,7 +600,8 @@ fn error_code(err: &CommandError) -> String {
 }
 
 /// What a command is expected to change. `None`: nothing stored changes (honk, lights, wake,
-/// temperature, steering heater), so the car is not read back either.
+/// steering heater), so the car is not read back either. `set_temperature` stores the setpoint
+/// and schedules the same read-back as the other commands.
 fn assumed(command: CommandName, value: Option<f64>) -> Option<Assumed> {
     let on = |flag: bool| Some(flag);
     let effect = match command {
@@ -634,6 +640,10 @@ fn assumed(command: CommandName, value: Option<f64>) -> Option<Assumed> {
             charge_limit_soc: value,
             ..Assumed::default()
         },
+        CommandName::SetTemperature => Assumed {
+            driver_temp_c: value,
+            ..Assumed::default()
+        },
         CommandName::VentWindows | CommandName::CloseWindows => Assumed {
             windows: Some(i32::from(command == CommandName::VentWindows)),
             ..Assumed::default()
@@ -649,7 +659,6 @@ fn assumed(command: CommandName, value: Option<f64>) -> Option<Assumed> {
         // Charging is not assumed (the car may refuse to start), only read back.
         CommandName::ChargeStart | CommandName::ChargeStop => Assumed::default(),
         CommandName::Wake
-        | CommandName::SetTemperature
         | CommandName::SteeringHeaterOn
         | CommandName::SteeringHeaterOff
         | CommandName::Honk

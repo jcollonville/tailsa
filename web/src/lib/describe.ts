@@ -169,7 +169,7 @@ export function updatedText(updatedAt: string | null | undefined, nowIso?: strin
   return t("live.updated", ago(updatedAt, nowIso));
 }
 
-/** « mis à jour à l'instant », to continue a status line after the state. */
+/** « mis à jour à l'instant », the freshness caption above the car card. */
 export function updatedInline(updatedAt: string | null | undefined, nowIso?: string): string {
   return t("live.updatedInline", ago(updatedAt, nowIso));
 }

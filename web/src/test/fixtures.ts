@@ -146,6 +146,7 @@ export const controls: Controls = {
   sentry: false,
   climate_on: false,
   inside_temp_c: 19.5,
+  driver_temp_c: 21,
   charge_limit_pct: 80,
   charging: false,
   plugged_in: false,

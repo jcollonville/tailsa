@@ -61,7 +61,7 @@ export const CONTROLS: readonly Control[] = [
     max: 28,
     step: 0.5,
     unit: "°C",
-    current: () => null,
+    current: (c) => (typeof c.driver_temp_c === "number" ? c.driver_temp_c : null),
     fallback: 21,
   },
   { id: "frunk", icon: "box", kind: "action", command: "open_frunk", active: (c) => known(c.frunk_open) },
@@ -132,6 +132,11 @@ export function freshness(control: Control, state: Controls, sentAt?: number, no
   if (sentAt !== undefined && now - sentAt < CONFIRM_WAIT_MS && (seconds === null || seconds * 1000 > now - sentAt)) return { kind: "waiting" };
   if (seconds === null) return { kind: "unconfirmed" };
   return seconds > age.staleAfterS ? { kind: "stale", seconds } : { kind: "fresh" };
+}
+
+/** Two climate setpoints the stepper treats as one value (half-degree steps). */
+export function sameSetpoint(a: number, b: number): boolean {
+  return Math.abs(a - b) < 0.05;
 }
 
 /** Shown until the user picks: the controls people use most. */

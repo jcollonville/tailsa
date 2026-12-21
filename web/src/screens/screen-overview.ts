@@ -203,7 +203,12 @@ export class ScreenOverview extends Screen {
       .status strong {
         font-weight: 700;
       }
-      .status .when {
+      /* Freshness above the car card: 12px italic, muted on the page background (WCAG AA). */
+      .freshness {
+        margin: 0;
+        font-size: 12px;
+        font-style: italic;
+        line-height: 1.4;
         color: var(--ts-muted);
       }
       .status.online strong,
@@ -746,8 +751,9 @@ export class ScreenOverview extends Screen {
 
   /**
    * Pull-to-refresh: re-open the live connection, wake the car (the server waits for it and asks
-   * for a fresh read), then reload the summary, again after the same short delays as a command.
-   * A user who may not wake the car (viewer, no key) just gets the reload.
+   * for a fresh `vehicle_data` read — that read does not call `wake_up` again), then reload the
+   * summary, again after the same short delays as a command. No other path on this screen wakes
+   * the car. A user who may not wake the car (viewer, no key) just gets the reload.
    */
   private async pullRefresh() {
     if (this.ptrBusy) return;
@@ -937,6 +943,7 @@ export class ScreenOverview extends Screen {
         ${this.statusRegion()}
         <div class="layout">
           <div class="stack">
+            <p class="freshness" aria-live="polite">(${updatedInline(car.updated_at)})</p>
             <section class="card car" aria-label=${carName(car)}>
               <a class="where" href=${href({ name: "location", vehicle: v })} aria-label=${t("overview.location")}>
                 <span class="scene" aria-hidden="true">
@@ -952,7 +959,6 @@ export class ScreenOverview extends Screen {
                   <span class="status-text">
                     <span class="status-line">
                       <strong>${statusLabel(car.status)}</strong>
-                      <span class="when"><span aria-hidden="true">· </span>${updatedInline(car.updated_at)}</span>
                     </span>
                     ${this.plannedCharge(car)}
                     ${this.drivingLine(car)}

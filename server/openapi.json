@@ -4381,6 +4381,14 @@
               "null"
             ]
           },
+          "driver_temp_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Driver setpoint in °C. `null` until the car or a temperature command reports one."
+          },
           "frunk_open": {
             "type": [
               "boolean",

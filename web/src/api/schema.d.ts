@@ -1404,6 +1404,11 @@ export interface components {
             charge_port_open?: boolean | null;
             charging: boolean;
             climate_on?: boolean | null;
+            /**
+             * Format: double
+             * @description Driver setpoint in °C. `null` until the car or a temperature command reports one.
+             */
+            driver_temp_c?: number | null;
             frunk_open?: boolean | null;
             /** Format: double */
             inside_temp_c?: number | null;

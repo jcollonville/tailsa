@@ -181,6 +181,8 @@ pub(crate) struct Observation {
     pub heading_deg: Option<f64>,
     pub inside_temp_c: Option<f64>,
     pub outside_temp_c: Option<f64>,
+    /// Driver climate setpoint in °C (`climate_state.driver_temp_setting`).
+    pub driver_temp_c: Option<f64>,
     pub charge_energy_added_kwh: Option<f64>,
     pub charger_power_kw: Option<f64>,
     pub charger_voltage: Option<f64>,
@@ -279,6 +281,7 @@ impl Observation {
             heading_deg: None,
             inside_temp_c: None,
             outside_temp_c: None,
+            driver_temp_c: None,
             charge_energy_added_kwh: None,
             charger_power_kw: None,
             charger_voltage: None,

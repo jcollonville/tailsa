@@ -131,6 +131,7 @@ describe("reconnect: the current screen re-reads all its data from the server", 
     await reconnect(app);
     const paths = pathsSince(mark);
     expect(paths).toEqual(expect.arrayContaining(["/api/v1/vehicles/1/summary", "/api/v1/vehicles/1/location", "/api/v1/vehicles/1/controls"]));
+    expect(paths).not.toContain("/api/v1/vehicles/1/wake");
     const data = callsSince(mark).filter((c) => /summary|location|controls/.test(c.path));
     expect(data.every((c) => c.cache === "no-store")).toBe(true);
   });

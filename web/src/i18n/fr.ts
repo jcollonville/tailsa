@@ -272,6 +272,8 @@ export const fr = {
   "controls.editHint": "Choisissez les commandes affichées sur cet appareil.",
   "controls.show": (label: string) => `Afficher ${label}`,
   "controls.sending": "Envoi…",
+  "controls.temp.saving": "Envoi…",
+  "controls.temp.sent": "Envoyé",
   "controls.sent": (label: string) => `${label} : commande envoyée.`,
   "controls.woke": "La voiture a été réveillée pour l'occasion.",
   "controls.toast.sending": "Envoi de la commande…",

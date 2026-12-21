@@ -265,6 +265,8 @@ export const en: Messages = {
   "controls.editHint": "Choose the controls shown on this device.",
   "controls.show": (label) => `Show ${label}`,
   "controls.sending": "Sending…",
+  "controls.temp.saving": "Sending…",
+  "controls.temp.sent": "Sent",
   "controls.sent": (label) => `${label}: command sent.`,
   "controls.woke": "The car was woken up for it.",
   "controls.toast.sending": "Sending the command…",

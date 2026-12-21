@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthRequiredError } from "../api/client.js";
 import { NNBSP } from "../lib/format.js";
 import { a11yProblems, controls, driveDetail, fakeApi, settle, summary } from "../test/fixtures.js";
+import { contrastRatio } from "../theme/contrast.js";
+import { themes } from "../theme/tokens.js";
 import "./screen-charge.js";
 import "./screen-drive.js";
 import "./screen-fleet.js";
@@ -155,7 +157,8 @@ describe("overview", () => {
     await el.refresh();
     expect(subtitles).toHaveLength(1);
     expect(subtitles[0]).toMatch(/^Mis à jour /);
-    expect(root.querySelector(".status .when")?.textContent).toMatch(/^· mis à jour /);
+    expect(root.querySelector(".freshness")?.textContent).toMatch(/^\(mis à jour /);
+    expect(root.querySelector(".status .when")).toBeNull();
   });
 });
 
@@ -656,7 +659,26 @@ describe("top card, as the mockup", () => {
     expect(status?.classList.contains("online")).toBe(true);
     expect(status?.querySelector(".sig svg")).not.toBeNull();
     expect(text(status?.querySelector("strong"))).toBe("Garée");
-    expect(text(status?.querySelector(".when"))).toBe("· mis à jour à l'instant");
+    expect(status?.querySelector(".when")).toBeNull();
+  });
+
+  it("puts the freshness caption above the first card, italic and announced politely", async () => {
+    const { el, root } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
+    const card = root.querySelector("section.car");
+    const fresh = root.querySelector(".freshness");
+    expect(fresh).not.toBeNull();
+    expect(card).not.toBeNull();
+    expect(fresh?.parentElement).toBe(card?.parentElement);
+    expect((fresh?.compareDocumentPosition(card as Node) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(text(fresh)).toBe("(mis à jour à l'instant)");
+    expect(fresh?.getAttribute("aria-live")).toBe("polite");
+    const css = (el.constructor as unknown as { styles: { cssText: string }[] }).styles.map((rule) => rule.cssText).join("\n");
+    expect(css).toMatch(/\.freshness\s*\{[^}]*font-size:\s*12px/);
+    expect(css).toMatch(/\.freshness\s*\{[^}]*font-style:\s*italic/);
+    expect(css).toMatch(/\.freshness\s*\{[^}]*color:\s*var\(--ts-muted\)/);
+    for (const theme of [themes.light, themes.dark]) {
+      expect(contrastRatio(theme.muted, theme.bg)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it("shows cabin and outside temperatures on two lines, value bold, label muted", async () => {

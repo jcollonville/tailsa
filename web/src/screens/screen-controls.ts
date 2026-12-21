@@ -5,7 +5,7 @@ import { formStyles } from "../components/forms.js";
 import { icon } from "../components/icons.js";
 import "../components/toast.js";
 import type { Toast } from "../components/toast.js";
-import { CONTROLS, commandErrorText, freshness, saveShownControls, shownControls, tk, type Control, type ControlId, type Freshness } from "../lib/controls.js";
+import { CONTROLS, commandErrorText, freshness, sameSetpoint, saveShownControls, shownControls, tk, type Control, type ControlId, type Freshness } from "../lib/controls.js";
 import { commandConfirmation } from "../lib/critical-commands.js";
 import { duration, number } from "../lib/format.js";
 import { t } from "../i18n/i18n.js";
@@ -20,6 +20,10 @@ import { Screen, type Load, type RefreshOptions } from "./common.js";
 
 /** Quiet re-reads after a command, in ms. */
 const FOLLOW_UP_MS: readonly number[] = [2_000, 12_000];
+/** Wait after the last temperature tap before sending `set_temperature`. */
+const TEMP_DEBOUNCE_MS = 1_000;
+/** How long the « sent » note stays. */
+const TEMP_SENT_MS = 1_500;
 
 function freshnessNote(state: Freshness | null): string {
   switch (state?.kind) {
@@ -157,6 +161,16 @@ export class ScreenControls extends Screen {
       .stepper + button {
         min-height: 38px;
       }
+      .temp-note {
+        margin: 0;
+        font-size: 12px;
+        font-style: italic;
+        line-height: 1.4;
+        color: var(--ts-muted);
+      }
+      .temp-note.error {
+        color: var(--ts-danger);
+      }
       .control.editing {
         cursor: pointer;
       }
@@ -199,6 +213,10 @@ export class ScreenControls extends Screen {
     confirmation: { state: true },
     toast: { state: true },
     sentAt: { state: true },
+    tempDraft: { state: true },
+    tempPhase: { state: true },
+    tempNote: { state: true },
+    tempAccepted: { state: true },
   };
 
   declare vehicle: number;
@@ -218,9 +236,23 @@ export class ScreenControls extends Screen {
   declare toast: Toast | null;
   /** When each control's last successful command was sent (ms), to wait for its confirmation. */
   declare sentAt: Partial<Record<ControlId, number>>;
+  /** Temperature the user is editing; null follows the server setpoint. */
+  declare tempDraft: number | null;
+  /** `saving` while the command is in flight, `sent` briefly after, `error` on failure. */
+  declare tempPhase: "idle" | "saving" | "sent" | "error";
+  /** Error text for the temperature note. */
+  declare tempNote: string;
+  /** Last setpoint we sent, kept until the server echoes it. */
+  declare tempAccepted: number | null;
   /** Quiet re-reads after a command, in ms. */
   followUpMs: readonly number[] = FOLLOW_UP_MS;
   private followUps: ReturnType<typeof setTimeout>[] = [];
+  /** Setpoint shown when the user started the current burst of taps. */
+  private tempBaseline: number | null = null;
+  /** Bumps when a newer tap should ignore an in-flight temperature command. */
+  private tempGen = 0;
+  private tempTimer: ReturnType<typeof setTimeout> | null = null;
+  private tempSentTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     super();
@@ -233,12 +265,17 @@ export class ScreenControls extends Screen {
     this.confirmation = null;
     this.toast = null;
     this.sentAt = {};
+    this.tempDraft = null;
+    this.tempPhase = "idle";
+    this.tempNote = "";
+    this.tempAccepted = null;
   }
 
   override disconnectedCallback() {
     super.disconnectedCallback();
     for (const timer of this.followUps) clearTimeout(timer);
     this.followUps = [];
+    this.cancelTemperature();
   }
 
   override updated() {
@@ -246,6 +283,7 @@ export class ScreenControls extends Screen {
   }
 
   override willUpdate(changed: PropertyValues<this>) {
+    if (changed.has("vehicle")) this.cancelTemperature();
     if (changed.has("vehicle") || changed.has("api")) void this.refresh();
   }
 
@@ -256,6 +294,7 @@ export class ScreenControls extends Screen {
     const load = await this.fetch((api) => api.controls(vehicle));
     if (vehicle !== this.vehicle) return;
     this.load = this.settle(this.load, load, quiet);
+    this.adoptSetpoint();
     if (!quiet) this.announceTitle(t("controls.title"));
   }
 
@@ -342,13 +381,14 @@ export class ScreenControls extends Screen {
           </div>
         </div>`;
       case "stepper": {
+        if (control.id === "temperature") return this.temperatureCard(control, state, disabled);
         const value = this.values[control.id] ?? control.current(state) ?? control.fallback;
         const shown = `${number(value, control.step < 1 ? 1 : 0)} ${control.unit}`;
         const move = (delta: number) => {
           const next = Math.min(control.max, Math.max(control.min, Math.round((value + delta) / control.step) * control.step));
           this.values = { ...this.values, [control.id]: next };
         };
-        return html`<div class="control">
+        return html`<div class="control" data-control=${control.id}>
           <span class="tile" aria-hidden="true">${icon(control.icon)}</span>
           <h2 id=${`h-${control.id}`}>${label}</h2>
           <div class="stepper" role="group" aria-labelledby=${`h-${control.id}`}>
@@ -362,6 +402,140 @@ export class ScreenControls extends Screen {
         </div>`;
       }
     }
+  }
+
+  /** Climate temperature: the number updates at once and the command goes out 1 s after the last tap. */
+  private temperatureCard(control: Extract<Control, { kind: "stepper" }>, state: Controls, disabled: boolean): TemplateResult {
+    const label = tk(`ctl.${control.id}`);
+    const server = control.current(state);
+    const value = this.tempDraft ?? this.tempAccepted ?? server ?? control.fallback;
+    const shown = `${number(value, control.step < 1 ? 1 : 0)} ${control.unit}`;
+    const note = this.tempPhase === "saving"
+      ? t("controls.temp.saving")
+      : this.tempPhase === "sent"
+        ? this.tempNote === "" ? t("controls.temp.sent") : `${t("controls.temp.sent")} ${this.tempNote}`
+        : this.tempPhase === "error"
+          ? this.tempNote
+          : "";
+    return html`<div class="control" data-control="temperature">
+      <span class="tile" aria-hidden="true">${icon(control.icon)}</span>
+      <h2 id="h-temperature">${label}</h2>
+      <div class="stepper" role="group" aria-labelledby="h-temperature">
+        <button type="button" class="icon-button" aria-label=${t("controls.decrease", label)} ?disabled=${disabled || value <= control.min}
+          @click=${() => { this.adjustTemperature(control, -control.step); }}>${icon("minus")}</button>
+        <span class="value" aria-live="polite">${shown}</span>
+        <button type="button" class="icon-button" aria-label=${t("controls.increase", label)} ?disabled=${disabled || value >= control.max}
+          @click=${() => { this.adjustTemperature(control, control.step); }}>${icon("plus")}</button>
+      </div>
+      ${note === "" ? nothing : html`<p class=${this.tempPhase === "error" ? "temp-note error" : "temp-note"} aria-live="polite">${note}</p>`}
+    </div>`;
+  }
+
+  private adjustTemperature(control: Extract<Control, { kind: "stepper" }>, delta: number) {
+    if (this.load.state !== "ready" || !this.load.data.available || this.offline) return;
+    if (this.tempPhase === "saving") this.tempGen += 1;
+    if (this.tempSentTimer !== null) {
+      clearTimeout(this.tempSentTimer);
+      this.tempSentTimer = null;
+    }
+    const server = control.current(this.load.data);
+    const shown = this.tempDraft ?? this.tempAccepted ?? server ?? control.fallback;
+    if (this.tempDraft === null) this.tempBaseline = this.tempAccepted ?? server ?? control.fallback;
+    const next = Math.min(control.max, Math.max(control.min, Math.round((shown + delta) / control.step) * control.step));
+    this.tempDraft = next;
+    this.tempPhase = "idle";
+    this.tempNote = "";
+    if (this.tempTimer !== null) clearTimeout(this.tempTimer);
+    this.tempTimer = setTimeout(() => {
+      this.tempTimer = null;
+      void this.commitTemperature();
+    }, TEMP_DEBOUNCE_MS);
+  }
+
+  /** Drops a pending temperature command. An in-flight one is ignored when it returns. */
+  private cancelTemperature() {
+    if (this.tempTimer !== null) clearTimeout(this.tempTimer);
+    if (this.tempSentTimer !== null) clearTimeout(this.tempSentTimer);
+    this.tempTimer = null;
+    this.tempSentTimer = null;
+    this.tempGen += 1;
+    this.tempDraft = null;
+    this.tempBaseline = null;
+    this.tempAccepted = null;
+    this.tempPhase = "idle";
+    this.tempNote = "";
+  }
+
+  private serverSetpoint(): number | null {
+    if (this.load.state !== "ready") return null;
+    const control = CONTROLS.find((item) => item.id === "temperature");
+    return control?.kind === "stepper" ? control.current(this.load.data) : null;
+  }
+
+  /**
+   * The server setpoint replaces the one we sent once they agree. After the brief
+   * confirmation, a different server value wins too. A refresh never starts a command.
+   */
+  private adoptSetpoint() {
+    if (this.tempDraft !== null || this.tempPhase === "saving" || this.tempAccepted === null) return;
+    const server = this.serverSetpoint();
+    if (server === null) return;
+    if (sameSetpoint(server, this.tempAccepted) || this.tempPhase !== "sent") this.tempAccepted = null;
+  }
+
+  private async commitTemperature() {
+    const control = CONTROLS.find((item) => item.id === "temperature");
+    if (control?.kind !== "stepper" || this.tempDraft === null) return;
+    const value = this.tempDraft;
+    const active = this.serverSetpoint() ?? this.tempBaseline;
+    if (active !== null && sameSetpoint(value, active)) {
+      this.tempDraft = null;
+      this.tempBaseline = null;
+      this.tempPhase = "idle";
+      return;
+    }
+    const api = this.api;
+    const vehicle = this.vehicle;
+    const gen = this.tempGen;
+    if (api === null || this.offline || this.load.state !== "ready" || !this.load.data.available) {
+      this.failTemperature(t("common.writeOffline"));
+      return;
+    }
+    this.tempPhase = "saving";
+    try {
+      const result = await api.command(vehicle, control.command, value);
+      if (gen !== this.tempGen || vehicle !== this.vehicle) return;
+      this.sentAt = { ...this.sentAt, temperature: Date.now() };
+      this.scheduleFollowUps();
+      this.tempAccepted = value;
+      this.tempDraft = null;
+      this.tempBaseline = null;
+      this.tempPhase = "sent";
+      this.tempNote = result.woke ? t("controls.woke") : "";
+      if (this.tempSentTimer !== null) clearTimeout(this.tempSentTimer);
+      this.tempSentTimer = setTimeout(() => {
+        this.tempSentTimer = null;
+        if (this.tempPhase === "sent") this.tempPhase = "idle";
+        this.adoptSetpoint();
+      }, TEMP_SENT_MS);
+    } catch (error) {
+      if (gen !== this.tempGen || vehicle !== this.vehicle) return;
+      const text = error instanceof ApiError && error.status === 422
+        ? commandErrorText(error.message)
+        : error instanceof Error
+          ? error.message
+          : t("controls.error.failed");
+      this.failTemperature(text);
+    }
+    if (gen === this.tempGen && vehicle === this.vehicle) await this.refresh({ quiet: true });
+  }
+
+  /** Back to the server setpoint. The draft is what the user had not confirmed. */
+  private failTemperature(text: string) {
+    this.tempDraft = null;
+    this.tempBaseline = null;
+    this.tempPhase = "error";
+    this.tempNote = text;
   }
 
   /** Asks for a confirmation before a critical command; sends the others at once. */

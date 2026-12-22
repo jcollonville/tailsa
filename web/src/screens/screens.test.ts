@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthRequiredError } from "../api/client.js";
 import { NNBSP } from "../lib/format.js";
+import { useLocaleForTests } from "../i18n/i18n.js";
 import { a11yProblems, controls, driveDetail, fakeApi, settle, summary } from "../test/fixtures.js";
 import { contrastRatio } from "../theme/contrast.js";
 import { themes } from "../theme/tokens.js";
@@ -157,7 +158,7 @@ describe("overview", () => {
     await el.refresh();
     expect(subtitles).toHaveLength(1);
     expect(subtitles[0]).toMatch(/^Mis à jour /);
-    expect(root.querySelector(".freshness")?.textContent).toMatch(/^\(mis à jour /);
+    expect(root.querySelector(".status .freshness")?.textContent).toMatch(/^· /);
     expect(root.querySelector(".status .when")).toBeNull();
   });
 });
@@ -660,25 +661,37 @@ describe("top card, as the mockup", () => {
     expect(status?.querySelector(".sig svg")).not.toBeNull();
     expect(text(status?.querySelector("strong"))).toBe("Garée");
     expect(status?.querySelector(".when")).toBeNull();
+    expect(text(status?.querySelector(".freshness"))).toBe("· à l'instant");
   });
 
-  it("puts the freshness caption above the first card, italic and announced politely", async () => {
+  it("puts the freshness on the first card status line, without parentheses or italics", async () => {
     const { el, root } = await mount("screen-overview", { api: fakeApi(), vehicle: 1 });
     const card = root.querySelector("section.car");
-    const fresh = root.querySelector(".freshness");
+    const fresh = root.querySelector(".status .freshness");
     expect(fresh).not.toBeNull();
-    expect(card).not.toBeNull();
-    expect(fresh?.parentElement).toBe(card?.parentElement);
-    expect((fresh?.compareDocumentPosition(card as Node) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(text(fresh)).toBe("(mis à jour à l'instant)");
+    expect(card?.contains(fresh ?? null)).toBe(true);
+    expect(root.querySelector("section.car")?.previousElementSibling?.classList.contains("freshness")).toBeFalsy();
+    expect(text(root.querySelector(".status .status-line"))).toBe("Garée · à l'instant");
+    expect(text(fresh)).toBe("· à l'instant");
     expect(fresh?.getAttribute("aria-live")).toBe("polite");
+    expect(root.textContent).not.toMatch(/\(mis à jour/);
     const css = (el.constructor as unknown as { styles: { cssText: string }[] }).styles.map((rule) => rule.cssText).join("\n");
-    expect(css).toMatch(/\.freshness\s*\{[^}]*font-size:\s*12px/);
-    expect(css).toMatch(/\.freshness\s*\{[^}]*font-style:\s*italic/);
-    expect(css).toMatch(/\.freshness\s*\{[^}]*color:\s*var\(--ts-muted\)/);
+    expect(css).toMatch(/\.status \.freshness\s*\{[^}]*font-style:\s*normal/);
+    expect(css).toMatch(/\.status \.freshness\s*\{[^}]*color:\s*var\(--ts-muted\)/);
+    expect(css).not.toMatch(/\.freshness\s*\{[^}]*font-style:\s*italic/);
     for (const theme of [themes.light, themes.dark]) {
-      expect(contrastRatio(theme.muted, theme.bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(theme.muted, theme.surface)).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it("keeps a concise English freshness next to the vehicle status", async () => {
+    useLocaleForTests("en");
+    const { root } = await mount("screen-overview", {
+      api: fakeApi({ summary: (id) => Promise.resolve({ ...summary(id), status: "asleep" }) }),
+      vehicle: 1,
+    });
+    expect(text(root.querySelector(".status .status-line"))).toBe("Asleep · just now");
+    useLocaleForTests("fr");
   });
 
   it("shows cabin and outside temperatures on two lines, value bold, label muted", async () => {

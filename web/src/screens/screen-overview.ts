@@ -9,11 +9,11 @@ import { centreShift, markerTarget, type CarBox, type Size } from "../lib/map-of
 import { cssom } from "../lib/cssom.js";
 import { remember, remembered } from "./reads.js";
 import { intlTag, t } from "../i18n/i18n.js";
-import { duration, fmt, number, unit } from "../lib/format.js";
+import { ago, duration, fmt, number, unit } from "../lib/format.js";
 import { plannedChargeLabel } from "../lib/planned-charge.js";
 import { patchLocation, patchSummary, type Pushed } from "../lib/live-patch.js";
 import { tyreSummary } from "../lib/tyres.js";
-import { commandErrorText } from "../lib/controls.js";
+import { commandErrorToast, commandPendingToast, commandSuccessToast } from "../lib/command-toast.js";
 import { commandConfirmation } from "../lib/critical-commands.js";
 import { confirmDialog, openDialog, type Confirmation } from "../components/confirm.js";
 import { formStyles } from "../components/forms.js";
@@ -29,7 +29,6 @@ import {
   recentCharge,
   recentDrive,
   statusLabel,
-  updatedInline,
   updatedText,
 } from "../lib/describe.js";
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
@@ -203,12 +202,10 @@ export class ScreenOverview extends Screen {
       .status strong {
         font-weight: 700;
       }
-      /* Freshness above the car card: 12px italic, muted on the page background (WCAG AA). */
-      .freshness {
-        margin: 0;
-        font-size: 12px;
-        font-style: italic;
-        line-height: 1.4;
+      /* Freshness on the status line, muted on the card surface (WCAG AA). */
+      .status .freshness {
+        font-weight: 400;
+        font-style: normal;
         color: var(--ts-muted);
       }
       .status.online strong,
@@ -943,7 +940,6 @@ export class ScreenOverview extends Screen {
         ${this.statusRegion()}
         <div class="layout">
           <div class="stack">
-            <p class="freshness" aria-live="polite">(${updatedInline(car.updated_at)})</p>
             <section class="card car" aria-label=${carName(car)}>
               <a class="where" href=${href({ name: "location", vehicle: v })} aria-label=${t("overview.location")}>
                 <span class="scene" aria-hidden="true">
@@ -959,6 +955,7 @@ export class ScreenOverview extends Screen {
                   <span class="status-text">
                     <span class="status-line">
                       <strong>${statusLabel(car.status)}</strong>
+                      <span class="freshness" aria-live="polite">· ${ago(car.updated_at)}</span>
                     </span>
                     ${this.plannedCharge(car)}
                     ${this.drivingLine(car)}
@@ -1178,16 +1175,15 @@ export class ScreenOverview extends Screen {
     const api = this.api;
     if (api === null || this.sending !== "" || this.offline) return;
     this.sending = id;
-    const asleep = this.load.state === "ready" && this.load.data.status === "asleep";
-    this.toast = { tone: "pending", text: asleep ? t("controls.toast.waking") : t("controls.toast.sending") };
+    this.toast = commandPendingToast(command);
     try {
       const result = await api.command(this.vehicle, command);
       // The car applies it in a few seconds: read the state again quietly, twice.
       for (const timer of this.followUps) clearTimeout(timer);
       this.readAgainSoon();
-      this.toast = { tone: "success", text: result.woke ? `${t("controls.sent", commandVerb(command))} ${t("controls.woke")}` : t("controls.sent", commandVerb(command)) };
+      this.toast = commandSuccessToast(command, result.woke);
     } catch (error) {
-      this.toast = { tone: "error", text: error instanceof ApiError && error.status === 422 ? commandErrorText(error.message) : t("controls.error.failed") };
+      this.toast = commandErrorToast(error);
     } finally {
       this.sending = "";
     }

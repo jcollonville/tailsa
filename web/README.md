@@ -104,6 +104,12 @@ no longer looks like production.
   the icons, so the app installs and opens at once, online or not: the shell is served from the cache
   and refreshed behind it (a release shows on the next open). API responses and map tiles are never
   cached by it. Push notifications are sent by the server (ntfy or webhook), not by Web Push.
+- New UI version (`src/app/ui-update.ts`): the running bundle carries its build id; the app fetches
+  `/version.json` (`Cache-Control: no-cache`, never handled by the service worker) on start, every
+  5 minutes while the tab is visible, and when it becomes visible again (throttled to 30 s). A
+  service-worker take-over after the first install also counts. The check never calls the logger
+  or Tesla. When a newer build is found, a persistent bottom toast (`Nouvelle version disponible` /
+  `Recharger`) reloads the app.
 - Cache-first start and connection state (`src/app/cache.ts`, `src/lib/cache-store.ts`,
   `src/app/link.ts`). The app opens on what it last read: the last boot answer (user, cars, server info;
   without CSRF token, VIN or positions) and each screen's last read (`src/screens/reads.ts`, the

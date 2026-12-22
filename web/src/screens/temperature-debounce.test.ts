@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.js";
 import { link } from "../app/link.js";
+import type { Toast } from "../components/toast.js";
 import { controls, fakeApi } from "../test/fixtures.js";
 import "./screen-controls.js";
 
@@ -25,6 +26,10 @@ const card = (el: ControlsScreen, id: string) => el.shadowRoot?.querySelector<HT
 const valueOf = (el: ControlsScreen) => (card(el, "temperature")?.querySelector(".value")?.textContent ?? "").replace(/\s+/g, " ").trim();
 const plus = (el: ControlsScreen) => card(el, "temperature")?.querySelectorAll<HTMLButtonElement>(".stepper button")[1];
 const minus = (el: ControlsScreen) => card(el, "temperature")?.querySelectorAll<HTMLButtonElement>(".stepper button")[0];
+const toastOf = (el: ControlsScreen): { tone: string; text: string } | null => {
+  const value = el.shadowRoot?.querySelector<HTMLElement & { toast: Toast | null }>("ts-toast")?.toast ?? null;
+  return value === null ? null : { tone: value.tone, text: value.text };
+};
 
 afterEach(() => {
   link.end();
@@ -59,7 +64,27 @@ describe("temperature control", () => {
     await vi.advanceTimersByTimeAsync(1);
     await flush(el);
     expect(sent).toEqual([21.5]);
-    expect(card(el, "temperature")?.querySelector(".temp-note")?.textContent).toBe("Envoyé");
+    expect(card(el, "temperature")?.textContent).not.toMatch(/Envoi…|Envoyé/);
+    expect(toastOf(el)).toEqual({ tone: "success", text: "Consigne 21,5 °C : commande envoyée." });
+  });
+
+  it("shows one toast that goes from sending to confirmation, without stacking", async () => {
+    vi.useFakeTimers();
+    let finish: (value: { woke: boolean }) => void = () => undefined;
+    const el = await mount({
+      command: () => new Promise((resolve) => {
+        finish = resolve;
+      }),
+    });
+    plus(el)?.click();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await flush(el);
+    expect(toastOf(el)).toEqual({ tone: "pending", text: "Envoi : Consigne 21,5 °C…" });
+    expect(el.shadowRoot?.querySelectorAll("ts-toast")).toHaveLength(1);
+    finish({ woke: false });
+    await flush(el);
+    expect(toastOf(el)).toEqual({ tone: "success", text: "Consigne 21,5 °C : commande envoyée." });
+    expect(el.shadowRoot?.querySelectorAll("ts-toast")).toHaveLength(1);
   });
 
   it("skips the command when the value is back to the server setpoint", async () => {
@@ -78,6 +103,7 @@ describe("temperature control", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     await flush(el);
     expect(sent).toEqual([]);
+    expect(toastOf(el)).toBeNull();
   });
 
   it("does not send when the server setpoint changes on its own", async () => {
@@ -114,6 +140,7 @@ describe("temperature control", () => {
     const note = card(el, "temperature")?.querySelector(".temp-note");
     expect(note?.classList.contains("error")).toBe(true);
     expect(note?.textContent).toBe("La commande a échoué.");
+    expect(toastOf(el)).toEqual({ tone: "error", text: "La commande a échoué." });
   });
 
   it("cancels a pending command when the control goes away", async () => {
@@ -143,9 +170,12 @@ describe("temperature control", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     await flush(el);
     expect(valueOf(el)).toBe("21,5 °C");
-    expect(card(el, "temperature")?.querySelector(".temp-note")?.textContent).toBe("Envoi…");
+    expect(card(el, "temperature")?.textContent).not.toMatch(/Envoi…|Envoyé/);
+    expect(card(el, "temperature")?.querySelector(".stepper")?.getAttribute("aria-busy")).toBe("true");
+    expect(toastOf(el)).toEqual({ tone: "pending", text: "Envoi : Consigne 21,5 °C…" });
     finish({ woke: false });
     await flush(el);
-    expect(card(el, "temperature")?.querySelector(".temp-note")?.textContent).toBe("Envoyé");
+    expect(card(el, "temperature")?.textContent).not.toMatch(/Envoi…|Envoyé/);
+    expect(toastOf(el)).toEqual({ tone: "success", text: "Consigne 21,5 °C : commande envoyée." });
   });
 });

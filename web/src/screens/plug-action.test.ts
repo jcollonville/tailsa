@@ -154,7 +154,7 @@ describe("charge action under the battery bar", () => {
     await settle(el);
     expect(root.querySelector("dialog#confirm")).toBeNull();
     expect(sent).toEqual(["charge_stop"]);
-    expect(toastOf(root)).toEqual({ tone: "success", text: "Arrêter la charge : commande envoyée." });
+    expect(toastOf(root)).toEqual({ tone: "success", text: "Arrêt de la charge : commande envoyée." });
   });
 
   it("sends open_charge_port in one tap while plugged in, with the same toast path", async () => {
@@ -171,7 +171,7 @@ describe("charge action under the battery bar", () => {
     expect(root.querySelector("dialog#confirm")).toBeNull();
     expect(sent).toEqual(["open_charge_port"]);
     expect(toastOf(root)?.tone).toBe("success");
-    expect(toastOf(root)?.text).toBe("Déverrouiller la prise : commande envoyée. La voiture a été réveillée pour l'occasion.");
+    expect(toastOf(root)?.text).toBe("Déverrouillage de la prise : commande envoyée. La voiture a été réveillée pour l'occasion.");
   });
 
   it("switches to the unlock button once the car reports plugged after the charge stops", async () => {
@@ -229,7 +229,7 @@ describe("charge action under the battery bar", () => {
     const button = action(root);
     expect(button?.disabled).toBe(true);
     expect(button?.getAttribute("aria-busy")).toBe("true");
-    expect(toastOf(root)).toEqual({ tone: "pending", text: "Envoi de la commande…" });
+    expect(toastOf(root)).toEqual({ tone: "pending", text: "Envoi : Arrêt de la charge…" });
     button?.click();
     await settle(el);
     expect(sent).toEqual(["charge_stop"]);

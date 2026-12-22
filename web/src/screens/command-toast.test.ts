@@ -55,6 +55,7 @@ describe("controls page toasts", () => {
     await settle(el);
     expect(banner(root)).toBeNull();
     expect(toast(root)).toEqual({ tone: "success", text: "Climatisation : commande envoyée." });
+    expect(root.textContent).not.toMatch(/Envoi…|Envoyé/);
   });
 
   it("mentions the wake in the success toast when the car was woken", async () => {
@@ -76,7 +77,10 @@ describe("controls page toasts", () => {
     card(root, "Allumer · Climatisation")?.click();
     await settle(el);
     expect(banner(root)).toBeNull();
-    expect(toast(root)).toEqual({ tone: "pending", text: "Envoi de la commande…" });
+    expect(toast(root)).toEqual({ tone: "pending", text: "Envoi : Climatisation…" });
+    expect(card(root, "Allumer · Climatisation")?.getAttribute("aria-busy")).toBe("true");
+    expect(card(root, "Allumer · Climatisation")?.disabled).toBe(true);
+    expect(root.textContent).not.toMatch(/Envoi…/);
     pending.resolve({ woke: false });
     await settle(el);
     expect(toast(root)?.tone).toBe("success");
@@ -119,7 +123,7 @@ describe("overview quick button toasts", () => {
     root.querySelector<HTMLButtonElement>(".quick button")?.click();
     await settle(el);
     expect(banner(root)).toBeNull();
-    expect(toast(root)).toEqual({ tone: "success", text: "Verrouiller : commande envoyée." });
+    expect(toast(root)).toEqual({ tone: "success", text: "Verrouillage : commande envoyée." });
   });
 
   it("says the car is being woken while a quick command waits on a sleeping car", async () => {
@@ -135,11 +139,11 @@ describe("overview quick button toasts", () => {
     root.querySelector<HTMLButtonElement>(".quick button")?.click();
     await settle(el);
     expect(banner(root)).toBeNull();
-    expect(toast(root)).toEqual({ tone: "pending", text: "Réveil de la voiture…" });
+    expect(toast(root)).toEqual({ tone: "pending", text: "Envoi : Verrouillage…" });
     expect(root.querySelector('.quick button[aria-busy="true"]')).not.toBeNull();
     pending.resolve({ woke: true });
     await settle(el);
-    expect(toast(root)?.tone).toBe("success");
+    expect(toast(root)?.text).toBe("Verrouillage : commande envoyée. La voiture a été réveillée pour l'occasion.");
   });
 
   it("shows an error toast when a quick command fails", async () => {
@@ -155,6 +159,37 @@ describe("overview quick button toasts", () => {
     await settle(el);
     expect(banner(root)).toBeNull();
     expect(toast(root)).toEqual({ tone: "error", text: "La voiture ne répond pas (hors ligne ou endormie)." });
+  });
+
+  it("names lock, trunk and charge-limit commands in the same toast path", async () => {
+    localStorage.setItem("tailsa.controls", JSON.stringify(["lock", "trunk", "charge_limit"]));
+    const sent: string[] = [];
+    const { el, root } = await mount("screen-controls", {
+      api: fakeApi({
+        command: (_vehicle, command) => {
+          sent.push(command);
+          return Promise.resolve({ woke: false });
+        },
+      }),
+      vehicle: 1,
+    });
+    card(root, "Déverrouiller · Portes")?.click();
+    await settle(el);
+    root.querySelector<HTMLButtonElement>("dialog#confirm button.danger")?.click();
+    await settle(el);
+    expect(toast(root)?.text).toBe("Déverrouillage : commande envoyée.");
+
+    card(root, "Ouvrir ou fermer · Coffre")?.click();
+    await settle(el);
+    root.querySelector<HTMLButtonElement>("dialog#confirm button.danger")?.click();
+    await settle(el);
+    expect(toast(root)?.text).toBe("Coffre : commande envoyée.");
+
+    const apply = [...root.querySelectorAll("button")].find((button) => button.textContent.trim() === "Appliquer");
+    apply?.click();
+    await settle(el);
+    expect(sent).toContain("set_charge_limit");
+    expect(toast(root)?.text).toBe("Limite de charge 80 % : commande envoyée.");
   });
 
   it("keeps the unavailable-controls notice as a banner on the controls page", async () => {

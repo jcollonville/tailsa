@@ -13,7 +13,7 @@ import { duration, fmt, number, unit } from "../lib/format.js";
 import { plannedChargeLabel } from "../lib/planned-charge.js";
 import { patchLocation, patchSummary, type Pushed } from "../lib/live-patch.js";
 import { tyreSummary } from "../lib/tyres.js";
-import { commandErrorText } from "../lib/controls.js";
+import { commandErrorToast, commandPendingToast, commandSuccessToast } from "../lib/command-toast.js";
 import { commandConfirmation } from "../lib/critical-commands.js";
 import { confirmDialog, openDialog, type Confirmation } from "../components/confirm.js";
 import { formStyles } from "../components/forms.js";
@@ -1178,16 +1178,15 @@ export class ScreenOverview extends Screen {
     const api = this.api;
     if (api === null || this.sending !== "" || this.offline) return;
     this.sending = id;
-    const asleep = this.load.state === "ready" && this.load.data.status === "asleep";
-    this.toast = { tone: "pending", text: asleep ? t("controls.toast.waking") : t("controls.toast.sending") };
+    this.toast = commandPendingToast(command);
     try {
       const result = await api.command(this.vehicle, command);
       // The car applies it in a few seconds: read the state again quietly, twice.
       for (const timer of this.followUps) clearTimeout(timer);
       this.readAgainSoon();
-      this.toast = { tone: "success", text: result.woke ? `${t("controls.sent", commandVerb(command))} ${t("controls.woke")}` : t("controls.sent", commandVerb(command)) };
+      this.toast = commandSuccessToast(command, result.woke);
     } catch (error) {
-      this.toast = { tone: "error", text: error instanceof ApiError && error.status === 422 ? commandErrorText(error.message) : t("controls.error.failed") };
+      this.toast = commandErrorToast(error);
     } finally {
       this.sending = "";
     }

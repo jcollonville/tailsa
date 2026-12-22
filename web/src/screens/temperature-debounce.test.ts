@@ -64,8 +64,8 @@ describe("temperature control", () => {
     await vi.advanceTimersByTimeAsync(1);
     await flush(el);
     expect(sent).toEqual([21.5]);
-    expect(card(el, "temperature")?.querySelector(".temp-note")?.textContent).toBe("Envoyé");
-    expect(toastOf(el)).toEqual({ tone: "success", text: "Consigne 21,5 °C envoyée." });
+    expect(card(el, "temperature")?.textContent).not.toMatch(/Envoi…|Envoyé/);
+    expect(toastOf(el)).toEqual({ tone: "success", text: "Consigne 21,5 °C : commande envoyée." });
   });
 
   it("shows one toast that goes from sending to confirmation, without stacking", async () => {
@@ -79,11 +79,11 @@ describe("temperature control", () => {
     plus(el)?.click();
     await vi.advanceTimersByTimeAsync(1_000);
     await flush(el);
-    expect(toastOf(el)).toEqual({ tone: "pending", text: "Envoi de la consigne 21,5 °C…" });
+    expect(toastOf(el)).toEqual({ tone: "pending", text: "Envoi : Consigne 21,5 °C…" });
     expect(el.shadowRoot?.querySelectorAll("ts-toast")).toHaveLength(1);
     finish({ woke: false });
     await flush(el);
-    expect(toastOf(el)).toEqual({ tone: "success", text: "Consigne 21,5 °C envoyée." });
+    expect(toastOf(el)).toEqual({ tone: "success", text: "Consigne 21,5 °C : commande envoyée." });
     expect(el.shadowRoot?.querySelectorAll("ts-toast")).toHaveLength(1);
   });
 
@@ -170,11 +170,12 @@ describe("temperature control", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     await flush(el);
     expect(valueOf(el)).toBe("21,5 °C");
-    expect(card(el, "temperature")?.querySelector(".temp-note")?.textContent).toBe("Envoi…");
-    expect(toastOf(el)).toEqual({ tone: "pending", text: "Envoi de la consigne 21,5 °C…" });
+    expect(card(el, "temperature")?.textContent).not.toMatch(/Envoi…|Envoyé/);
+    expect(card(el, "temperature")?.querySelector(".stepper")?.getAttribute("aria-busy")).toBe("true");
+    expect(toastOf(el)).toEqual({ tone: "pending", text: "Envoi : Consigne 21,5 °C…" });
     finish({ woke: false });
     await flush(el);
-    expect(card(el, "temperature")?.querySelector(".temp-note")?.textContent).toBe("Envoyé");
-    expect(toastOf(el)).toEqual({ tone: "success", text: "Consigne 21,5 °C envoyée." });
+    expect(card(el, "temperature")?.textContent).not.toMatch(/Envoi…|Envoyé/);
+    expect(toastOf(el)).toEqual({ tone: "success", text: "Consigne 21,5 °C : commande envoyée." });
   });
 });

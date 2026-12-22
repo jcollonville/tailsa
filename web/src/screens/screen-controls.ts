@@ -1,10 +1,11 @@
 import { css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
-import { ApiError, type CommandName, type Controls } from "../api/client.js";
+import type { CommandName, Controls } from "../api/client.js";
 import { confirmDialog, openDialog, type Confirmation } from "../components/confirm.js";
 import { formStyles } from "../components/forms.js";
 import { icon } from "../components/icons.js";
 import "../components/toast.js";
 import type { Toast } from "../components/toast.js";
+import { commandErrorToast, commandPendingToast, commandSuccessToast } from "../lib/command-toast.js";
 import { CONTROLS, commandErrorText, freshness, sameSetpoint, saveShownControls, shownControls, tk, type Control, type ControlId, type Freshness } from "../lib/controls.js";
 import { commandConfirmation } from "../lib/critical-commands.js";
 import { duration, number } from "../lib/format.js";
@@ -182,10 +183,6 @@ export class ScreenControls extends Screen {
         top: 12px;
         right: 12px;
       }
-      .busy-label {
-        font-size: var(--ts-text-sm);
-        color: var(--ts-muted);
-      }
       /* An old or unconfirmed state: muted card and icon, and the age in words (not colour only). */
       .control.stale,
       .control.stale.active,
@@ -334,8 +331,7 @@ export class ScreenControls extends Screen {
     const note = freshnessNote(fresh);
     const stale = note === "" ? "" : " stale";
     const withNote = (text: string) => (note === "" ? text : text === "" ? note : `${text} · ${note}`);
-    const stateLine = (text: string) =>
-      html`<p class="state">${sending ? html`<span class="busy-label">${t("controls.sending")}</span>` : withNote(text)}</p>`;
+    const stateLine = (text: string) => html`<p class="state">${withNote(text)}</p>`;
     switch (control.kind) {
       case "toggle": {
         const active = control.active(state);
@@ -353,7 +349,7 @@ export class ScreenControls extends Screen {
           <h2>${label}</h2>
           ${stateLine(text)}
           <span class="do" aria-hidden="true">${doLabel}</span>
-          <button type="button" class="cover" aria-label=${`${doLabel} · ${label} (${withNote(text)})`} ?disabled=${disabled || unplugged}
+          <button type="button" class="cover" aria-label=${`${doLabel} · ${label} (${withNote(text)})`} aria-busy=${sending ? "true" : "false"} ?disabled=${disabled || unplugged}
             @click=${(event: Event) => { this.request(event, control.id, next); }}></button>
         </div>`;
       }
@@ -366,7 +362,7 @@ export class ScreenControls extends Screen {
           <h2>${label}</h2>
           ${stateLine(text)}
           <span class="do" aria-hidden="true">${doLabel}</span>
-          <button type="button" class="cover" aria-label=${note === "" ? `${doLabel} · ${label}` : `${doLabel} · ${label} (${withNote(text)})`} ?disabled=${disabled}
+          <button type="button" class="cover" aria-label=${note === "" ? `${doLabel} · ${label}` : `${doLabel} · ${label} (${withNote(text)})`} aria-busy=${sending ? "true" : "false"} ?disabled=${disabled}
             @click=${(event: Event) => { this.request(event, control.id, control.command); }}></button>
         </div>`;
       }
@@ -376,8 +372,8 @@ export class ScreenControls extends Screen {
           <h2 id=${`h-${control.id}`}>${label}</h2>
           ${stateLine("")}
           <div class="pair" role="group" aria-labelledby=${`h-${control.id}`}>
-            <button type="button" ?disabled=${disabled} @click=${(event: Event) => { this.request(event, control.id, control.on); }}>${tk(`ctl.${control.id}.doOn`)}</button>
-            <button type="button" ?disabled=${disabled} @click=${(event: Event) => { this.request(event, control.id, control.off); }}>${tk(`ctl.${control.id}.doOff`)}</button>
+            <button type="button" aria-busy=${sending ? "true" : "false"} ?disabled=${disabled} @click=${(event: Event) => { this.request(event, control.id, control.on); }}>${tk(`ctl.${control.id}.doOn`)}</button>
+            <button type="button" aria-busy=${sending ? "true" : "false"} ?disabled=${disabled} @click=${(event: Event) => { this.request(event, control.id, control.off); }}>${tk(`ctl.${control.id}.doOff`)}</button>
           </div>
         </div>`;
       case "stepper": {
@@ -394,11 +390,11 @@ export class ScreenControls extends Screen {
           <div class="stepper" role="group" aria-labelledby=${`h-${control.id}`}>
             <button type="button" class="icon-button" aria-label=${t("controls.decrease", label)} ?disabled=${disabled || value <= control.min}
               @click=${() => { move(-control.step); }}>${icon("minus")}</button>
-            <span class="value" aria-live="polite">${sending ? t("controls.sending") : shown}</span>
+            <span class="value" aria-live="polite">${shown}</span>
             <button type="button" class="icon-button" aria-label=${t("controls.increase", label)} ?disabled=${disabled || value >= control.max}
               @click=${() => { move(control.step); }}>${icon("plus")}</button>
           </div>
-          <button type="button" ?disabled=${disabled} @click=${(event: Event) => { this.request(event, control.id, control.command, value); }}>${t("controls.set")}</button>
+          <button type="button" aria-busy=${sending ? "true" : "false"} ?disabled=${disabled} @click=${(event: Event) => { this.request(event, control.id, control.command, value); }}>${t("controls.set")}</button>
         </div>`;
       }
     }
@@ -410,24 +406,19 @@ export class ScreenControls extends Screen {
     const server = control.current(state);
     const value = this.tempDraft ?? this.tempAccepted ?? server ?? control.fallback;
     const shown = `${number(value, control.step < 1 ? 1 : 0)} ${control.unit}`;
-    const note = this.tempPhase === "saving"
-      ? t("controls.temp.saving")
-      : this.tempPhase === "sent"
-        ? this.tempNote === "" ? t("controls.temp.sent") : `${t("controls.temp.sent")} ${this.tempNote}`
-        : this.tempPhase === "error"
-          ? this.tempNote
-          : "";
+    const saving = this.tempPhase === "saving";
+    const note = this.tempPhase === "error" ? this.tempNote : "";
     return html`<div class="control" data-control="temperature">
       <span class="tile" aria-hidden="true">${icon(control.icon)}</span>
       <h2 id="h-temperature">${label}</h2>
-      <div class="stepper" role="group" aria-labelledby="h-temperature">
+      <div class="stepper" role="group" aria-labelledby="h-temperature" aria-busy=${saving ? "true" : "false"}>
         <button type="button" class="icon-button" aria-label=${t("controls.decrease", label)} ?disabled=${disabled || value <= control.min}
           @click=${() => { this.adjustTemperature(control, -control.step); }}>${icon("minus")}</button>
         <span class="value" aria-live="polite">${shown}</span>
         <button type="button" class="icon-button" aria-label=${t("controls.increase", label)} ?disabled=${disabled || value >= control.max}
           @click=${() => { this.adjustTemperature(control, control.step); }}>${icon("plus")}</button>
       </div>
-      ${note === "" ? nothing : html`<p class=${this.tempPhase === "error" ? "temp-note error" : "temp-note"} aria-live="polite">${note}</p>`}
+      ${note === "" ? nothing : html`<p class="temp-note error" aria-live="polite">${note}</p>`}
     </div>`;
   }
 
@@ -505,8 +496,7 @@ export class ScreenControls extends Screen {
       return;
     }
     this.tempPhase = "saving";
-    const shown = `${number(value, 1)} ${control.unit}`;
-    this.toast = { tone: "pending", text: t("controls.toast.temp.sending", shown) };
+    this.toast = commandPendingToast(control.command, value);
     try {
       const result = await api.command(vehicle, control.command, value);
       if (gen !== this.tempGen || vehicle !== this.vehicle) return;
@@ -516,9 +506,8 @@ export class ScreenControls extends Screen {
       this.tempDraft = null;
       this.tempBaseline = null;
       this.tempPhase = "sent";
-      this.tempNote = result.woke ? t("controls.woke") : "";
-      const sent = t("controls.toast.temp.sent", shown);
-      this.toast = { tone: "success", text: result.woke ? `${sent} ${t("controls.woke")}` : sent };
+      this.tempNote = "";
+      this.toast = commandSuccessToast(control.command, result.woke, value);
       if (this.tempSentTimer !== null) clearTimeout(this.tempSentTimer);
       this.tempSentTimer = setTimeout(() => {
         this.tempSentTimer = null;
@@ -527,13 +516,9 @@ export class ScreenControls extends Screen {
       }, TEMP_SENT_MS);
     } catch (error) {
       if (gen !== this.tempGen || vehicle !== this.vehicle) return;
-      const text = error instanceof ApiError && error.status === 422
-        ? commandErrorText(error.message)
-        : error instanceof Error
-          ? error.message
-          : t("controls.error.failed");
-      this.failTemperature(text);
-      this.toast = { tone: "error", text };
+      const toast = commandErrorToast(error);
+      this.failTemperature(toast.text);
+      this.toast = toast;
     }
     if (gen === this.tempGen && vehicle === this.vehicle) await this.refresh({ quiet: true });
   }
@@ -570,18 +555,14 @@ export class ScreenControls extends Screen {
     if (api === null || this.busy || this.offline) return;
     this.pending = id;
     this.busy = true;
-    this.toast = { tone: "pending", text: t("controls.toast.sending") };
-    const label = tk(`ctl.${id}`);
+    this.toast = commandPendingToast(command, value);
     try {
       const result = await api.command(this.vehicle, command, value);
       this.sentAt = { ...this.sentAt, [id]: Date.now() };
       this.scheduleFollowUps();
-      this.toast = { tone: "success", text: result.woke ? `${t("controls.sent", label)} ${t("controls.woke")}` : t("controls.sent", label) };
+      this.toast = commandSuccessToast(command, result.woke, value);
     } catch (error) {
-      this.toast = {
-        tone: "error",
-        text: error instanceof ApiError && error.status === 422 ? commandErrorText(error.message) : error instanceof Error ? error.message : t("controls.error.failed"),
-      };
+      this.toast = commandErrorToast(error);
     } finally {
       this.busy = false;
       this.pending = null;

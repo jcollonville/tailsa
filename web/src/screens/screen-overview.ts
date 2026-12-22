@@ -9,7 +9,7 @@ import { centreShift, markerTarget, type CarBox, type Size } from "../lib/map-of
 import { cssom } from "../lib/cssom.js";
 import { remember, remembered } from "./reads.js";
 import { intlTag, t } from "../i18n/i18n.js";
-import { duration, fmt, number, unit } from "../lib/format.js";
+import { ago, duration, fmt, number, unit } from "../lib/format.js";
 import { plannedChargeLabel } from "../lib/planned-charge.js";
 import { patchLocation, patchSummary, type Pushed } from "../lib/live-patch.js";
 import { tyreSummary } from "../lib/tyres.js";
@@ -29,7 +29,6 @@ import {
   recentCharge,
   recentDrive,
   statusLabel,
-  updatedInline,
   updatedText,
 } from "../lib/describe.js";
 import { Screen, localTimeZone, type Load, type RefreshOptions } from "./common.js";
@@ -203,12 +202,10 @@ export class ScreenOverview extends Screen {
       .status strong {
         font-weight: 700;
       }
-      /* Freshness above the car card: 12px italic, muted on the page background (WCAG AA). */
-      .freshness {
-        margin: 0;
-        font-size: 12px;
-        font-style: italic;
-        line-height: 1.4;
+      /* Freshness on the status line, muted on the card surface (WCAG AA). */
+      .status .freshness {
+        font-weight: 400;
+        font-style: normal;
         color: var(--ts-muted);
       }
       .status.online strong,
@@ -943,7 +940,6 @@ export class ScreenOverview extends Screen {
         ${this.statusRegion()}
         <div class="layout">
           <div class="stack">
-            <p class="freshness" aria-live="polite">(${updatedInline(car.updated_at)})</p>
             <section class="card car" aria-label=${carName(car)}>
               <a class="where" href=${href({ name: "location", vehicle: v })} aria-label=${t("overview.location")}>
                 <span class="scene" aria-hidden="true">
@@ -959,6 +955,7 @@ export class ScreenOverview extends Screen {
                   <span class="status-text">
                     <span class="status-line">
                       <strong>${statusLabel(car.status)}</strong>
+                      <span class="freshness" aria-live="polite">· ${ago(car.updated_at)}</span>
                     </span>
                     ${this.plannedCharge(car)}
                     ${this.drivingLine(car)}

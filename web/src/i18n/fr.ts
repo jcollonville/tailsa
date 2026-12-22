@@ -1117,7 +1117,6 @@ export const fr = {
   "live.driving": (speed: string) => `Roule à ${speed}`,
   "live.limit": (limit: string) => `Limite de charge ${limit}`,
   "live.updated": (when: string) => `Mis à jour ${when}`,
-  "live.updatedInline": (when: string) => `mis à jour ${when}`,
   "notice.config_skipped": (reason: string) => `Tesla a ignoré la configuration (${reason}). Corrigez-la puis renvoyez-la.`,
   "notice.listener_error": (message: string) => `Le récepteur télémétrie ne démarre pas (${message}).`,
   "notice.tls_rejected": (count: number) => `Le récepteur a refusé ${String(count)} poignée(s) de main TLS. Vérifiez le certificat.`,

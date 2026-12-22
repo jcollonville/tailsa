@@ -1110,7 +1110,6 @@ export const en: Messages = {
   "live.driving": (speed) => `Driving at ${speed}`,
   "live.limit": (limit) => `Charge limit ${limit}`,
   "live.updated": (when) => `Updated ${when}`,
-  "live.updatedInline": (when: string) => `updated ${when}`,
   "notice.config_skipped": (reason) => `Tesla ignored the configuration (${reason}). Fix it, then send it again.`,
   "notice.listener_error": (message) => `The telemetry receiver does not start (${message}).`,
   "notice.tls_rejected": (count) => `The receiver refused ${String(count)} TLS handshake(s). Check the certificate.`,

@@ -23,6 +23,19 @@ describe("<tailsa-app>", () => {
     expect(header?.textContent).toContain("Tailsa");
   });
 
+  it("shows a persistent reload toast when a newer UI build is available", async () => {
+    const el = await mount();
+    el.updateAvailable = true;
+    await el.updateComplete;
+    const toast = el.shadowRoot?.querySelector("ts-update-toast");
+    expect(toast).not.toBeNull();
+    await (toast as HTMLElement & { updateComplete: Promise<boolean> }).updateComplete;
+    const box = toast?.shadowRoot?.querySelector(".toast");
+    expect(box?.getAttribute("role")).toBe("status");
+    expect(box?.textContent).toContain("Nouvelle version disponible");
+    expect(toast?.shadowRoot?.querySelector("button")?.textContent).toBe("Recharger");
+  });
+
   it("has a skip link to the main landmark", async () => {
     const el = await mount();
     const skip = el.shadowRoot?.querySelector<HTMLAnchorElement>("a.skip-link");

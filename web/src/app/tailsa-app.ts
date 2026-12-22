@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing, unsafeCSS, type TemplateResult } from "
 import { AuthRequiredError, ApiError, isGatewayError, totpRequired, type Api } from "../api/client.js";
 import { icon, type IconName } from "../components/icons.js";
 import "../components/ts-tabs.js";
+import "../components/update-toast.js";
 import { loader } from "../components/loader.js";
 import type { NavItem } from "../components/ts-tabs.js";
 import "../screens/screen-charge-new.js";
@@ -41,6 +42,7 @@ import { clearCarImages } from "./car-images.js";
 import { modelName } from "../lib/describe.js";
 import { LiveFeed, type ConnectionStatus } from "./live.js";
 import { href, listRoute, parseRoute, type Route } from "./routes.js";
+import { applyUiUpdate, UiUpdateMonitor } from "./ui-update.js";
 
 /** A probe of the server that gets no answer in this time counts as failed. */
 const PROBE_TIMEOUT_MS = 8_000;
@@ -497,6 +499,7 @@ export class TailsaApp extends LitElement {
     cache: { attribute: false },
     typing: { type: Boolean, reflect: true },
     scrolled: { type: Boolean, reflect: true },
+    updateAvailable: { state: true },
   };
 
   declare api: Api | null;
@@ -520,6 +523,8 @@ export class TailsaApp extends LitElement {
   declare typing: boolean;
   /** The page has scrolled: the bars get their hairline and the compact title shows. */
   declare scrolled: boolean;
+  /** A newer web build is deployed: the persistent reload toast is shown. */
+  declare updateAvailable: boolean;
 
   private feed: Feed | null = null;
   /** The first start has reached the server (a cached start is not booted yet). */
@@ -536,6 +541,8 @@ export class TailsaApp extends LitElement {
   private offLink: (() => void) | null = null;
   private offReach: (() => void) | null = null;
   private reachApi: Api | null = null;
+  private uiUpdates: UiUpdateMonitor | null = null;
+  private offUiUpdates: (() => void) | null = null;
   /** Last list address per car and kind (`drives:1` → `/v/1/drives?from=…`), so back keeps filters. */
   private readonly lastList = new Map<string, string>();
   /** Shown title, from the screen's `ts-title` (mobile top bar). */
@@ -567,6 +574,7 @@ export class TailsaApp extends LitElement {
     })();
     this.typing = false;
     this.scrolled = false;
+    this.updateAvailable = false;
   }
 
   override connectedCallback() {
@@ -594,6 +602,7 @@ export class TailsaApp extends LitElement {
     this.addEventListener("ts-sign-out", this.onSignOut);
     this.addEventListener("focusin", this.onFocusIn);
     this.addEventListener("focusout", this.onFocusOut);
+    this.startUiUpdates();
   }
 
   override disconnectedCallback() {
@@ -620,6 +629,7 @@ export class TailsaApp extends LitElement {
     this.removeEventListener("focusin", this.onFocusIn);
     this.removeEventListener("focusout", this.onFocusOut);
     document.removeEventListener("visibilitychange", this.onVisible);
+    this.stopUiUpdates();
     this.feed?.stop();
     this.stopHeartbeat();
     this.feed = null;
@@ -1108,8 +1118,31 @@ export class TailsaApp extends LitElement {
         ${this.crumb()}${this.flash === "" ? nothing : html`<p class="flash notice" role="status">${this.flash}</p>`}${this.body()}
       </main>
       <p class="visually-hidden" role="status" aria-live="polite">${this.announce}</p>
+      <ts-update-toast .open=${this.updateAvailable} @ts-update-reload=${this.onReloadUi}></ts-update-toast>
     `;
   }
+
+  /** Production only: look for a newer static build without touching the logger. */
+  private startUiUpdates(): void {
+    if (!import.meta.env.PROD || this.uiUpdates !== null) return;
+    const monitor = new UiUpdateMonitor();
+    this.uiUpdates = monitor;
+    this.offUiUpdates = monitor.subscribe((available) => {
+      this.updateAvailable = available;
+    });
+    monitor.start();
+  }
+
+  private stopUiUpdates(): void {
+    this.offUiUpdates?.();
+    this.offUiUpdates = null;
+    this.uiUpdates?.stop();
+    this.uiUpdates = null;
+  }
+
+  private readonly onReloadUi = () => {
+    void applyUiUpdate();
+  };
 
   /** Logger older than the API minor this build needs: informs, never blocks. */
   private compatBanner(): TemplateResult | typeof nothing {

@@ -159,6 +159,11 @@ describe("service worker navigation", () => {
     expect((await offline.navigate("/").answer)?.type).toBe("error");
   });
 
+  it("leaves version.json to the network so a new build can be detected", () => {
+    const { dispatch } = load();
+    expect(dispatch("fetch", new Request("https://tailsa.test/version.json")).answer).toBeUndefined();
+  });
+
   it("leaves server routes alone: API, auth, tiles, exports", () => {
     const { dispatch } = load();
     for (const path of ["/api/v1/me", "/auth/callback", "/tiles/1/2/3.pbf", "/v/1/car.png", "/system/backup", "/.well-known/x"]) {

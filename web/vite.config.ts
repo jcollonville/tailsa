@@ -2,9 +2,13 @@ import { defineConfig, type Plugin } from "vite";
 import { readFileSync } from "node:fs";
 import { tokensCss } from "./src/theme/tokens.ts";
 import { precacheList } from "./scripts/precache.ts";
-import { versionInfo } from "./scripts/version.ts";
+import { uiBuildId, versionInfo } from "./scripts/version.ts";
 
 const TOKENS_ID = "virtual:tailsa-tokens.css";
+const pkg = JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8")) as { version: string };
+const revision = versionInfo(pkg.version, process.env["TAILSA_REVISION"]).revision;
+const build = uiBuildId(revision);
+const emittedVersion = versionInfo(pkg.version, process.env["TAILSA_REVISION"], build);
 
 /** Emits the colour tokens from `src/theme/tokens.ts` as a CSS file. */
 function tokens(): Plugin {
@@ -19,17 +23,16 @@ function tokens(): Plugin {
   };
 }
 
-/** Writes dist/version.json, which the server reports in /api/v1/info. */
+/** Writes dist/version.json: package version, git revision and unique build id. Served with no-cache. */
 function version(): Plugin {
   return {
     name: "tailsa-version",
     apply: "build",
     generateBundle() {
-      const pkg = JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8")) as { version: string };
       this.emitFile({
         type: "asset",
         fileName: "version.json",
-        source: `${JSON.stringify(versionInfo(pkg.version, process.env["TAILSA_REVISION"]))}\n`,
+        source: `${JSON.stringify(emittedVersion)}\n`,
       });
     },
   };
@@ -47,9 +50,7 @@ function serviceWorker(): Plugin {
     // After Vite has emitted index.html, whose script and stylesheet the worker precaches.
     enforce: "post",
     generateBundle(_options, bundle) {
-      const pkg = JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8")) as { version: string };
-      const revision = (process.env["TAILSA_REVISION"] ?? "dev").slice(0, 12).replace(/[^0-9A-Za-z.-]/g, "");
-      const stamp = revision === "dev" ? String(Date.now()) : revision;
+      const stamp = (revision === "dev" ? build : revision.slice(0, 12)).replace(/[^0-9A-Za-z.-]/g, "");
       const index = bundle["index.html"];
       const html = index?.type === "asset" ? String(index.source) : "";
       const precache = precacheList(html, Object.keys(bundle));
@@ -69,6 +70,11 @@ const devServer = process.env["TAILSA_DEV_SERVER"] ?? "http://127.0.0.1:4000";
 // script or style: the server CSP is `script-src 'self' 'nonce-…'; style-src 'self'`.
 export default defineConfig({
   base: "/",
+  define: {
+    __TAILSA_UI_VERSION__: JSON.stringify(pkg.version),
+    __TAILSA_UI_REVISION__: JSON.stringify(revision),
+    __TAILSA_UI_BUILD__: JSON.stringify(build),
+  },
   plugins: [tokens(), version(), serviceWorker()],
   build: {
     outDir: "dist",

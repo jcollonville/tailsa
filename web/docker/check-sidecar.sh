@@ -33,5 +33,7 @@ expect "$assets" '^cache-control: public, max-age=31536000, immutable' 'asset ca
 expect "$assets" "^content-security-policy: " 'asset CSP'
 missing=$(headers "$base/nope.json")
 expect "$missing" '^HTTP/[0-9.]* 404' 'missing file with an extension'
-expect "$(headers "$base/version.json")" '^HTTP/[0-9.]* 200' 'version.json'
+version=$(headers "$base/version.json")
+expect "$version" '^HTTP/[0-9.]* 200' 'version.json'
+expect "$version" '^cache-control: no-cache' 'version.json cache'
 echo "sidecar headers and routes OK"

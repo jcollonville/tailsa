@@ -492,16 +492,21 @@ export class ScreenControls extends Screen {
       this.tempDraft = null;
       this.tempBaseline = null;
       this.tempPhase = "idle";
+      if (this.toast?.tone === "pending") this.toast = null;
       return;
     }
     const api = this.api;
     const vehicle = this.vehicle;
     const gen = this.tempGen;
     if (api === null || this.offline || this.load.state !== "ready" || !this.load.data.available) {
-      this.failTemperature(t("common.writeOffline"));
+      const text = t("common.writeOffline");
+      this.failTemperature(text);
+      this.toast = { tone: "error", text };
       return;
     }
     this.tempPhase = "saving";
+    const shown = `${number(value, 1)} ${control.unit}`;
+    this.toast = { tone: "pending", text: t("controls.toast.temp.sending", shown) };
     try {
       const result = await api.command(vehicle, control.command, value);
       if (gen !== this.tempGen || vehicle !== this.vehicle) return;
@@ -512,6 +517,8 @@ export class ScreenControls extends Screen {
       this.tempBaseline = null;
       this.tempPhase = "sent";
       this.tempNote = result.woke ? t("controls.woke") : "";
+      const sent = t("controls.toast.temp.sent", shown);
+      this.toast = { tone: "success", text: result.woke ? `${sent} ${t("controls.woke")}` : sent };
       if (this.tempSentTimer !== null) clearTimeout(this.tempSentTimer);
       this.tempSentTimer = setTimeout(() => {
         this.tempSentTimer = null;
@@ -526,6 +533,7 @@ export class ScreenControls extends Screen {
           ? error.message
           : t("controls.error.failed");
       this.failTemperature(text);
+      this.toast = { tone: "error", text };
     }
     if (gen === this.tempGen && vehicle === this.vehicle) await this.refresh({ quiet: true });
   }

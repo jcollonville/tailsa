@@ -131,7 +131,7 @@ L'intégration Home Assistant (HACS) reste dans `jcollonville/ha-tesla-logger` :
 
 ## Tailsa (`web/`) : déploiement indépendant et version d'API
 
-Tailsa vit dans `web/` (importé de `jcollonville/tailsa-app` avec son historique, `git subtree`) : SPA Lit + TypeScript, `web/Dockerfile`, `web/docker/` (Caddyfile, entrypoint, `check-sidecar.sh`), application Android TWA dans `app/android/`. `ui/` reste le paquet npm des composants Home Assistant.
+Tailsa vit dans `web/` (importé de `jcollonville/tailsa-app` avec son historique, `git subtree`) : SPA Lit + TypeScript, `web/Dockerfile`, `web/docker/` (Caddyfile, entrypoint, `check-sidecar.sh`), application Android TWA dans `app/android/`. `ha/` est le paquet npm des composants Home Assistant (ex-`ui/`).
 
 Le serveur ne sert pas l'UI. Le front de production est l'image `ghcr.io/jcollonville/tailsa-web` (serveur statique autonome et durci, publiée par [`.github/workflows/web-image.yml`](.github/workflows/web-image.yml)), déployée telle quelle par le service Compose `tailsa-web`, choisie par `TAILSA_WEB_IMAGE` (`.env` de l'hôte, tag ou digest, sans valeur par défaut). Une release front = changer ce digest et `docker compose up -d tailsa-web` ; retour arrière = le digest précédent. En local, `dev/up.sh` (mode `vite`) sert `web/`.
 

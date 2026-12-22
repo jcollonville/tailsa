@@ -4168,7 +4168,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Setup saved; the logger restarts with the new configuration */
+            /** @description Setup saved; the process continues with the new configuration (no restart) */
             204: {
                 headers: {
                     [name: string]: unknown;

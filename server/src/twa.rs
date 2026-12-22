@@ -3,7 +3,7 @@
 
 //! Digital Asset Links for the Tailsa Android app (Trusted Web Activity).
 //!
-//! Android opens `/app` full screen, without the browser bar, only when this
+//! Android opens `/` full screen, without the browser bar, only when this
 //! origin serves `/.well-known/assetlinks.json` naming the app package and the
 //! SHA-256 fingerprint of the certificate that signed it. The fingerprint is
 //! public (it is printed by `keytool -list -v` and readable in any APK), so it

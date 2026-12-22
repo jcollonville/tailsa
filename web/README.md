@@ -17,7 +17,7 @@ docker/check-sidecar.sh http://127.0.0.1:8080 <domain>; docker stop tailsa-try
 `TESLA_DOMAIN` (public host name, validated at start) is the origin of the live WebSocket in the
 Content-Security-Policy, which this image sets (`docker/Caddyfile`). The reverse proxy in front
 sends everything but the logger routes (`/api/*`, `/auth/*`, `/tiles/*`, `/.well-known/*`,
-`/healthz`, `/system/backup`, `/v/N/*.csv|car.png`) to port 8080. See `docs/ARCHITECTURE.md` at the
+`/healthz`, `/v/N/*.csv|car.png`) to port 8080. See `docs/ARCHITECTURE.md` at the
 repository root, « Déploiement découplé du front ».
 
 Tailsa is not affiliated with Tesla, Inc.

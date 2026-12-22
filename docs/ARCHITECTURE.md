@@ -3,7 +3,7 @@
 Document de référence : briques, technologies, interfaces, conteneurs, routage, chaîne de release, sécurité.
 Public : développeur. Les commandes sont en tête, sans pédagogie.
 
-**Source** (état documenté) : `jcollonville/tailsa` (ex-`tesla-rs`, l'ancienne URL redirige) à `dfab6c0` (migrations `0001`–`0024`). Le front a été importé de `jcollonville/tailsa-app` (`3494d30`, avec son historique) dans `web/` par #124 ; `tailsa-app` n'évolue plus.
+**Source** (état documenté) : `jcollonville/tailsa` (ex-`tesla-rs`, l'ancienne URL redirige) à `61d4b13` (migrations `0001`–`0024`). Le front a été importé de `jcollonville/tailsa-app` (`3494d30`, avec son historique) dans `web/` par #124 ; `tailsa-app` n'évolue plus.
 Tout ce qui suit vient des fichiers de ce dépôt, sauf la section [Production](#8-production), qui rapporte l'état déployé (dernier compte rendu de sysadmin : 2026-12-08 20:13, heure de Paris) et n'est pas versionné ici.
 **Le dépôt et la production diffèrent sur le front** : le dépôt décrit le déploiement découplé ([§15](#15-déploiement-découplé-du-front)) ; la production tourne encore sur l'ancien sidecar construit sur l'hôte, jusqu'à la bascule unique.
 Aucun secret, VIN, coordonnée GPS ni adresse IP n'apparaît ici ; `<domaine>` désigne la valeur de `TESLA_DOMAIN`.
@@ -33,7 +33,7 @@ Un seul dépôt (`jcollonville/tailsa`), un dossier par composant, des artefacts
 
 | Dossier | Composant | Artefact |
 | --- | --- | --- |
-| `server/` | `tailsa-server` : crate et binaire Rust (AGPL-3.0-only), API, ingestion, OAuth | image `ghcr.io/jcollonville/tailsa-server` (multi-arch), aussi publiée sous l'ancien nom `ghcr.io/jcollonville/tesla-logger` pendant la transition |
+| `server/` | `tailsa-server` : crate et binaire Rust (AGPL-3.0-only), API, ingestion, OAuth | image `ghcr.io/jcollonville/tailsa-server` (multi-arch) |
 | `web/` | `tailsa-web` : SPA Lit + TypeScript (Vite) | image `ghcr.io/jcollonville/tailsa-web` (serveur statique Caddy autonome et durci, `/srv` = build Tailsa) |
 | `app/android/` | app Android TWA `fr.b612.tailsa` (`app/ios/` prévu, non commencé) | APK/AAB signés |
 | `ha/` | `@jcollonville/tailsa-ha` : composants de la carte Home Assistant (ex-`ui/`) | tarball, release `ha-v*` |
@@ -42,9 +42,9 @@ Un seul dépôt (`jcollonville/tailsa`), un dossier par composant, des artefacts
 
 L'intégration Home Assistant (`ha-tesla-logger`, distribuée par HACS) reste un dépôt séparé : HACS exige `hacs.json` et `custom_components/` à la racine.
 
-**Noms.** Le produit s'appelle Tailsa ; « tesla » ne reste que dans ce qui désigne l'API de Tesla (crates `tesla-*`, variables `TESLA_*`) et dans les identifiants à état persistant ou enregistrés à l'extérieur, **inchangés volontairement** : base et rôle Postgres `tesla_logger`, volumes, service Compose `tesla-logger`, conteneur de dev `tesla-logger-dev-db`, cookie `__Host-tl_session`, topics MQTT `tesla_logger/…` et ids de découverte HA, client id MQTT, chemins OAuth, sel de chiffrement des jetons, éléments `tl-*` et jetons `--tl-*`. Liste à jour : `CONTRIBUTING.md`, « Dépôt et noms ». Dans ce document, « le logger » désigne le service `tesla-logger`, qui exécute `tailsa-server`.
+**Noms.** Le produit s'appelle Tailsa ; « tesla » ne reste que dans ce qui désigne l'API de Tesla (crates `tesla-*`, variables `TESLA_*`) et dans les identifiants à état persistant ou enregistrés à l'extérieur, **inchangés volontairement** : base et rôle Postgres `tesla_logger`, clés de volumes Compose (`logger-data`, `postgres`, `caddy-*`), cookie `__Host-tl_session`, topics MQTT `tesla_logger/…` et ids de découverte HA, chemins OAuth, sel de chiffrement des jetons, éléments `tl-*` et jetons `--tl-*`. Les services Compose du dépôt s'appellent `tailsa-server` et `tailsa-web` (plus d'alias `tesla-logger` / `tailsa`) ; le conteneur de dev est `tailsa-dev-db`. Liste à jour : `CONTRIBUTING.md`, « Dépôt et noms ». Dans ce document, « le logger » désigne le service `tailsa-server`.
 
-Depuis `d79bc91` le logger est une **API pure** : il ne sert plus aucun HTML. Tailsa tourne dans le service **`tailsa`**, qui exécute telle quelle l'image `tailsa-web` publiée, épinglée par digest dans `TAILSA_WEB_IMAGE` (`.env` de l'hôte). Une release front ne publie aucune image serveur et une release serveur aucune image web (workflows filtrés par chemins). Le reverse proxy envoie `/api/*` et les routes Tesla au logger, le reste au service `tailsa`.
+Depuis `d79bc91` le logger est une **API pure** : il ne sert plus aucun HTML. Tailsa tourne dans le service **`tailsa-web`**, qui exécute telle quelle l'image `tailsa-web` publiée, choisie par `TAILSA_WEB_IMAGE` (`.env` de l'hôte, tag ou digest). Une release front ne publie aucune image serveur et une release serveur aucune image web (workflows filtrés par chemins). Le reverse proxy envoie `/api/*` et les routes Tesla au logger, le reste au service `tailsa-web`.
 
 ```mermaid
 flowchart LR
@@ -56,8 +56,8 @@ flowchart LR
 
   subgraph Host["Hôte Docker"]
     FRONT["Reverse proxy<br/>(repo : Caddy · prod : nginx)<br/>TLS, 80/443"]
-    SIDE["tailsa<br/>image tailsa-web (Caddy)<br/>:8080 · uid 10001<br/>/srv = dist Tailsa"]
-    LOG["tesla-logger<br/>(tailsa-server)<br/>Rust · axum 0.8 · :4000<br/>télémétrie mTLS :4443"]
+    SIDE["tailsa-web<br/>image tailsa-web (Caddy)<br/>:8080 · uid 10001<br/>/srv = dist Tailsa"]
+    LOG["tailsa-server<br/>Rust · axum 0.8 · :4000<br/>télémétrie mTLS :4443"]
     PG[("PostgreSQL 17<br/>tesla_logger")]
     VOL[("logger-data → /data<br/>clé privée, secret.key,<br/>dem, renders, tuiles")]
     BKP["backup<br/>pg_dump quotidien"]
@@ -105,14 +105,14 @@ flowchart LR
 
 | Brique | Technologie | Rôle | Interfaces | Parle à |
 | --- | --- | --- | --- | --- |
-| `tailsa-server` (service `tesla-logger`) | Rust 1.99.1 (édition 2024, MSRV 1.88), axum 0.8, tokio, sqlx 0.8 | Archive drives, charges, état ; poller Fleet API ; récepteur Fleet Telemetry ; API JSON ; OAuth ; tuiles ; commandes signées | HTTP/1.1 `:4000` ; WebSocket `/api/v1/ws` ; mTLS WebSocket `:4443` (optionnel) | Postgres, Fleet API, auth.tesla.com, Nominatim, OpenFreeMap, static-assets, ntfy, MQTT |
+| `tailsa-server` (service `tailsa-server`) | Rust (toolchain CI/`rust-toolchain.toml` 1.99.1, image Docker `rust:1.100.1-bookworm`, édition 2024, MSRV 1.88), axum 0.8, tokio, sqlx 0.8 | Archive drives, charges, état ; poller Fleet API ; récepteur Fleet Telemetry ; API JSON ; OAuth ; tuiles ; commandes signées | HTTP/1.1 `:4000` ; WebSocket `/api/v1/ws` ; mTLS WebSocket `:4443` (optionnel) | Postgres, Fleet API, auth.tesla.com, Nominatim, OpenFreeMap, static-assets, ntfy, MQTT |
 | PostgreSQL | `postgres:17` | Seul stockage métier | TCP 5432, réseau Compose | logger, backup |
 | Tailsa web (`web/`) | Lit 3, TypeScript 5.9, Vite 8, MapLibre GL 6, openapi-fetch | SPA : toutes les pages | HTTP statique `:8080` dans l'image `tailsa-web` | logger via `/api/*` (même origine) |
-| Image `tailsa-web` (service `tailsa`) | `caddy:2.11.9-alpine` épinglé par digest + `/srv` | Sert la SPA, pose CSP et en-têtes, repli SPA, cache | `:8080` interne | — |
+| Image `tailsa-web` (service `tailsa-web`) | `caddy:2.11.9-alpine` épinglé par digest + `/srv` | Sert la SPA, pose CSP et en-têtes, repli SPA, cache | `:8080` interne | — |
 | Tailsa Android (`app/android/`) | Trusted Web Activity (Bubblewrap 1.28, Gradle 8.11.1, AGP 8.9.1, `androidbrowserhelper` 2.8.0) | Coque plein écran de la SPA | HTTPS vers `<domaine>`, Digital Asset Links | logger (`/.well-known/assetlinks.json`) |
 | Reverse proxy | Caddy 2 (repo) / nginx (prod) | TLS, routage, compression | 80, 443 (+443/udp en Caddy) | logger, conteneur `tailsa` |
 | `backup` | `postgres:17`, shell | `pg_dump` périodique + copie de `secret.key` et `private-key.pem` | volume `./backups` | postgres |
-| `telemetry-port` (profil `telemetry`) | `alpine/socat` | Relais TCP 4443 → `tesla-logger:4443` | `:4443` publié | logger |
+| `telemetry-port` (profil `telemetry`) | `alpine/socat` | Relais TCP 4443 → `tailsa-server:4443` | `:4443` publié | logger |
 | Crates `tesla-*` | Rust, `MIT OR Apache-2.0` | Clients Tesla réutilisables, sans dépendance au logger | — | — |
 | `ha/` | JS/Vite, `@jcollonville/tailsa-ha` | Composants de la carte Home Assistant | tarball de release `ha-v*` | — |
 
@@ -122,7 +122,7 @@ Binaire unique, sous-commande par défaut `serve` (`clap`). Sous-commandes : `se
 
 Démarrage de `serve` (`app.rs`) :
 
-1. `configure(true)` : lit l'environnement (+ `.env` via `TESLA_LOGGER_ENV_FILE`), ouvre un pool Postgres (2 connexions), **applique les migrations** (`sqlx::migrate!("./migrations")`, embarquées dans le binaire), fusionne les réponses du wizard stockées dans `installation` (l'environnement l'emporte), puis vérifie ce qui manque. S'il manque l'application Tesla ou le premier compte, il sert l'API de setup (voir [4.3](#43-installation-initiale-setup)) et boucle jusqu'à complétion **dans le même processus**.
+1. `configure(true)` : lit l'environnement (+ `.env` via `TAILSA_ENV_FILE`), ouvre un pool Postgres (2 connexions), **applique les migrations** (`sqlx::migrate!("./migrations")`, embarquées dans le binaire), fusionne les réponses du wizard stockées dans `installation` (l'environnement l'emporte), puis vérifie ce qui manque. S'il manque l'application Tesla ou le premier compte, il sert l'API de setup (voir [4.3](#43-installation-initiale-setup)) et boucle jusqu'à complétion **dans le même processus**.
 2. `build()` : génère `private-key.pem` s'il manque, charge la clé publique, ouvre le pool applicatif (10 connexions), rejoue les migrations, `identity::bootstrap`, importe une fois les anciens fichiers de tokens, construit le client OAuth (`tesla-auth`), `Archive`, `Geocoder`, `CarRenders`, `Basemap`, `RuntimeConfig`.
 3. Tâches tokio, arrêtées ensemble par un canal `watch` sur SIGINT/SIGTERM :
    - poller Fleet (`ingest::run_poll`) ;
@@ -188,7 +188,7 @@ Indépendantes du logger, `MIT OR Apache-2.0`, édition 2024, `missing_docs = wa
 
 ### 2.3 Tailsa web (`web/`)
 
-- **Stack** : Lit 3.3, TypeScript ~5.9, Vite 8 (`target es2022`, pas de sourcemap, `assetsInlineLimit: 0`), MapLibre GL 6.20.0 (chargé à la demande par les cartes), `openapi-fetch` + `openapi-typescript` (client typé généré depuis `../server/openapi.json` **du même commit** : pas de copie ni de synchronisation), police Geist.
+- **Stack** : Lit 3.3, TypeScript ~5.9, Vite 8 (`target es2022`, pas de sourcemap, `assetsInlineLimit: 0`), MapLibre GL 6.21.0 (chargé à la demande par les cartes), `openapi-fetch` + `openapi-typescript` (client typé généré depuis `../server/openapi.json` **du même commit** : pas de copie ni de synchronisation), police Geist.
 - **Contrainte CSP** : aucun script, `<style>` ni gestionnaire inline ; `scripts/check-dist.ts` valide `dist/index.html` au build. Styles dynamiques via CSSOM (`src/lib/cssom.ts`), jamais d'attribut `style`.
 - **Structure** : `src/app/` (shell `tailsa-app`, routeur, `boot.ts`, `live.ts`), `src/screens/` (une page par route : aperçu, trajets, charges, stats, carte, contrôles, pneus, connexion, système, utilisateurs, profil, wizard d'installation…), `src/components/` (`ts-*`), `src/api/` (client + `schema.d.ts` généré), `src/i18n/` (fr référence, en), `src/theme/` (tokens couleur light/dark), `sw/service-worker.js` (émis en `dist/sw.js`), `public/` (manifest, icônes).
 - **Démarrage** (`boot.ts`) : `GET /api/v1/setup` (non nul → wizard d'installation) → `GET /api/v1/session` → `GET /api/v1/info` (refuse de tourner si `api_version` ≠ 2, `src/api/version.ts`) → `GET /api/v1/me` + liste des véhicules.
@@ -199,7 +199,7 @@ Indépendantes du logger, `MIT OR Apache-2.0`, édition 2024, `missing_docs = wa
 - **Routes SPA** (résolues côté client, repli sur `index.html` par l'image `tailsa-web`) : `/`, `/profile`, `/settings`, `/system`, `/users`, `/connection`, `/v/{id}`, `/v/{id}/connection|location|controls|tyres|stats`, `/v/{id}/drives`, `/v/{id}/drives/{n}`, `/v/{id}/drives/suspects`, `/v/{id}/charges`, `/v/{id}/charges/{n}`, `/v/{id}/charges/new`. Ne pas confondre avec les fichiers `/v/{id}/drives.csv`, `/v/{id}/charges.csv`, `/v/{id}/car.png`, servis par le logger (d'où les regex du routage).
 - **Tests** : `vitest` + `happy-dom` ; `e2e/` (Playwright + axe-core, données synthétiques, hors CI).
 
-### 2.4 Image `tailsa-web` (service `tailsa`)
+### 2.4 Image `tailsa-web` (service `tailsa-web`)
 
 Serveur statique **autonome et durci**, construit depuis `web/` et publié par `web-image.yml`, déployé tel quel et épinglé par digest. L'ancien build de sidecar (`deploy/Dockerfile.tailsa`, `deploy/tailsa.Caddyfile`, `deploy/check-sidecar.sh`) est supprimé ; ses équivalents sont dans `web/docker/`.
 
@@ -269,7 +269,7 @@ Restauration (extrait de `deploy/README.md`) :
 docker compose up -d postgres
 docker compose run --rm -T backup \
   'pg_restore --clean --if-exists --no-owner -d tesla_logger /backups/tesla_logger-XXXX.dump'
-docker compose run --rm --user 0 -v "$PWD/backups:/restore:ro" --entrypoint sh tesla-logger \
+docker compose run --rm --user 0 -v "$PWD/backups:/restore:ro" --entrypoint sh tailsa-server \
   -c 'cp /restore/secret.key /restore/private-key.pem /data/ && chown 10001:10001 /data/secret.key /data/private-key.pem && chmod 600 /data/secret.key /data/private-key.pem'
 docker compose up -d
 ```
@@ -290,10 +290,10 @@ Règle du frontal (identique en Caddy dans `deploy/Caddyfile` et répliquée en 
 ```mermaid
 flowchart TD
   REQ["Requête HTTPS sur &lt;domaine&gt;"] --> M{"Chemin"}
-  M -- "/api/*  /auth/*  /tiles/*<br/>/.well-known/*  /healthz  /system/backup" --> LOG["tesla-logger:4000"]
+  M -- "/api/*  /auth/*  /tiles/*<br/>/.well-known/*  /healthz" --> LOG["tailsa-server:4000"]
   M -- "regex ^/v/[0-9]+/(drives|charges)\.csv$" --> LOG
   M -- "regex ^/v/[0-9]+/car\.png$" --> LOG
-  M -- "tout le reste" --> SIDE["tailsa (image tailsa-web) :8080"]
+  M -- "tout le reste" --> SIDE["tailsa-web (image tailsa-web) :8080"]
   SIDE --> F{"Fichier dans /srv ?"}
   F -- "oui" --> OK["200 (assets : immutable)"]
   F -- "non, sans extension<br/>(route SPA)" --> IDX["/index.html"]
@@ -305,7 +305,7 @@ flowchart TD
 | `GET /healthz` | logger | aucune | `200 ok` ; `503 database unavailable` si Postgres répond mal ; `200 setup` en mode setup. Non journalisée |
 | `GET /.well-known/appspecific/com.tesla.3p.public-key.pem` | logger | aucune | clé publique P-256, `max-age=300`. Aussi servie en mode setup |
 | `GET /.well-known/assetlinks.json` | logger | aucune | Digital Asset Links Android, `max-age=300` |
-| `GET /api/openapi.json` | logger | aucune | **seul contrat** : généré par `utoipa`, 66 chemins, `info.version` = `2.1.0` (`<majeur>.<mineur>.0`), tags `meta`, `read`, `write`, `admin`, `setup`. L'ancien `GET /api/openapi.yaml` (écrit à la main) est supprimé (#122) : 404 |
+| `GET /api/openapi.json` | logger | aucune | **seul contrat** : généré par `utoipa`, 67 chemins, `info.version` = `2.1.0` (`<majeur>.<mineur>.0`), tags `meta`, `read`, `write`, `admin`, `setup`. L'ancien `GET /api/openapi.yaml` (écrit à la main) est supprimé (#122) : 404 |
 | `GET/POST /api/v1/setup` | logger, **mode setup uniquement** | code de setup | absent du routeur normal : 404 `not found` une fois installé |
 | `GET/POST /api/v1/session`, `/api/v1/session/logout`, `/api/v1/security/*`, `GET /api/v1/me`, `POST /api/v1/auth/refresh` | logger | selon la route (le handler vérifie lui-même) | hors `require_bearer` : connexion avant session |
 | `/api/v1/vehicles…`, `/drives…`, `/charges…`, `/stats`, `/geofences`, `/fleet/usage`, `/settings…`, `/system…`, `/accounts…`, `/connection…`, `/debug`, `/info` | logger | Bearer `tl_…` **ou** session | écritures, commandes, admin : session navigateur seulement (les tokens sont en lecture) |
@@ -314,7 +314,6 @@ flowchart TD
 | `GET /tiles/p/{*path}` | logger | session | proxy OpenFreeMap, chemins restreints aux deux styles livrés, non journalisé |
 | `GET /v/{id}/drives.csv`, `/v/{id}/charges.csv`, `/v/{id}/car.png` | logger | session ; sans session → **401** | rendu officiel de la voiture ; aussi `GET /api/v1/vehicles/{id}/car.png` (Bearer `read`) |
 | `POST /api/v1/system/backup` | logger | session admin + `current_password` | dump SQL (voir [2.8](#28-sauvegardes)) |
-| `/system/backup` | proxy (reste dans la liste) | — | **n'existe plus côté logger** (voir [14](#14-écarts-points-ouverts-et-documentation-périmée)) |
 | tout le reste (`/`, `/assets/*`, `/sw.js`, `/version.json`, `/manifest.webmanifest`, `/icons/*`, routes SPA) | `tailsa` (image `tailsa-web`) | aucune | |
 
 `require_bearer` (route_layer sur `/api/v1/*` protégés) : un `Authorization: Bearer tl_…` doit porter la portée `read` (ou `read:live` pour le WebSocket) ; un token en query string n'est accepté que pour `/api/v1/ws` avec `read:live`. Sans Bearer, le cookie de session est évalué, avec CSRF sur les méthodes non sûres.
@@ -352,7 +351,7 @@ Redirect URI enregistrée chez Tesla : `https://<domaine>/auth/callback`. Cookie
 sequenceDiagram
   autonumber
   participant B as Navigateur (Tailsa)
-  participant L as tesla-logger
+  participant L as tailsa-server
   participant T as auth.tesla.com
   participant F as Fleet API
 
@@ -410,7 +409,7 @@ flowchart TD
   NEED -- "oui" --> RUN["Serveur normal :<br/>/api/v1/setup disparaît (404)"]
 ```
 
-L'environnement l'emporte toujours sur une réponse stockée. Le code se retrouve par `docker compose logs tesla-logger | grep setup_code`. La complétion se fait **dans le même processus** (boucle de `configure`), sans redémarrage. Tailsa pilote l'assistant (`screen-install.ts`) et interroge `/healthz` jusqu'à la sortie du mode setup.
+L'environnement l'emporte toujours sur une réponse stockée. Le code se retrouve par `docker compose logs tailsa-server | grep setup_code`. La complétion se fait **dans le même processus** (boucle de `configure`), sans redémarrage. Tailsa pilote l'assistant (`screen-install.ts`) et interroge `/healthz` jusqu'à la sortie du mode setup.
 
 ### 4.4 Données : sondage et télémétrie
 
@@ -451,15 +450,15 @@ Le navigateur ne contacte que `/tiles/p/…`. Le logger récupère OpenFreeMap, 
 
 | Image | Registre / nom | Construction | Base | Utilisateur | Contenu |
 | --- | --- | --- | --- | --- | --- |
-| tailsa-server | `ghcr.io/jcollonville/tailsa-server` et, pendant la transition, `ghcr.io/jcollonville/tesla-logger` (même digest) | `server/Dockerfile`, contexte = racine du dépôt, `cargo build --release --locked -p tailsa-server` | `rust:1.99.1-bookworm` (build) → `debian:bookworm-slim` | `logger`, uid **10001**, home `/data` | binaire `/usr/local/bin/tailsa-server` + lien `tesla-logger`, `ca-certificates`, `postgresql-client-17` (dépôt signé PGDG ; `curl` purgé) |
+| tailsa-server | `ghcr.io/jcollonville/tailsa-server` | `server/Dockerfile`, contexte = racine du dépôt, `cargo build --release --locked -p tailsa-server` | `rust:1.100.1-bookworm` (build) → `debian:bookworm-slim` | `tailsa`, uid **10001**, home `/data` | binaire `/usr/local/bin/tailsa-server` (plus de lien `tesla-logger`), `ca-certificates`, `postgresql-client-17` (dépôt signé PGDG ; `curl` purgé) |
 | tailsa-web | `ghcr.io/jcollonville/tailsa-web` | `web/Dockerfile` (build `dist/` au préalable) | `caddy:2.11.9-alpine@sha256:003a9780…6836f0` | **10001:10001** | serveur statique : Caddy, `/srv` (build Tailsa), `/etc/caddy/Caddyfile`, `/usr/local/bin/tailsa-entrypoint` ; `:8080` |
 | frontal du dépôt | `caddy:2@sha256:4851e54a…a75b` | — | — | — | — |
 | base de données / backup | `postgres:17@sha256:97fb5337…f1a9` | — | — | — | — |
 | relais télémétrie | `alpine/socat@sha256:0e7fa202…6771` | — | — | — | — |
 
-Détails de l'image logger : `ARG TESLA_LOGGER_REVISION` (passé par la CI = sha du commit, exposé par `GET /api/v1/info`) ; `EXPOSE 4000` ; `ENV TESLA_LISTEN_ADDR=0.0.0.0:4000` ; `WORKDIR /data` ; `ENTRYPOINT ["tailsa-server"]`, `CMD ["serve"]` ; `HEALTHCHECK` toutes les 30 s (timeout 5 s, départ 20 s, 3 essais) via `tailsa-server healthcheck --url http://127.0.0.1:4000/healthz`. Le lien `/usr/local/bin/tesla-logger` garde valides les healthchecks et `exec` des compose existants (vérifié en CI). `.dockerignore` exclut `target`, `.git`, `web`, `app`, `ha/node_modules`, `*.pem`, `*.key`, `.env`. Plateformes : `linux/amd64` et `linux/arm64`, signature cosign keyless, SBOM et provenance.
+Détails de l'image logger : `ARG TAILSA_REVISION` (passé par la CI = sha du commit, exposé par `GET /api/v1/info`) ; `EXPOSE 4000` ; `ENV TESLA_LISTEN_ADDR=0.0.0.0:4000` ; `WORKDIR /data` ; `ENTRYPOINT ["tailsa-server"]`, `CMD ["serve"]` ; `HEALTHCHECK` toutes les 30 s (timeout 5 s, départ 20 s, 3 essais) via `tailsa-server healthcheck --url http://127.0.0.1:4000/healthz`. La CI vérifie qu'il n'y a **pas** de binaire `tesla-logger` dans l'image. `.dockerignore` exclut `target`, `.git`, `web`, `app`, `ha/node_modules`, `*.pem`, `*.key`, `.env`. Plateformes : `linux/amd64` et `linux/arm64`, signature cosign keyless, SBOM et provenance.
 Aucune UI dans l'image : la CI exécute `! test -e /usr/share/tailsa/web`.
-`tailsa-web` est publiée en `linux/amd64,linux/arm64`, `provenance: false` ; `HEALTHCHECK` toutes les 30 s sur `/version.json`. Les images tierces du compose sont **épinglées par digest d'index** (tag d'origine en commentaire au-dessus de chaque ligne, #123) ; non épinglées : les images de build `rust:1.99.1-bookworm` et `debian:bookworm-slim` de `server/Dockerfile` (suivies par Dependabot).
+`tailsa-web` est publiée en `linux/amd64,linux/arm64`, `provenance: false` ; `HEALTHCHECK` toutes les 30 s sur `/version.json`. Les images tierces du compose sont **épinglées par digest d'index** (tag d'origine en commentaire au-dessus de chaque ligne, #123) ; non épinglées : les images de build `rust:1.100.1-bookworm` et `debian:bookworm-slim` de `server/Dockerfile` (suivies par Dependabot).
 
 ### 5.2 Services Compose (`deploy/docker-compose.yml`)
 
@@ -467,21 +466,21 @@ Ancre `x-hardening` appliquée à tous les services sauf `telemetry-port`, qui l
 
 | Service | Image | Ports hôte | `depends_on` | Durcissement | tmpfs | Volumes | Santé |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `caddy` | `caddy:2@sha256:…` | `80`, `443`, `443/udp` | `tesla-logger`, `tailsa` (démarrage) | `cap_drop: ALL` + `NET_BIND_SERVICE` | — | `./Caddyfile:ro`, `caddy-data:/data`, `caddy-config:/config` | — |
-| `tailsa` | `${TAILSA_WEB_IMAGE:?…}` = `ghcr.io/jcollonville/tailsa-web@sha256:<digest>`, **obligatoire, sans défaut** | aucun | — | `user: "10001:10001"`, `read_only`, `cap_drop: ALL` | `/tmp` 16 Mo | — | `wget` sur `http://127.0.0.1:8080/version.json`, 30 s / 3 s / 3 essais / départ 5 s |
-| `tesla-logger` | `ghcr.io/jcollonville/tailsa-server:${TAILSA_SERVER_VERSION:-${TESLA_LOGGER_VERSION:?…}}`, **obligatoire, sans défaut** (l'ancien nom de variable reste lu) | aucun | `postgres` (`service_healthy`) | `read_only`, `cap_drop: ALL` | `/tmp` 64 Mo | `logger-data:/data` | `tailsa-server healthcheck`, 30 s / 5 s / 3 essais / départ 30 s |
+| `caddy` | `caddy:2@sha256:…` | `80`, `443`, `443/udp` | `tailsa-server`, `tailsa-web` (démarrage) | `cap_drop: ALL` + `NET_BIND_SERVICE` | — | `./Caddyfile:ro`, `caddy-data:/data`, `caddy-config:/config` | — |
+| `tailsa-web` | `${TAILSA_WEB_IMAGE:?…}` = `ghcr.io/jcollonville/tailsa-web:<tag>` ou `@sha256:<digest>`, **obligatoire, sans défaut** | aucun | — | `user: "10001:10001"`, `read_only`, `cap_drop: ALL` | `/tmp` 16 Mo | — | `wget` sur `http://127.0.0.1:8080/version.json`, 30 s / 3 s / 3 essais / départ 5 s |
+| `tailsa-server` | `ghcr.io/jcollonville/tailsa-server:${TAILSA_SERVER_VERSION:?…}`, **obligatoire, sans défaut** (`TESLA_LOGGER_VERSION` n'est plus lu) | aucun | `postgres` (`service_healthy`) | `read_only`, `cap_drop: ALL` | `/tmp` 64 Mo | `logger-data:/data` | `tailsa-server healthcheck`, 30 s / 5 s / 3 essais / départ 30 s |
 | `postgres` | `postgres:17@sha256:…` | aucun | — | hardening seul | — | `postgres:/var/lib/postgresql/data` | `pg_isready -U tesla_logger -d tesla_logger`, 10 s / 5 s / 10 essais |
 | `backup` | `postgres:17@sha256:…` | aucun | `postgres` (`service_healthy`) | hardening seul | — | `./backups:/backups`, `logger-data:/data:ro` | — |
 | `telemetry-port` (profil `telemetry`) | `alpine/socat@sha256:…` | `4443` | — | `no-new-privileges`, `cap_drop: ALL` | — | — | — |
 
 Variables d'environnement par service (noms seulement) :
 
-- `caddy`, `tailsa` : `TESLA_DOMAIN` (obligatoire, `${TESLA_DOMAIN:?…}`).
-- `tesla-logger` : `env_file: .env` + `DATABASE_URL` (construit depuis `POSTGRES_PASSWORD`), `TESLA_LISTEN_ADDR`, `TESLA_TOKEN_STORE_PATH=/data/tokens.json`, `TESLA_PRIVATE_KEY_PATH=/data/private-key.pem`, `TESLA_DEM_DIR=/data/dem`, `TRUSTED_PROXIES=private`.
+- `caddy`, `tailsa-web` : `TESLA_DOMAIN` (obligatoire, `${TESLA_DOMAIN:?…}`).
+- `tailsa-server` : `env_file: .env` + `DATABASE_URL` (construit depuis `POSTGRES_PASSWORD`), `TESLA_LISTEN_ADDR`, `TESLA_TOKEN_STORE_PATH=/data/tokens.json`, `TESLA_PRIVATE_KEY_PATH=/data/private-key.pem`, `TESLA_DEM_DIR=/data/dem`, `TRUSTED_PROXIES=private`.
 - `postgres` : `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`.
 - `backup` : `PGHOST`, `PGUSER`, `PGDATABASE`, `PGPASSWORD`, `BACKUP_KEEP_DAYS`, `BACKUP_INTERVAL_SECS`.
 
-Réseau : un seul réseau Compose par défaut (aucune clé `networks:`), résolution par nom de service. **Seul `caddy` est publié** (plus `telemetry-port` si le profil est actif). Postgres (5432), le logger (4000) et `tailsa` (8080) ne sont joignables que sur ce réseau. `telemetry-port` relaie `TCP-LISTEN:4443,fork,reuseaddr,max-children=128` vers `tesla-logger:4443` (garder `max-children` ≥ `TELEMETRY_MAX_CONNECTIONS`) : la télémétrie est du mTLS, jamais derrière Caddy.
+Réseau : un seul réseau Compose par défaut (aucune clé `networks:`), résolution par nom de service. **Seul `caddy` est publié** (plus `telemetry-port` si le profil est actif). Postgres (5432), le logger (4000) et `tailsa-web` (8080) ne sont joignables que sur ce réseau. `telemetry-port` relaie `TCP-LISTEN:4443,fork,reuseaddr,max-children=128` vers `tailsa-server:4443` (garder `max-children` ≥ `TELEMETRY_MAX_CONNECTIONS`) : la télémétrie est du mTLS, jamais derrière Caddy.
 
 Volumes nommés : `caddy-data`, `caddy-config`, `logger-data`, `postgres`. `logger-data` (`/data`) contient `private-key.pem`, `secret.key`, `tokens.json` (import legacy), `dem/`, `car-renders/`, `map-tiles/`. Bind mounts : `./backups` (mode 0700), `./Caddyfile`.
 
@@ -494,8 +493,8 @@ flowchart TB
 
   subgraph Compose["réseau Compose par défaut"]
     caddy["caddy<br/>caddy:2@sha256"]
-    tailsa["tailsa<br/>TAILSA_WEB_IMAGE (tailsa-web@sha256)<br/>read_only · uid 10001 · :8080"]
-    logger["tesla-logger (tailsa-server)<br/>read_only · uid 10001 · :4000 / :4443"]
+    tailsa["tailsa-web<br/>TAILSA_WEB_IMAGE<br/>read_only · uid 10001 · :8080"]
+    logger["tailsa-server<br/>read_only · uid 10001 · :4000 / :4443"]
     pg["postgres<br/>postgres:17@sha256 · :5432"]
     bk["backup<br/>postgres:17@sha256"]
     tp["telemetry-port<br/>alpine/socat@sha256<br/>(profil telemetry)"]
@@ -514,7 +513,7 @@ flowchart TB
   bk --- v4[("./backups 0700")]
 ```
 
-Ordre de démarrage effectif : `postgres` (healthy) → `tesla-logger` et `backup` ; `caddy` attend seulement le démarrage de `tesla-logger` et `tailsa` (aucune condition `service_healthy` côté `caddy`, bien que les deux aient un healthcheck).
+Ordre de démarrage effectif : `postgres` (healthy) → `tailsa-server` et `backup` ; `caddy` attend seulement le démarrage de `tailsa-server` et `tailsa-web` (aucune condition `service_healthy` côté `caddy`, bien que les deux aient un healthcheck).
 
 ### 5.3 Installation (`deploy/install.sh`)
 
@@ -524,14 +523,14 @@ curl -fsSLO https://raw.githubusercontent.com/jcollonville/tailsa/main/deploy/in
 sh install.sh
 ```
 
-Le script : vérifie `docker` et `docker compose` ; télécharge depuis `main` les fichiers manquants `docker-compose.yml` et `Caddyfile` (source surchargeable par `TAILSA_RAW`, ancien nom `TESLA_LOGGER_RAW` ; répertoire `TAILSA_INSTALL_DIR`, ancien `TESLA_LOGGER_DIR`) ; si `.env` n'existe pas, demande domaine et fuseau, écrit `.env` en `umask 077` (`TESLA_DOMAIN`, `TESLA_PUBLIC_BASE_URL`, `TESLA_TIMEZONE`, `POSTGRES_PASSWORD` aléatoire, `TAILSA_SERVER_VERSION=` et `TAILSA_WEB_IMAGE=` **vides**, `BACKUP_KEEP_DAYS=14`) ; crée `backups/` (0700) ; **aucun build** ; s'arrête si la version du serveur (`TAILSA_SERVER_VERSION` ou l'ancien `TESLA_LOGGER_VERSION`) manque, ou si `TAILSA_WEB_IMAGE` manque ou n'est pas un digest `ghcr.io/jcollonville/tailsa-web@sha256:<64 hex>` (un `.env` existant n'est jamais modifié) ; `docker compose pull && docker compose up -d` ; extrait `setup_code=` des journaux et l'affiche. Relançable.
+Le script : vérifie `docker` et `docker compose` ; télécharge depuis `main` les fichiers manquants `docker-compose.yml` et `Caddyfile` (source surchargeable par `TAILSA_RAW`, ancien nom `TESLA_LOGGER_RAW` ; répertoire `TAILSA_INSTALL_DIR`, ancien `TESLA_LOGGER_DIR`) ; si `.env` n'existe pas, demande domaine et fuseau, écrit `.env` en `umask 077` (`TESLA_DOMAIN`, `TESLA_PUBLIC_BASE_URL`, `TESLA_TIMEZONE`, `POSTGRES_PASSWORD` aléatoire, `TAILSA_SERVER_VERSION=` et `TAILSA_WEB_IMAGE=` **vides**, `BACKUP_KEEP_DAYS=14`) ; crée `backups/` (0700) ; **aucun build** ; s'arrête si `TAILSA_SERVER_VERSION` ou `TAILSA_WEB_IMAGE` manque (`check-env.sh` : `TESLA_LOGGER_VERSION` présent = erreur, à renommer ; `TAILSA_WEB_IMAGE` accepte un tag ou un digest) ; un `.env` existant n'est jamais modifié ; `docker compose pull && docker compose up -d` ; extrait `setup_code=` des journaux et l'affiche. Relançable.
 
 Mise à jour : `docker compose pull && docker compose up -d`. Une release **front seul** : changer `TAILSA_WEB_IMAGE`, puis `docker compose pull tailsa && docker compose up -d tailsa` ([7.2](#72-étapes-en-ligne-de-commande)).
 
 ### 5.4 Autres compositions
 
-- `server/docker-compose.yml` : stack minimale de développement/auto-hébergement (Postgres + logger, `4000:4000` publié, `private-key.pem` monté en lecture seule sur `/keys`, 4443 en commentaire). Construit l'image depuis le dépôt (`context: ..`), nom local `tailsa-server:local` (service `tesla-logger`) ; Postgres épinglé par digest.
-- `dev/up.sh` : Postgres 17 (conteneur `tesla-logger-dev-db`, port hôte **55432**, données dans `.dev/pgdata`), `tailsa-server` en `127.0.0.1:4000` (`RUST_LOG` par défaut `info,tailsa_server=debug`), Vite (`web/`) sur `localhost:5173` (proxy HTTP de `/api`, `/tiles`, `/healthz` ; pas de WebSocket → Tailsa bascule en polling). `dev/seed.sh` charge des données synthétiques (VIN préfixés `DEVSEED`). `dev/check.sh` rejoue la CI.
+- `server/docker-compose.yml` : stack minimale de développement/auto-hébergement (Postgres + logger, `4000:4000` publié, `private-key.pem` monté en lecture seule sur `/keys`, 4443 en commentaire). Construit l'image depuis le dépôt (`context: ..`), nom local `tailsa-server:local` (service `tailsa-server`) ; Postgres épinglé par digest.
+- `dev/up.sh` : Postgres 17 (conteneur `tailsa-dev-db`, port hôte **55432**, données dans `.dev/pgdata`), `tailsa-server` en `127.0.0.1:4000` (`RUST_LOG` par défaut `info,tailsa_server=debug`), Vite (`web/`) sur `localhost:5173` (proxy HTTP de `/api`, `/tiles`, `/healthz` ; pas de WebSocket → Tailsa bascule en polling). `dev/seed.sh` charge des données synthétiques (VIN préfixés `DEVSEED`). `dev/check.sh` rejoue la CI.
 
 ---
 
@@ -541,7 +540,7 @@ Postgres 17, rôle `tesla_logger` (Compose) ; rôle `tesla` (CI, `CREATEDB`) ; l
 
 ### 6.1 Mécanisme de migration
 
-- Fichiers `server/migrations/NNNN_nom.sql` (23, de `0001_init` à `0023_tpms_detail`), embarqués par `sqlx::migrate!("./migrations")`.
+- Fichiers `server/migrations/NNNN_nom.sql` (24, de `0001_init` à `0024_vehicle_state_seen_at`), embarqués par `sqlx::migrate!("./migrations")`.
 - Appliqués **au démarrage** de `tailsa-server` (dans `configure` puis `build`), avant toute écoute ; pas de commande séparée (`import-teslamate` migre aussi la base cible). Un échec empêche le démarrage ; l'orchestrateur relance.
 - Suivi dans `_sqlx_migrations`. Une image plus ancienne refuse de démarrer si cette table contient une version qu'elle ne connaît pas.
 - Règles du dépôt : numéro suivant libre (vérifier les collisions), en-tête = objet + impact + **rollback exécutable en transaction qui inclut `DELETE FROM _sqlx_migrations WHERE version = N;`** (modèle `0021`), relecture DBA **avant** le merge, migrations additives de préférence (exemple `0023` : 14 colonnes nullables sans défaut dans `vehicle_state`, `SET LOCAL lock_timeout` de 5 s).
@@ -591,9 +590,9 @@ sequenceDiagram
 
   rect rgb(248, 255, 240)
   Note over TR,OPS: server/ ou crates/ modifiés
-  CI->>GH: image.yml : tailsa-server et tesla-logger main, sha-<sha complet> (+ SBOM, cosign)
+  CI->>GH: image.yml : tailsa-server main, sha-<sha complet> (+ SBOM, cosign)
   Dev->>OPS: go explicite : TAILSA_SERVER_VERSION=sha-<sha>
-  OPS->>OPS: sauvegardes, docker compose pull tesla-logger && up -d --no-deps tesla-logger
+  OPS->>OPS: sauvegardes, docker compose pull tailsa-server && up -d --no-deps tailsa-server
   end
 ```
 
@@ -624,7 +623,7 @@ curl -s http://127.0.0.1:8096/version.json       # révision attendue
 
 Retour arrière front : remettre `OLD` dans `TAILSA_WEB_IMAGE`, puis les deux mêmes commandes (`pull tailsa`, `up -d --no-deps tailsa`).
 
-**Serveur seul** : image `ghcr.io/jcollonville/tailsa-server:sha-<sha complet>` du commit fusionné (le même digest existe sous `tesla-logger`, utilisé par le compose de prod actuel), `TAILSA_SERVER_VERSION=sha-<sha complet>` dans le `.env` (ou `TESLA_LOGGER_VERSION`, toujours lu), `docker compose pull tesla-logger && docker compose up -d --no-deps tesla-logger`. Les versions publiées avant le renommage n'existent que sous `tesla-logger`.
+**Serveur seul** : image `ghcr.io/jcollonville/tailsa-server:sha-<sha complet>` du commit fusionné, `TAILSA_SERVER_VERSION=sha-<sha complet>` dans le `.env`, `docker compose pull tailsa-server && docker compose up -d --no-deps tailsa-server`. (`TESLA_LOGGER_VERSION` n'est plus lu ; la production peut encore tirer l'ancien nom d'image `tesla-logger` jusqu'à sa bascule.)
 
 **Plus de `web.lock`** (supprimé par #124) : la référence « testé ensemble » est le commit lui-même, qui contient le front, le serveur et le contrat.
 
@@ -632,7 +631,7 @@ Retour arrière front : remettre `OLD` dans `TAILSA_WEB_IMAGE`, puis les deux m�
 
 | Image | Tag | Quand |
 | --- | --- | --- |
-| `tailsa-server` et `tesla-logger` (mêmes digests) | `main` | push sur `main` touchant le serveur |
+| `tailsa-server` | `main` | push sur `main` touchant le serveur |
 | | `sha-<sha complet>` | chaque publication |
 | | `latest`, `X.Y.Z`, `X.Y`, `X` | tags `v*` seulement |
 | `tailsa-web` | `main`, `<sha complet>` (sans préfixe), `X.Y.Z` | push `main` touchant `web/` / tags `v*` |
@@ -657,7 +656,7 @@ Retour arrière front : remettre `OLD` dans `TAILSA_WEB_IMAGE`, puis les deux m�
 | `test` | server | Postgres 17 en service ; `cargo fmt --all --check` ; `cargo clippy --workspace --all-targets --locked -- -D warnings` ; `cargo test --workspace --all-targets --locked` ; `cargo doc` avec `RUSTDOCFLAGS=-D warnings` (toolchain 1.99.1) |
 | `msrv` | server | `cargo +1.88.0 check --workspace --all-targets --locked` |
 | `supply-chain` | server | `cargo deny check` et `cargo audit` |
-| `docker` | server | build de l'image `tailsa-server` (`push: false`) ; « pas d'UI embarquée » ; l'ancien nom `tesla-logger` s'exécute encore ; le compose refuse un `TAILSA_WEB_IMAGE` ou une version serveur absents, lit `TESLA_LOGGER_VERSION` en repli et donne la priorité à `TAILSA_SERVER_VERSION`, n'a aucun `build:`, garde `tailsa` en lecture seule, uid 10001, et exige un digest sur toute image sauf celle du serveur |
+| `docker` | server | build de l'image `tailsa-server` (`push: false`) ; « pas d'UI embarquée » ; le compose refuse un `TAILSA_WEB_IMAGE` ou `TAILSA_SERVER_VERSION` absents (`TESLA_LOGGER_VERSION` = erreur), n'a aucun `build:`, garde `tailsa-web` en lecture seule, uid 10001 |
 | `ha` | ha | Node 22 : `npm ci`, `npm test`, `npm run build`, `git diff --exit-code -- ha/dist` |
 | `web` | web | Node 24 : `npm ci`, `npm run api:check` (régénère `schema.d.ts` depuis `../server/openapi.json`, vérifie majeur et mineur contre `src/api/version.ts`, exige zéro diff), `lint` (ESLint 10 + plugins lit/lit-a11y), `typecheck`, `npm test` (vitest), `npm run build` (+ `check-dist.ts`), `npm audit --omit=dev --audit-level=high` |
 | `web-image` | web | construit `tailsa-web`, vérifie uid 10001, le refus de démarrer sans `TESLA_DOMAIN` valide, les en-têtes et routes (`web/docker/check-sidecar.sh`, lecture seule, `--cap-drop ALL`), le healthcheck |
@@ -670,7 +669,7 @@ Local : `dev/check.sh` enchaîne les mêmes contrôles (options `--skip-docker`,
 
 Conventions observées lors des déploiements du 2026-12-08 (exécutées par sysadmin ; non codées dans le dépôt) : avant chaque déploiement, (a) `pg_dump` nommé `tesla_logger-pre-<sha>-<date>-<heure>.dump`, (b) copie du compose `.bak-<date>-<heure>`, (c) tag local `rollback-<sha précédent>` sur l'image en service.
 
-Retour arrière = remettre l'ancien tag ou digest du serveur (`TAILSA_SERVER_VERSION`, ou `TESLA_LOGGER_VERSION` sur la prod actuelle) et/ou l'ancien digest du front (`TAILSA_WEB_IMAGE`), puis `docker compose up -d --no-deps <service>`. Un retour arrière du front seul ne touche ni le logger ni la base. Points de contrôle :
+Retour arrière = remettre l'ancien tag ou digest du serveur (`TAILSA_SERVER_VERSION`) et/ou l'ancien digest du front (`TAILSA_WEB_IMAGE`), puis `docker compose up -d --no-deps <service>`. (Prod avant bascule : l'ancien compose / nom d'image.) Un retour arrière du front seul ne touche ni le logger ni la base. Points de contrôle :
 
 - **migrations** : une migration additive déjà appliquée est inoffensive pour l'ancienne image seulement si `_sqlx_migrations` est nettoyée — exécuter le rollback SQL de l'en-tête de la migration (il se termine par `DELETE FROM _sqlx_migrations WHERE version = N;`), sinon l'ancienne image refuse de démarrer ;
 - **données** : restauration par `pg_restore` (voir [2.8](#28-sauvegardes)) ; chaque rollback ou réparation de données exige l'accord explicite de Jean.
@@ -681,7 +680,7 @@ Retour arrière = remettre l'ancien tag ou digest du serveur (`TAILSA_SERVER_VER
 
 > Cette section rapporte l'état déployé d'après sysadmin : dernier compte rendu, 2026-12-08 20:13 (heure de Paris) : logger `45f0c7f`, Tailsa `dd89073` (minimap). Rien de tout cela n'est versionné dans le dépôt ni vérifiable depuis les dépôts.
 >
-> **Bascule non faite.** La production utilise encore l'**ancien sidecar** `tesla-logger-tailsa:local` (Caddy + `/dist` copié de l'ancienne image `tailsa-web`, construit sur l'hôte depuis l'ancien `web.lock`, port 80 du conteneur). Le déploiement découplé ([§15](#15-déploiement-découplé-du-front)) est mergé dans le dépôt (`f73b1ba`, #120) mais pas appliqué sur le serveur. **Avant cette bascule, un redéploiement depuis `main` ne marcherait plus** : le dépôt n'a plus de quoi construire l'ancien sidecar, et le compose exige `TAILSA_WEB_IMAGE` et une version serveur. Le compose de prod tire `ghcr.io/jcollonville/tesla-logger` : il reçoit toujours les nouvelles versions grâce à la double publication.
+> **Bascule non faite.** La production utilise encore l'**ancien sidecar** `tesla-logger-tailsa:local` (Caddy + `/dist` copié de l'ancienne image `tailsa-web`, construit sur l'hôte depuis l'ancien `web.lock`, port 80 du conteneur). Le déploiement découplé ([§15](#15-déploiement-découplé-du-front)) est mergé dans le dépôt (`f73b1ba`, #120) mais pas appliqué sur le serveur. **Avant cette bascule, un redéploiement depuis `main` ne marcherait plus** : le dépôt n'a plus de quoi construire l'ancien sidecar, et le compose exige `TAILSA_WEB_IMAGE` et une version serveur. Le compose de prod tire encore `ghcr.io/jcollonville/tesla-logger` : le dépôt ne publie plus que `tailsa-server` ; la bascule d'image fait partie de la bascule unique.
 
 La production **n'utilise pas** `deploy/docker-compose.yml` ni Caddy tel quel :
 
@@ -689,8 +688,8 @@ La production **n'utilise pas** `deploy/docker-compose.yml` ni Caddy tel quel :
 | --- | --- | --- |
 | Composition | `deploy/docker-compose.yml` | compose propre à la prod |
 | Frontal | Caddy 2 (TLS ACME, ports 80/443) | **nginx** en frontal à la place de Caddy |
-| Routage | `deploy/Caddyfile` | nginx **réplique les mêmes routes** (`/api/*`, `/auth/*`, `/tiles/*`, `/.well-known/*`, `/healthz`, `/system/backup`, `/v/N/` CSV et PNG → logger ; reste → sidecar) |
-| Front (`tailsa`) | service `tailsa` = image `tailsa-web` publiée, `${TAILSA_WEB_IMAGE}` (digest), `:8080`, uid 10001 | **ancien sidecar** `tesla-logger-tailsa:local`, construit sur l'hôte, port 80 du conteneur, lié à `127.0.0.1:8096` (jusqu'à la bascule) |
+| Routage | `deploy/Caddyfile` | nginx **réplique les mêmes routes** (`/api/*`, `/auth/*`, `/tiles/*`, `/.well-known/*`, `/healthz`, `/v/N/` CSV et PNG → logger ; reste → sidecar) |
+| Front (`tailsa-web`) | service `tailsa-web` = image `tailsa-web` publiée, `${TAILSA_WEB_IMAGE}` (tag ou digest), `:8080`, uid 10001 | **ancien sidecar** `tesla-logger-tailsa:local`, construit sur l'hôte, port 80 du conteneur, lié à `127.0.0.1:8096` (jusqu'à la bascule) |
 | En-têtes de sécurité | image `tailsa-web` (SPA) + logger (API) | posés **une seule fois**, par le conteneur front/l'application ; l'ancien snippet nginx `security-headers` est retiré (sinon doublons et CSP contradictoires) |
 | `/v/N/drives.csv` sans session | 401 (code actuel) | **401** ; l'ancienne version répondait 303 |
 | Exposition | seul le frontal est publié | services internes joignables **uniquement par OpenVPN** ; Postgres non exposé |
@@ -700,7 +699,7 @@ Conséquences d'exploitation :
 - nginx doit proxifier la part « reste » vers `127.0.0.1:8096` et la part « API » vers le logger, avec les mêmes expressions que le Caddyfile (`^/v/[0-9]+/(drives|charges)\.csv$`, `^/v/[0-9]+/car\.png$`).
 - Le conteneur front a besoin de `TESLA_DOMAIN` dans son environnement (CSP `connect-src … wss://<domaine>`) ; avec une valeur erronée, le live WebSocket est bloqué par la CSP.
 - Pour que `X-Forwarded-For`/`-Proto` soient crus, le pair TCP du logger (nginx, ou la passerelle du réseau Docker) doit être couvert par `TRUSTED_PROXIES`.
-- Déployer (dépôt) = un artefact par composant : serveur (`TAILSA_SERVER_VERSION=sha-<sha complet>`, ou `TESLA_LOGGER_VERSION`) et/ou front (`TAILSA_WEB_IMAGE=<digest>`) ([7](#7-chaîne-de-release)). En production, tant que la bascule n'est pas faite, une release front passe encore par la reconstruction de l'ancien sidecar.
+- Déployer (dépôt) = un artefact par composant : serveur (`TAILSA_SERVER_VERSION`) et/ou front (`TAILSA_WEB_IMAGE`) ([7](#7-chaîne-de-release)). En production, tant que la bascule n'est pas faite, une release front passe encore par la reconstruction de l'ancien sidecar.
 
 Non déterminé depuis les dépôts : activation de Fleet Telemetry en prod (`TELEMETRY_ENABLED`), présence d'un `tesla-http-proxy`, valeurs de `TRUSTED_PROXIES`, port côté hôte du logger, publication éventuelle de `4443`.
 
@@ -710,7 +709,7 @@ Non déterminé depuis les dépôts : activation de Fleet Telemetry en prod (`TE
 
 ### 9.1 Rust (workspace, édition 2024)
 
-Toolchain de la CI et de `rust-toolchain.toml` : **1.99.1** (`rustfmt`, `clippy`). **MSRV 1.88** (`rust-version`, job `msrv`). `Cargo.lock` commité, `--locked` partout. Versions résolues dans `Cargo.lock` à `98f7542`.
+Toolchain de la CI et de `rust-toolchain.toml` : **1.99.1** (`rustfmt`, `clippy`). Image de build Docker : **`rust:1.100.1-bookworm`**. **MSRV 1.88** (`rust-version`, job `msrv`). `Cargo.lock` commité, `--locked` partout.
 
 | Rôle | Crates (version minimale du manifeste → résolue) |
 | --- | --- |
@@ -744,14 +743,14 @@ cosign verify ghcr.io/jcollonville/tailsa-server:<tag> \
 
 | Dépôt | Exécution | Outillage |
 | --- | --- | --- |
-| `web/` (Node ≥ 22 requis, CI en Node 24) | `lit` ^3.3.3, `maplibre-gl` 6.20.0 (exact), `openapi-fetch` ^0.17, `@fontsource-variable/geist` ^5.3 | `vite` ^8.4, `typescript` ~5.9, `vitest` ^5.1, `happy-dom` ^21, `eslint` ^10 + `typescript-eslint`, `eslint-plugin-lit`, `eslint-plugin-lit-a11y`, `openapi-typescript` ^7.13 ; e2e : `playwright`, `@axe-core/playwright` |
+| `web/` (Node ≥ 22 requis, CI en Node 24) | `lit` ^3.3.3, `maplibre-gl` 6.21.0 (exact), `openapi-fetch` ^0.17, `@fontsource-variable/geist` ^5.3 | `vite` ^8.4, `typescript` ~5.9, `vitest` ^5.1, `happy-dom` ^21, `eslint` ^10 + `typescript-eslint`, `eslint-plugin-lit`, `eslint-plugin-lit-a11y`, `openapi-typescript` ^7.13 ; e2e : `playwright`, `@axe-core/playwright` |
 | `ha/` (Node ≥ 20, CI en 22) | aucune dépendance d'exécution | `vite` ^6.4, `jsdom` ^26 |
 
 Pas de dépendance JavaScript dans l'image du logger ni dans `tailsa-web` (fichiers statiques + Caddy).
 
 ### 9.3 Conteneurs et outils de build
 
-`rust:1.99.1-bookworm`, `debian:bookworm-slim`, `postgresql-client-17` (apt PGDG), `caddy:2` et `postgres:17` et `alpine/socat` (épinglés par digest dans le compose), `caddy:2.11.9-alpine` (base de `tailsa-web`, épinglée) ; Android : JDK 17 (Temurin), Gradle 8.11.1, Android Gradle Plugin 8.9.1, `androidbrowserhelper` 2.8.0.
+`rust:1.100.1-bookworm`, `debian:bookworm-slim`, `postgresql-client-17` (apt PGDG), `caddy:2` et `postgres:17` et `alpine/socat` (épinglés par digest dans le compose), `caddy:2.11.9-alpine` (base de `tailsa-web`, épinglée) ; Android : JDK 17 (Temurin), Gradle 8.11.1, Android Gradle Plugin 8.9.1, `androidbrowserhelper` 2.8.0.
 
 ---
 
@@ -780,7 +779,7 @@ Pas de dépendance JavaScript dans l'image du logger ni dans `tailsa-web` (fichi
 
 ## 11. Observabilité et journaux
 
-- `tracing` + `tracing-subscriber` : couche `fmt` (sortie par défaut de `tracing-subscriber`, donc `docker compose logs tesla-logger`) filtrée par `RUST_LOG` (défaut `info,sqlx=warn,hyper=warn,h2=warn,rumqttc=warn,reqwest=warn`). La cible du crate est `tailsa_server` (ex-`tesla_logger`) : un `RUST_LOG=…tesla_logger=debug` hérité ne filtre plus rien. Le `setup_code` est aussi écrit sur stderr.
+- `tracing` + `tracing-subscriber` : couche `fmt` (sortie par défaut de `tracing-subscriber`, donc `docker compose logs tailsa-server`) filtrée par `RUST_LOG` (défaut `info,sqlx=warn,hyper=warn,h2=warn,rumqttc=warn,reqwest=warn`). La cible du crate est `tailsa_server` (ex-`tesla_logger`) : un `RUST_LOG=…tesla_logger=debug` hérité ne filtre plus rien. Le `setup_code` est aussi écrit sur stderr.
 - Ligne de démarrage `fleet data source` avec `data_source=polling|telemetry` ; version du binaire au boot.
 - Une ligne `request` par requête (méthode, chemin, statut), sauf `/healthz`, la clé publique et `/tiles/*`.
 - Tampon mémoire de 400 lignes redactées (`logs.rs`), vide après redémarrage, exposé aux admins par `GET /api/v1/debug` avec l'état des sous-systèmes et les derniers appels Fleet (sans tokens ni VIN).
@@ -793,14 +792,14 @@ Pas de dépendance JavaScript dans l'image du logger ni dans `tailsa-web` (fichi
 
 ## 12. Configuration (noms des variables)
 
-Le logger lit l'environnement puis un dotenv (`TESLA_LOGGER_ENV_FILE`, sinon `./.env`, fichier absent ignoré, variable du processus prioritaire). Réponses du wizard (`installation`) et surcharges runtime (`settings`, `vehicle_settings`) complètent, l'environnement l'emporte. Seul `DATABASE_URL` est obligatoire au démarrage. Valeurs, bornes et défauts : [`README.md`](../README.md#run-tailsa-server).
+Le logger lit l'environnement puis un dotenv (`TAILSA_ENV_FILE`, sinon `./.env`, fichier absent ignoré, variable du processus prioritaire). Réponses du wizard (`installation`) et surcharges runtime (`settings`, `vehicle_settings`) complètent, l'environnement l'emporte. Seul `DATABASE_URL` est obligatoire au démarrage. Valeurs, bornes et défauts : [`README.md`](../README.md#run-tailsa-server).
 
 | Groupe | Variables |
 | --- | --- |
-| Base et processus | `DATABASE_URL`, `TESLA_LISTEN_ADDR`, `TESLA_LOGGER_ENV_FILE`, `RUST_LOG`, `TESLA_TIMEZONE`, `TRUSTED_PROXIES` |
+| Base et processus | `DATABASE_URL`, `TESLA_LISTEN_ADDR`, `TAILSA_ENV_FILE`, `RUST_LOG`, `TESLA_TIMEZONE`, `TRUSTED_PROXIES` |
 | Application Tesla | `TESLA_CLIENT_ID`, `TESLA_CLIENT_SECRET`, `TESLA_FLEET_AUDIENCE`, `TESLA_DOMAIN`, `TESLA_PUBLIC_BASE_URL` |
 | Clés et fichiers | `TESLA_PRIVATE_KEY_PATH`, `TESLA_TOKEN_STORE_PATH`, `TESLA_TOKEN_ENCRYPTION_KEY`, `TESLA_DEM_DIR`, `TESLA_DEM_BASE_URL` |
-| Authentification | `TESLA_SETUP_CODE`, `TESLA_LOGGER_UI_PASSWORD`, `TOTP_REQUIRED`, `AUTH_MODE`, `AUTH_PROXY_ALLOWLIST` |
+| Authentification | `TESLA_SETUP_CODE`, `TAILSA_ADMIN_PASSWORD`, `TOTP_REQUIRED`, `AUTH_MODE`, `AUTH_PROXY_ALLOWLIST` |
 | Sondage Fleet | `POLL_DRIVE_FALLBACK_SECS`, `POLL_CHARGE_SECS`, `POLL_PARKED_SECS`, `POLL_ASLEEP_SECS`, `POLL_BACKOFF_SECS`, `POLL_PARKED_LIVE_LIMIT`, `POLL_GPS_FALLBACK_SECS`, `POLL_TELEMETRY_FALLBACK_SECS` |
 | Budget Fleet | `FLEET_DATA_DAILY_CAP`, `FLEET_DATA_MONTHLY_CAP`, `FLEET_DATA_DYNAMIC_BUDGET`, `FLEET_DATA_MONTH_SEED`, `FLEET_DATA_MONTH_SEED_MONTH`, `FLEET_BLOCKED_PROBE_SECS` |
 | Détection des trajets | `DRIVE_END_GRACE_SECS`, `DRIVE_PARK_GRACE_SECS`, `DRIVE_P_CONFIRM_SECS`, `DRIVE_STOP_IN_GEAR_SECS` |
@@ -809,8 +808,8 @@ Le logger lit l'environnement puis un dotenv (`TESLA_LOGGER_ENV_FILE`, sinon `./
 | Notifications | `NOTIFY_URL`, `NOTIFY_TARGET`, `NOTIFY_TOKEN`, `NOTIFY_EVENTS`, `NOTIFY_LOW_BATTERY_PCT`, `NOTIFY_UNLOCKED_AFTER_SECS`, `NOTIFY_LANGUAGE` |
 | MQTT | `MQTT_ENABLED`, `MQTT_HOST`, `MQTT_PORT`, `MQTT_USERNAME`, `MQTT_PASSWORD`, `MQTT_TOPIC_PREFIX` |
 | Import | `TESLAMATE_DATABASE_URL` (sous-commande `import-teslamate`) |
-| Build | `TESLA_LOGGER_REVISION` (ARG Docker, sha du commit) |
-| Compose seulement | `POSTGRES_PASSWORD`, `TAILSA_SERVER_VERSION` (**obligatoire**, `sha-<sha complet>` ou digest ; ancien nom `TESLA_LOGGER_VERSION` lu en repli), `TAILSA_WEB_IMAGE` (**obligatoire**, `ghcr.io/jcollonville/tailsa-web@sha256:<digest>`), `BACKUP_KEEP_DAYS`, `BACKUP_INTERVAL_SECS` |
+| Build | `TAILSA_REVISION` (ARG Docker, sha du commit) |
+| Compose seulement | `POSTGRES_PASSWORD`, `TAILSA_SERVER_VERSION` (**obligatoire**, tag ou `sha-<sha>` / digest composé ; `TESLA_LOGGER_VERSION` n'est plus lu), `TAILSA_WEB_IMAGE` (**obligatoire**, tag ou `ghcr.io/jcollonville/tailsa-web@sha256:<digest>`), `BACKUP_KEEP_DAYS`, `BACKUP_INTERVAL_SECS` |
 | Conteneur `tailsa` | `TESLA_DOMAIN` (validé au démarrage) |
 | Tailsa (build / dev) | `TAILSA_REVISION` (build, `version.json` et nom de cache du service worker), `TAILSA_DEV_SERVER` (cible du proxy Vite), `VITE_TAILSA_LIGHT_DOM` |
 | `install.sh` | `TAILSA_RAW`, `TAILSA_INSTALL_DIR` (anciens noms `TESLA_LOGGER_RAW`, `TESLA_LOGGER_DIR` lus en repli) |
@@ -825,8 +824,8 @@ Ignorées avec avertissement : `OWNER_STREAM_ENABLED`, `TESLA_OWNER_TOKEN_STORE_
 | Port | Où | Protocole | Exposition |
 | --- | --- | --- | --- |
 | 80, 443 (+ 443/udp) | frontal (Caddy du dépôt ; nginx en prod) | HTTP, HTTPS, HTTP/3 (Caddy) | publique ; 80 requis par ACME et par Tesla |
-| 4000 | `tesla-logger` (`tailsa-server`) | HTTP/1.1 + WebSocket | réseau Compose seulement ; `4000:4000` publié par `server/docker-compose.yml` (dev) |
-| 4443 | `tesla-logger` (récepteur) / `telemetry-port` | TCP, mTLS, WebSocket | publié par `telemetry-port` (profil `telemetry`), jamais derrière un proxy HTTP |
+| 4000 | `tailsa-server` | HTTP/1.1 + WebSocket | réseau Compose seulement ; `4000:4000` publié par `server/docker-compose.yml` (dev) |
+| 4443 | `tailsa-server` (récepteur) / `telemetry-port` | TCP, mTLS, WebSocket | publié par `telemetry-port` (profil `telemetry`), jamais derrière un proxy HTTP |
 | 8080 | `tailsa` (image `tailsa-web`) | HTTP | réseau Compose ; prod après bascule : `127.0.0.1:8096:8080` (aujourd'hui l'ancien sidecar écoute sur 80 : `127.0.0.1:8096:80`) |
 | 5432 | `postgres` | PostgreSQL | réseau Compose ; non publié |
 | 55432 | Postgres de `dev/up.sh` | PostgreSQL | hôte de développement |
@@ -842,20 +841,12 @@ Constats faits en lisant les dépôts. Corrigés depuis la première version de 
 
 **Code et configuration**
 
-1. **`/system/backup` fantôme.** Le logger n'a plus que `POST /api/v1/system/backup` ; l'ancien `GET /system/backup` est supprimé. Le chemin reste dans `deploy/Caddyfile` (liste `@api`) et, d'après le principe « mêmes routes », dans la réplique nginx. Sans effet fonctionnel (retombe sur le 404 du logger).
-2. **Description OpenAPI de `POST /api/v1/setup`** : « the logger restarts », alors que le code reboucle dans le même processus (`app::configure`).
-3. **Commentaire périmé dans `twa.rs`** : « Android opens `/app` » ; l'URL de démarrage du TWA est `/`.
-4. **`positions` : partitions jusqu'en 2035-12**, pas de création à l'exécution.
-5. **WebSocket `/api/v1/ws` absent de `openapi.json`** : il n'était décrit que dans le YAML supprimé.
-6. **Aucun détecteur automatique de changement incompatible** côté serveur (type `oasdiff`) : la discipline de bump de version d'API repose sur la revue ([15.4](#154-règles-de-compatibilité)).
-7. **Commentaire périmé dans `web-image.yml`** : « a server change publishes tesla-logger (image.yml) » ; l'image serveur s'appelle `tailsa-server` (et `tesla-logger` pendant la transition).
-8. **Prérequis GHCR** : le paquet `tailsa-web` a été créé par `tailsa-app` ; tant que `jcollonville/tailsa` n'y a pas l'accès Actions en écriture, `web-image.yml` échoue sur `main` (`permission_denied: write_package`). Même vérification à faire pour `tailsa-server` et `tesla-logger`.
+1. **`positions` : partitions jusqu'en 2035-12**, pas de création à l'exécution.
+2. **WebSocket `/api/v1/ws` absent de `openapi.json`** : il n'était décrit que dans le YAML supprimé.
+3. **Aucun détecteur automatique de changement incompatible** côté serveur (type `oasdiff`) : la discipline de bump de version d'API repose sur la revue ([15.4](#154-règles-de-compatibilité)).
+4. **Prérequis GHCR** : le paquet `tailsa-web` a été créé par `tailsa-app` ; tant que `jcollonville/tailsa` n'y a pas l'accès Actions en écriture, `web-image.yml` échoue sur `main` (`permission_denied: write_package`). Même vérification à faire pour `tailsa-server` (et l'ancien nom `tesla-logger` si encore publié).
 
-**Documentation à mettre à jour** :
-
-- `README.md` racine : « Open `http://127.0.0.1:4000/` », mot de passe `TESLA_LOGGER_UI_PASSWORD`, page `/logs` (le logger ne sert plus d'UI) ; `README.md` de `server/` : « Vehicle commands are not part of this server » (faux : `commands.rs`), page de statut et `/logs`.
-- `web/` (importé de `tailsa-app`) : `vite.config.ts` et `scripts/csp.ts` (CSP serveur avec `nonce`), `e2e/README.md` (`TAILSA_WEB_DIR`).
-- `README.md` racine : titre de document `Tesla Logger` dans la procédure de vérification.
+Corrigés dans la passe de nettoyage docs/specs : fantôme `/system/backup` retiré du `Caddyfile` du dépôt ; description OpenAPI de `POST /api/v1/setup` ; commentaires `twa.rs` / CSP sans nonce ; READMEs racine, `server/`, `web/e2e` ; noms de services Compose `tailsa-server` / `tailsa-web` ; `TAILSA_ENV_FILE` / `TAILSA_ADMIN_PASSWORD` ; migrations `0024` ; MapLibre 6.21.0 ; 67 chemins OpenAPI.
 
 **Dépôt contre production** : voir [8](#8-production). Le dépôt est passé au déploiement découplé puis au monorepo ; la production tourne encore sur l'ancien sidecar et l'ancien nom d'image jusqu'à la bascule unique.
 
@@ -863,7 +854,7 @@ Constats faits en lisant les dépôts. Corrigés depuis la première version de 
 
 ## 15. Déploiement découplé du front
 
-**Statut : mergé, pas encore appliqué en production.** Historique (les liens `tesla-rs` redirigent vers `tailsa`) : [tesla-rs#120](https://github.com/jcollonville/tesla-rs/pull/120) (compose, `install.sh`, CI, `api_minor`, `web.lock`), [tailsa-app#30](https://github.com/jcollonville/tailsa-app/pull/30) (image serveur), [tailsa-app#31](https://github.com/jcollonville/tailsa-app/pull/31) (contrôle de contrat, bandeau) ; puis [tesla-rs#122](https://github.com/jcollonville/tesla-rs/pull/122) (`openapi.yaml` supprimé) et [tesla-rs#123](https://github.com/jcollonville/tesla-rs/pull/123) (tags épinglés, version obligatoire) ; enfin [#124](https://github.com/jcollonville/tailsa/pull/124) (monorepo : front importé dans `web/`, CI filtrée par chemins, `web.lock` supprimé) et [#132](https://github.com/jcollonville/tailsa/pull/132) (arborescence `server/ web/ app/ ha/`, noms Tailsa). Les sections [2.4](#24-image-tailsa-web-service-tailsa), [5](#5-docker) et [7](#7-chaîne-de-release) décrivent cet état. **La production tourne encore sur l'ancien sidecar** jusqu'à la bascule unique ([15.6](#156-ce-qui-change-pour-sysadmin)).
+**Statut : mergé, pas encore appliqué en production.** Historique (les liens `tesla-rs` redirigent vers `tailsa`) : [tesla-rs#120](https://github.com/jcollonville/tesla-rs/pull/120) (compose, `install.sh`, CI, `api_minor`, `web.lock`), [tailsa-app#30](https://github.com/jcollonville/tailsa-app/pull/30) (image serveur), [tailsa-app#31](https://github.com/jcollonville/tailsa-app/pull/31) (contrôle de contrat, bandeau) ; puis [tesla-rs#122](https://github.com/jcollonville/tesla-rs/pull/122) (`openapi.yaml` supprimé) et [tesla-rs#123](https://github.com/jcollonville/tesla-rs/pull/123) (tags épinglés, version obligatoire) ; enfin [#124](https://github.com/jcollonville/tailsa/pull/124) (monorepo : front importé dans `web/`, CI filtrée par chemins, `web.lock` supprimé) et [#132](https://github.com/jcollonville/tailsa/pull/132) (arborescence `server/ web/ app/ ha/`, noms Tailsa). Les sections [2.4](#24-image-tailsa-web-service-tailsa-web), [5](#5-docker) et [7](#7-chaîne-de-release) décrivent cet état. **La production tourne encore sur l'ancien sidecar** jusqu'à la bascule unique ([15.6](#156-ce-qui-change-pour-sysadmin)).
 
 ### 15.1 Couplage d'avant (dépôt avant #120 ; production jusqu'à la bascule)
 
@@ -888,12 +879,12 @@ flowchart LR
     PR["PR"] --> CI["ci : jobs par chemins<br/>web : <b>contrat du même commit</b><br/>ci-ok"]
     OAS -.-> CI
     CI --> PUB["web-image.yml"]
-    CI --> LIMG["image.yml<br/>tailsa-server:sha-…<br/>(+ tesla-logger)"]
+    CI --> LIMG["image.yml<br/>tailsa-server:sha-…"]
   end
   PUB --> WEB["ghcr.io/…/tailsa-web@sha256:…<br/>serveur Caddy durci :8080, uid 10001<br/>CSP + en-têtes posés ici"]
   subgraph HOST["Hôte (compose)"]
-    NGX["nginx"] -->|"/api, /auth, /tiles, …"| LOG["tesla-logger :4000<br/>(tailsa-server)"]
-    NGX -->|"le reste"| SIDE["tailsa :8080<br/>image = TAILSA_WEB_IMAGE"]
+    NGX["nginx"] -->|"/api, /auth, /tiles, …"| LOG["tailsa-server :4000"]
+    NGX -->|"le reste"| SIDE["tailsa-web :8080<br/>image = TAILSA_WEB_IMAGE"]
   end
   LIMG -->|"TAILSA_SERVER_VERSION"| LOG
   WEB -->|"TAILSA_WEB_IMAGE (digest)"| SIDE
@@ -934,7 +925,7 @@ Release **back puis front** (changement qui touche les deux) :
 
 ```sh
 # serveur, rétrocompatible : image du sha fusionné
-docker compose pull tesla-logger && docker compose up -d --no-deps tesla-logger   # TAILSA_SERVER_VERSION=sha-<sha>
+docker compose pull tailsa-server && docker compose up -d --no-deps tailsa-server   # TAILSA_SERVER_VERSION=sha-<sha>
 curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8095/api/v1/info        # api_version, api_minor attendus
 # front : digest tailsa-web du même commit (ou d'un commit postérieur) ; étapes 1 à 3 ci-dessus
 ```
@@ -976,7 +967,7 @@ Autres règles :
 | Cas | Ordre |
 | --- | --- |
 | Front seul | PR (`web/`) → `ci-ok` vert → merge → `web image` → contrôle du candidat → go de Jean → digest sur l'hôte |
-| Serveur seul | PR (`server/`) → `ci-ok` vert → merge → image `sha-…` → go de Jean → `up -d tesla-logger` |
+| Serveur seul | PR (`server/`) → `ci-ok` vert → merge → image `sha-…` → go de Jean → `up -d tailsa-server` |
 | Serveur + front, additif | une PR (ou deux) ; merge ; serveur déployé **d'abord**, puis front |
 | Incompatible | étendre (serveur) → déployer ; front → déployer ; contracter (nouveau majeur) |
 
@@ -1009,9 +1000,9 @@ Mise en place, une seule fois (go de Jean ; le `.env` est modifié par son propr
 - **Bascule de prod non faite** : tant qu'elle ne l'est pas, la prod tourne sur l'ancien sidecar et un redéploiement depuis `main` ne marcherait plus ([8](#8-production)).
 - **Digests anciens** : aucune image `tailsa-web` publiée avant #30 ne démarre. À ne jamais coller dans `TAILSA_WEB_IMAGE`.
 - **Majeur différent = écran bloquant**, pas un simple avertissement (l'app ne peut pas marcher sur une API incompatible) : conservé sur décision de Jean. L'ordre « back d'abord » et les règles 15.4 doivent le rendre inatteignable.
-- **Images de build** (`rust:1.99.1-bookworm`, `debian:bookworm-slim` dans `server/Dockerfile`) : non épinglées par digest ; suivies par Dependabot. Les images du compose sont épinglées (#123).
+- **Images de build** (`rust:1.100.1-bookworm`, `debian:bookworm-slim` dans `server/Dockerfile`) : non épinglées par digest ; suivies par Dependabot. Les images du compose sont épinglées (#123).
 - **404 sans CSP** : la réponse 404 du serveur statique (corps vide) ne porte pas les en-têtes ; identique à l'ancien sidecar.
 - **Aucun détecteur automatique de changement incompatible** côté serveur (type `oasdiff`) : la discipline de bump repose sur la revue ; le contrôle de types de Tailsa n'attrape que ce que Tailsa utilise. Suite possible : `oasdiff breaking` dans `ci.yml`, exigeant `API_VERSION`+1 quand le diff est incompatible.
 - **Accès GHCR** : `web-image.yml` échoue sur `main` tant que `jcollonville/tailsa` n'a pas l'accès Actions en écriture au paquet `tailsa-web` ([14](#14-écarts-points-ouverts-et-documentation-périmée)).
-- **Double nom d'image serveur** : `tesla-logger` est publié tant que la prod l'utilise ; le retirer de `image.yml` après la bascule de la prod sur `tailsa-server`.
+- **Nom d'image serveur en prod** : le dépôt ne publie plus que `tailsa-server` ; la prod qui tire encore `tesla-logger` doit basculer le tag d'image avec le compose.
 - **`tailsa-app`** : à archiver ; le secret `TESLA_RS_WEBLOCK_TOKEN` n'a plus d'usage.

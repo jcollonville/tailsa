@@ -1,7 +1,7 @@
 /**
- * The server sends `script-src 'self' 'nonce-…'; style-src 'self'`. The built
- * index.html must therefore load everything from the same origin, with no
- * inline script, style element or event handler.
+ * The Tailsa web image sends `script-src 'self'; style-src 'self'` (no nonce).
+ * The built index.html must therefore load everything from the same origin,
+ * with no inline script, style element or event handler.
  */
 export function cspViolations(html: string): string[] {
   const found: string[] = [];
